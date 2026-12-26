@@ -519,9 +519,11 @@ enum TestState: Equatable {
         testState = .running
         Task {
             do {
-                let report = try await ConnectionTester.run(config, secret: secret)
+                let (working, report) = try await ConnectionTester.find(config, secret: secret)
                 guard settings.testKey == key else { return }
-                settings.testedThinking[key] = report.thinking
+                settings.provider.kind = working.kind
+                settings.provider.baseURL = working.baseURL
+                settings.testedThinking[settings.testKey] = report.thinking
                 if !report.thinking.contains(settings.provider.thinking) { settings.provider.thinking = .automatic }
                 testState = .passed(report)
             } catch {

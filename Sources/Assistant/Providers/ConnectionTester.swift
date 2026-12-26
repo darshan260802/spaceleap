@@ -8,10 +8,31 @@ struct ConnectionReport: Sendable, Equatable {
     var firstTextMilliseconds: Int
     var seesImages: Bool
     var thinking: [Thinking]
+    /// Set when a different API or path worked instead of the chosen one.
+    var switchedTo: String?
 }
 
 /// Checks streaming, image reading and which thinking levels a model accepts.
 enum ConnectionTester {
+    /// Tries the settings as they are, then the other ways to reach the same model. Returns the settings that worked.
+    static func find(_ config: ProviderConfig, secret: @escaping @Sendable () async throws -> String) async throws -> (config: ProviderConfig, report: ConnectionReport) {
+        do { return (config, try await run(config, secret: secret)) }
+        catch let first as ProviderError where first.mayWorkElsewhere {
+            var telling: ProviderError?
+            for other in config.alternatives {
+                do {
+                    var report = try await run(other, secret: secret)
+                    report.switchedTo = other.kind == config.kind ? "a different address" : other.kind.title
+                    return (other, report)
+                } catch let error as ProviderError {
+                    // A refusal for another reason, such as no access to the model, says more than "not supported".
+                    if telling == nil, !error.mayWorkElsewhere { telling = error }
+                }
+            }
+            throw telling ?? first
+        }
+    }
+
     static func run(_ config: ProviderConfig, secret: @escaping @Sendable () async throws -> String) async throws -> ConnectionReport {
         var base = config
         base.thinking = .automatic

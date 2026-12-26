@@ -303,6 +303,7 @@ private struct ModelPage: View {
             case .passed(let report):
                 Label(report.seesImages ? "Ready" : "Connected, but it can't see images", systemImage: report.seesImages ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(report.seesImages ? .green : .orange)
+                if let api = report.switchedTo { Note("Switched to \(api), which is what this model uses.") }
                 Note(report.seesImages ? "First words in \(report.firstTextMilliseconds) ms" : "\(Brand.name) needs a model that reads images.")
             case .failed(let message):
                 Label("Didn't connect", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)

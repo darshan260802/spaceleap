@@ -69,6 +69,10 @@ describe the window, after a failure, for visual requests, or when the model say
 - Never read MacBot's own windows through Accessibility: it runs SwiftUI off the main thread and crashes. AXNode refuses, FrontApp.current() skips to the app behind.
 - For checks against real apps, build a separate read-only checker with MacBot's bundle id and certificate, print structure only, and never act in the user's apps.
 
+## Providers
+- User also uses Amazon Bedrock's `bedrock-mantle` (ap-south-1) with `google.gemma-3-27b-it`: Chat Completions only, reads images, marked Legacy, ends 2027-03-30.
+  OpenAI and Gemma 4 models there use the `/openai/v1` path, others `/v1`. Test Connection tries both APIs and both paths, then switches.
+
 ## Voice findings
 - Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and ending the recogniser there gives about 0.35 s.
 - NEVER call `finalize(through:)` and keep using the same recogniser: every later phrase comes back as "..." or "-.". Use a new

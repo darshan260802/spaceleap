@@ -78,4 +78,24 @@ import Testing
         #expect(throws: ProviderError.self) { try StreamDecoder(kind: .chatCompletions).decode(#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#) }
         #expect(ProviderError.from(status: 403, body: Data(#"{"detail":"No"}"#.utf8)).message == "No")
     }
+
+    @Test func otherWaysToReachAModel() {
+        let bedrock = ProviderConfig(kind: .responses, baseURL: "https://bedrock-mantle.ap-south-1.api.aws/v1/", model: "google.gemma-3-27b-it")
+        let ways = bedrock.alternatives
+        #expect(ways.first?.kind == .chatCompletions && ways.first?.baseURL == bedrock.baseURL)
+        #expect(ways.count == 3 && ways.contains { $0.baseURL == "https://bedrock-mantle.ap-south-1.api.aws/openai/v1" && $0.kind == .responses })
+        #expect(ProviderConfig(kind: .chatCompletions, model: "m").alternatives.map(\.kind) == [.responses])
+        #expect(ProviderConfig(kind: .anthropic).alternatives.isEmpty && ProviderConfig(kind: .chatGPT).alternatives.isEmpty)
+        #expect(ProviderError("x", status: 400).mayWorkElsewhere && !ProviderError("x", status: 401).mayWorkElsewhere && !ProviderError("x", status: 429).mayWorkElsewhere)
+    }
+
+    @Test func imageDetailIsOnlyForOpenAI() throws {
+        func detail(_ base: String) throws -> String? {
+            let (_, body) = try build(ProviderConfig(kind: .chatCompletions, baseURL: base, model: "m"))
+            let content = (body["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]]
+            return (content?.last?["image_url"] as? [String: String])?["detail"]
+        }
+        #expect(try detail("https://api.openai.com/v1") == "high")
+        #expect(try detail("https://bedrock-mantle.ap-south-1.api.aws/v1") == nil)
+    }
 }

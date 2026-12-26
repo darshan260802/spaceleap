@@ -33,7 +33,38 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
     }
 }
 
+extension ProviderConfig {
+    /// Other ways the same model might be reached. "OpenAI compatible" covers two APIs, many models support only one of
+    /// them, and Amazon Bedrock serves its models from two different paths.
+    public var alternatives: [ProviderConfig] {
+        guard kind == .responses || kind == .chatCompletions else { return [] }
+        var bases = [baseURL]
+        let trimmed = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        if URL(string: trimmed)?.host()?.hasPrefix("bedrock-mantle.") == true {
+            if trimmed.hasSuffix("/openai/v1") { bases.append(trimmed.dropLast("/openai/v1".count) + "/v1") }
+            else if trimmed.hasSuffix("/v1") { bases.append(trimmed.dropLast("/v1".count) + "/openai/v1") }
+        }
+        let other: ProviderKind = kind == .responses ? .chatCompletions : .responses
+        return bases.flatMap { base in
+            [other, kind].map { kind in
+                var config = self
+                config.kind = kind
+                config.baseURL = base
+                return config
+            }
+        }.filter { $0 != self }
+    }
+}
+
 extension ProviderKind {
+    public var title: String {
+        switch self {
+        case .responses, .chatGPT: "Responses"
+        case .chatCompletions: "Chat Completions"
+        case .anthropic: "Messages"
+        }
+    }
+
     public var defaultBaseURL: String { self == .anthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1" }
 
     var path: String {
@@ -59,6 +90,9 @@ public struct ProviderError: LocalizedError, Sendable, Equatable {
     }
 
     public var errorDescription: String? { message }
+
+    /// Whether another API or path could still work. A rejected key or a reached limit would fail everywhere.
+    public var mayWorkElsewhere: Bool { status.map { [400, 404, 405, 422, 501].contains($0) } ?? false }
 
     /// Reads the error shapes used by OpenAI, Anthropic and most compatible servers.
     public static func from(status: Int, body: Data) -> ProviderError {
@@ -153,7 +187,13 @@ public enum RequestBuilder {
 
         case .chatCompletions:
             var content: [[String: Any]] = [["type": "text", "text": request.text]]
-            content += images.map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\($0)", "detail": "high"]] }
+            // Only OpenAI's own service is sure to know "detail". Compatible servers may refuse the whole request over it.
+            let isOpenAI = URL(string: config.baseURL)?.host() == "api.openai.com"
+            content += images.map { image in
+                var part = ["url": "data:image/jpeg;base64,\(image)"]
+                if isOpenAI { part["detail"] = "high" }
+                return ["type": "image_url", "image_url": part]
+            }
             var body: [String: Any] = [
                 "model": config.model,
                 "messages": [["role": "system", "content": request.instructions], ["role": "user", "content": content]] as [[String: Any]],
