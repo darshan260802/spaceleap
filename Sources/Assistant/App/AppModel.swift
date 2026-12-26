@@ -31,6 +31,7 @@ enum TestState: Equatable {
             guard settings != oldValue else { return }
             settings.save()
             if settings.shortcut != oldValue.shortcut { registerShortcut() }
+            if settings.connection != oldValue.connection, settings.connection == .chatGPT, planEmail == nil { Task { await loadPlan() } }
             if settings.testKey != oldValue.testKey { testState = .idle }
         }
     }
@@ -95,7 +96,7 @@ enum TestState: Equatable {
         registerShortcut()
         KeyMap.shared.reload()
         Task.detached(priority: .background) { TextReader.warmUp() }
-        Task { await loadPlan() }
+        if settings.connection == .chatGPT { Task { await loadPlan() } }
         // Earlier tasks already show which browser the user wants.
         if settings.browser.isEmpty, let named = learned.browser, let name = AppIndex.exactName(named) { settings.browser = name }
     }

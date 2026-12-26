@@ -37,10 +37,9 @@ actor ChatGPTAuth {
     private static let scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     private static let planScope = "chatgpt.tokens.use.direct"
 
-    private var record: Record?
+    /// Read only when a ChatGPT plan is really in use, because reading the Keychain can make macOS ask the user.
+    private lazy var record: Record? = Keychain.read(Self.account).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
     private var refreshing: Task<String, any Error>?
-
-    init() { record = Keychain.read(Self.account).flatMap { try? JSONDecoder().decode(Record.self, from: $0) } }
 
     /// The signed-in email, or nil when signed out.
     var email: String? { record?.refreshToken == nil ? nil : record?.email }

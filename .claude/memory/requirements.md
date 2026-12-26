@@ -89,6 +89,12 @@ describe the window, after a failure, for visual requests, or when the model say
 - Never feed the recogniser silence: it invents words such as "Yeah."
 - Approval by voice is off by default because any nearby voice could give it. This keeps the design rule that approval needs a click.
 
+## Keychain prompts
+- Without an Apple Team ID the Keychain approves each build by its exact fingerprint (cdhash), so every rebuild made macOS ask again, once per item.
+  Seen in the item's partition list: 4 builds approved for each of 2 items. Fixed as far as possible: one item, read once per run, only when needed.
+- A release signed with a Developer ID has a Team ID, which stays the same between versions, so end users should not see this.
+- Rebuild and relaunch less often: every new build costs the user one question.
+
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.
 - Launcher buttons use LauncherButton/SendStyle, not system glass styles, which turn grey while another app is active.
