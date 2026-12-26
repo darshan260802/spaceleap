@@ -298,10 +298,14 @@ struct Sky: View {
     @LocalFaceState private var flight = Flight()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: isPaused || reduceMotion)) { context in
-            Canvas { canvas, area in
-                flight.move(to: speed, at: context.date.timeIntervalSinceReferenceDate)
-                SkyArtist.draw(in: &canvas, area: area, distance: flight.distance, speed: flight.speed)
+        ZStack {
+            // The colours never change, so they are drawn once. Only the stars are redrawn, and slowly while they drift.
+            Canvas { canvas, area in SkyArtist.backdrop(in: &canvas, area: area) }.drawingGroup()
+            TimelineView(.animation(minimumInterval: speed > 30 ? 1 / 30 : 1 / 12, paused: isPaused || reduceMotion)) { context in
+                Canvas { canvas, area in
+                    flight.move(to: speed, at: context.date.timeIntervalSinceReferenceDate)
+                    SkyArtist.stars(in: &canvas, area: area, distance: flight.distance, speed: flight.speed)
+                }
             }
         }
         .accessibilityHidden(true)
@@ -335,13 +339,15 @@ enum SkyArtist {
     static let night = [Color(red: 0.16, green: 0.11, blue: 0.27), Color(red: 0.07, green: 0.06, blue: 0.15), Color(red: 0.04, green: 0.035, blue: 0.09)]
     private static let violet = Color(red: 0.52, green: 0.38, blue: 0.95), ember = Color(red: 0.96, green: 0.45, blue: 0.22)
 
-    static func draw(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double) {
+    static func backdrop(in canvas: inout GraphicsContext, area: CGSize) {
         let whole = Path(CGRect(origin: .zero, size: area))
         canvas.fill(whole, with: .linearGradient(Gradient(colors: night), startPoint: .zero, endPoint: CGPoint(x: area.width, y: area.height)))
         // Warm light from the character on one side, a distant nebula on the other.
         canvas.fill(whole, with: .radialGradient(Gradient(colors: [ember.opacity(0.26), .clear]), center: CGPoint(x: 34, y: area.height / 2), startRadius: 0, endRadius: 130))
         canvas.fill(whole, with: .radialGradient(Gradient(colors: [violet.opacity(0.24), .clear]), center: CGPoint(x: area.width * 0.86, y: 0), startRadius: 0, endRadius: area.width * 0.42))
+    }
 
+    static func stars(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double) {
         var random = Steady(seed: 7)
         let count = Int(min(90, max(30, area.width * area.height / 700)))
         for _ in 0..<count {
