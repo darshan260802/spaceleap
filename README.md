@@ -1,9 +1,32 @@
 # Spaceleap
 
-A free, open-source Mac app that sees your screen and works in your apps when you ask.
-It runs on your ChatGPT plan, or any OpenAI-compatible or Anthropic-compatible model that can read images.
+Say what you need, and Spaceleap does it in your Mac's apps while you watch. Free and open source.
 
-Early version. Watch it while it works.
+<p align="center">
+  <img src="docs/images/pill.png" width="548" alt="Spaceleap hearing a request, carrying it out, asking before it sends something, and finishing">
+</p>
+
+It listens as soon as you press Control-Space. Speak while it works to change course, or say "Stop" to end it.
+It asks before it sends, buys or deletes, and runs on your ChatGPT plan or any OpenAI-compatible or Anthropic-compatible
+model that can read images.
+
+Try "Search YouTube for lofi songs", "Play the third one", "Open Notes" or "Scroll down".
+
+**[Download the latest version](https://github.com/darshan260802/spaceleap/releases/latest)**, then see [Install](#install).
+This is an early version, so watch it while it works.
+
+## The character shows what it's doing
+
+<p align="center">
+  <img src="docs/images/moods.png" width="812" alt="The golden planet character while idle, listening, thinking, working, asking and done">
+</p>
+
+## Setup and settings
+
+<p align="center">
+  <img src="docs/images/welcome.png" width="400" alt="The welcome window, which connects a model and asks for two permissions">
+  <img src="docs/images/settings.png" width="460" alt="The Voice page in Settings">
+</p>
 
 ## Install
 Needs an Apple silicon Mac with macOS 26 or later.
