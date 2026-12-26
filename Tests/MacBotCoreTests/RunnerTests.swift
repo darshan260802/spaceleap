@@ -160,4 +160,29 @@ private actor Gate {
         #expect(await runner(desktop, model).run("t") == .done("end"))
         #expect(model.requests[1].text.contains("USER SAYS: blue"))
     }
+
+    @Test func steeringInterruptsAModelThatIsStillThinking() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["WAIT", "click e1\n"], ["done \"end\"\n"]])
+        let runner = runner(desktop, model)
+        let run = Task { await runner.run("t") }
+        try await Task.sleep(for: .milliseconds(40))
+        await runner.steer("something else")
+        #expect(await run.value == .done("end"))
+        #expect(await desktop.performed.isEmpty)
+        #expect(model.requests.count == 2)
+    }
+
+    @Test func holdingWaitsButKeepsThePlan() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\ndone \"end\"\n"]])
+        let runner = runner(desktop, model)
+        await desktop.set(onPerform: { await runner.hold("speaking") })
+        let run = Task { await runner.run("t") }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await desktop.performed.count == 1)
+        await desktop.set(onPerform: {})
+        await runner.release("speaking")
+        #expect(await run.value == .done("end"))
+        #expect(await desktop.performed.count == 2)
+        #expect(model.requests.count == 1)
+    }
 }

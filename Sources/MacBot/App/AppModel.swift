@@ -45,9 +45,13 @@ enum TestState: Equatable {
 
     let permissions = Permissions()
     let metrics = Metrics()
+    let voice = VoiceSession()
+    /// A short hint shown when a spoken approval needs a click.
+    private(set) var hint: String?
 
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
+    @ObservationIgnored var closeLauncher: () -> Void = {}
     @ObservationIgnored var closeWindows: () -> Void = {}
     @ObservationIgnored private let auth = ChatGPTAuth()
     @ObservationIgnored private let desktop: LiveDesktop
@@ -55,13 +59,22 @@ enum TestState: Equatable {
     @ObservationIgnored private var runner: TaskRunner?
     @ObservationIgnored private var run: Task<Void, Never>?
     @ObservationIgnored private var runID = 0
+    @ObservationIgnored private let speaker = Speaker()
+    @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
+    @ObservationIgnored private var currentTask = ""
+    @ObservationIgnored private var launcherIsKey = false
+    @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var takeover: Task<Void, Never>?
     @ObservationIgnored private var rest: Task<Void, Never>?
     @ObservationIgnored private var signIn: Task<Void, Never>?
     @ObservationIgnored private var confirmation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var question: CheckedContinuation<String?, Never>?
 
-    init(hooks: DesktopHooks) { desktop = LiveDesktop(hooks: hooks) }
+    init(hooks: DesktopHooks) {
+        desktop = LiveDesktop(hooks: hooks)
+        voice.onBegan = { [weak self] in self?.speechBegan() }
+        voice.onTurn = { [weak self] in self?.heard($0, since: $1) }
+    }
 
     func start() {
         registerShortcut()
@@ -93,6 +106,7 @@ enum TestState: Equatable {
 
     func launcherClosed() {
         guard !phase.isRunning else { return }
+        stopListening()
         if case .finished = phase { phase = .idle }
         restSoon()
     }
@@ -100,31 +114,29 @@ enum TestState: Equatable {
     func submit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if deliver(text) { draft = "" }
+    }
+
+    /// Routes typed or spoken words to whatever needs them now.
+    @discardableResult private func deliver(_ text: String) -> Bool {
         permissions.refresh()
-        if case .asking = phase {
-            draft = ""
-            answer(text)
-        } else if phase.isRunning {
-            draft = ""
+        if case .asking = phase { answer(text) }
+        else if phase.isRunning {
             let runner = runner
             Task { await runner?.steer(text) }
-        } else if blocker == nil {
-            draft = ""
-            begin(text)
-        }
+        } else if blocker == nil { begin(text) }
+        else { return false }
+        return true
     }
 
     private func begin(_ task: String) {
-        let monitor = InputMonitor { [weak self] signal in
-            Task { @MainActor in self?.handle(signal) }
-        }
-        guard monitor.start() else {
+        guard watchInput() else {
             phase = .finished("MacBot couldn't watch for your Stop key, so it didn't start. Check Accessibility permission.", succeeded: false)
             return
         }
-        self.monitor?.stop()
-        self.monitor = monitor
         rest?.cancel()
+        currentTask = task
+        earlier.removeAll { $0.time < .now - 600 }
         closeWindows()
         KeyMap.shared.reload()
 
@@ -139,7 +151,8 @@ enum TestState: Equatable {
             ask: { [weak self] text in await self?.ask(text, id) }
         )
         let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: config.coordinates),
-                                rules: RiskRules(blockedApps: blocked, coordinates: config.coordinates), hooks: hooks, metrics: metrics)
+                                rules: RiskRules(blockedApps: blocked, coordinates: config.coordinates), hooks: hooks,
+                                earlier: earlier.suffix(6).map(\.entry), metrics: metrics)
         self.runner = runner
         phase = .working("Looking at your screen")
 
@@ -151,8 +164,18 @@ enum TestState: Equatable {
         }
     }
 
+    /// Everything ends at once: actions, listening and speaking.
+    func stopAll() {
+        stopListening()
+        let wasRunning = phase.isRunning
+        stop()
+        if !wasRunning { closeLauncher() }
+    }
+
     func stop() {
+        speaker.stop()
         guard phase.isRunning else { return }
+        remember("stopped by the user")
         run?.cancel()
         settleQuestions()
         // Let go of keys and buttons at once rather than after the current step unwinds.
@@ -166,19 +189,130 @@ enum TestState: Equatable {
         guard id == runID else { return }
         cleanUp()
         switch outcome {
-        case .done(let text): phase = .finished(text, succeeded: true)
-        case .failed(let text): phase = .finished(text, succeeded: false)
+        case .done(let text):
+            remember("done: \(text)")
+            phase = .finished(text, succeeded: true)
+            reply(text)
+        case .failed(let text):
+            remember("failed: \(text)")
+            phase = .finished(text, succeeded: false)
+            reply(text)
         case .stopped: phase = .idle
         }
         restSoon()
+        waitForSpeech()
     }
 
     private func cleanUp() {
-        monitor?.stop()
-        monitor = nil
         takeover?.cancel()
         runner = nil
         run = nil
+        stopWatchingIfIdle()
+    }
+
+    private func remember(_ outcome: String) {
+        earlier.append((JournalEntry(currentTask, outcome), .now))
+        if earlier.count > 12 { earlier.removeFirst() }
+    }
+
+    // MARK: Watching for Stop and takeover
+
+    private func watchInput() -> Bool {
+        if monitor != nil { return true }
+        let new = InputMonitor { [weak self] signal in
+            Task { @MainActor in self?.handle(signal) }
+        }
+        guard new.start() else { return false }
+        new.setIgnoresKeyboard(launcherIsKey)
+        monitor = new
+        return true
+    }
+
+    private func stopWatchingIfIdle() {
+        guard runner == nil, !voice.state.isActive else { return }
+        monitor?.stop()
+        monitor = nil
+    }
+
+    // MARK: Voice
+
+    var isListening: Bool { voice.state.isActive }
+
+    func startListening() {
+        guard !isListening else { return }
+        speaker.stop()
+        hint = nil
+        voice.start(locale: settings.voice.locale, vocabulary: ["MacBot"] + AppIndex.names().prefix(150))
+        _ = watchInput()
+        waitForSpeech()
+    }
+
+    func stopListening() {
+        silence?.cancel()
+        voice.stop()
+        let runner = runner
+        Task { await runner?.release("speaking") }
+        stopWatchingIfIdle()
+    }
+
+    /// Closes the microphone when nobody has spoken for a while and nothing is running.
+    private func waitForSpeech() {
+        silence?.cancel()
+        guard isListening else { return }
+        silence = Task {
+            try? await Task.sleep(for: .seconds(45))
+            guard !Task.isCancelled, !phase.isRunning, draft.isEmpty else { return }
+            closeLauncher()
+        }
+    }
+
+    private func speechBegan() {
+        waitForSpeech()
+        guard !speaker.isSpeaking else { return }
+        let runner = runner
+        Task {
+            await runner?.hold("speaking")
+            // Noise that produces no words must not keep MacBot waiting.
+            try? await Task.sleep(for: .milliseconds(1500))
+            if voice.words.isEmpty { await runner?.release("speaking") }
+        }
+        // By the time the sentence ends, the screen and the connection are ready.
+        if !phase.isRunning, blocker == nil { Task { await desktop.prepare() } }
+    }
+
+    private func heard(_ text: String, since quiet: ContinuousClock.Instant) {
+        waitForSpeech()
+        if !text.isEmpty { metrics.record(.voice, since: quiet) }
+        let runner = runner
+        defer { Task { await runner?.release("speaking") } }
+        let situation: VoiceIntent.Situation = switch phase {
+        case .idle, .finished: .idle
+        case .working, .paused: .working
+        case .confirming: .confirming
+        case .asking: .asking
+        }
+        let intent = VoiceIntent.read(text, in: situation)
+        // MacBot's own voice may leak into the microphone, so only Stop counts while it talks.
+        if speaker.isSpeaking, intent != .stop { return }
+
+        switch intent {
+        case .ignore: break
+        case .stop: if phase.isRunning { stop() } else { closeLauncher() }
+        case .allow:
+            if settings.voice.approvesByVoice { decide(true) } else { hint = "Click Allow to continue" }
+        case .deny: decide(false)
+        case .say(let request):
+            if case .confirming = phase {
+                Task {
+                    await runner?.steer(request)
+                    decide(false)
+                }
+            } else { deliver(request) }
+        }
+    }
+
+    private func reply(_ text: String) {
+        if settings.voice.speaksReplies, isListening { speaker.say(text, locale: settings.voice.locale) }
     }
 
     private func restSoon() {
@@ -194,7 +328,7 @@ enum TestState: Equatable {
 
     private func handle(_ signal: InputMonitor.Signal) {
         switch signal {
-        case .stop: stop()
+        case .stop: stopAll()
         case .userActive:
             // While MacBot waits for an answer there is nothing to pause.
             if case .confirming = phase { return }
@@ -212,6 +346,7 @@ enum TestState: Equatable {
 
     /// Called as the launcher gains or loses the keyboard.
     func launcherHasKeyboard(_ value: Bool) {
+        launcherIsKey = value
         monitor?.setIgnoresKeyboard(value)
         guard let runner else { return }
         if case .asking = phase { return }
@@ -231,7 +366,9 @@ enum TestState: Equatable {
         guard id == runID else { return false }
         return await withCheckedContinuation {
             confirmation = $0
+            hint = nil
             phase = .confirming(reason)
+            reply("\(reason)?")
         }
     }
 
@@ -247,6 +384,7 @@ enum TestState: Equatable {
         return await withCheckedContinuation {
             question = $0
             phase = .asking(text)
+            reply(text)
         }
     }
 

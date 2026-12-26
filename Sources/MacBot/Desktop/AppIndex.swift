@@ -23,6 +23,13 @@ enum AppIndex {
                 .min { $0.lastPathComponent.count < $1.lastPathComponent.count }
     }
 
+    /// Names worth teaching the speech recogniser.
+    static func names() -> [String] {
+        let folders = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"]
+        let found = folders.flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
+        return Array(Set(found.filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) })).sorted()
+    }
+
     private static func normal(_ name: String) -> String {
         var name = name.lowercased()
         if name.hasSuffix(".app") { name.removeLast(4) }

@@ -31,15 +31,26 @@ import SwiftUI
     var ownsKeyboard: Bool { isVisible && isKeyWindow }
 
     func toggle() {
-        if isVisible, isKeyWindow { model.phase.isRunning ? giveBackKeyboard() : dismiss() } else { summon() }
+        guard isVisible else { return summon() }
+        if model.settings.voice.startsListening {
+            if model.phase.isRunning { model.isListening ? model.stopListening() : model.startListening() }
+            else { model.isListening ? dismiss() : model.startListening() }
+        } else if isKeyWindow { model.phase.isRunning ? giveBackKeyboard() : dismiss() }
+        else { summon() }
     }
 
     func summon() {
         if !model.phase.isRunning { isAtTop = false }
         model.launcherOpened()
         place(size: host.fittingSize)
-        makeKeyAndOrderFront(nil)
-        NotificationCenter.default.post(name: .focusLauncher, object: nil)
+        if model.settings.voice.startsListening, model.blocker == nil {
+            // The user's own app keeps the keyboard. Clicking the text field takes it when wanted.
+            orderFrontRegardless()
+            model.startListening()
+        } else {
+            makeKeyAndOrderFront(nil)
+            NotificationCenter.default.post(name: .focusLauncher, object: nil)
+        }
     }
 
     func dismiss() {
@@ -60,10 +71,11 @@ import SwiftUI
         switch model.phase {
         case .working where !isVisible: orderFrontRegardless()
         case .confirming, .finished: orderFrontRegardless()
+        case .asking where model.isListening: orderFrontRegardless()
         case .asking:
             makeKeyAndOrderFront(nil)
             NotificationCenter.default.post(name: .focusLauncher, object: nil)
-        case .idle: orderOut(nil)
+        case .idle: if !model.isListening { orderOut(nil) }
         default: break
         }
     }
@@ -91,7 +103,7 @@ import SwiftUI
 
     func windowDidResignKey(_ notification: Notification) {
         model.launcherHasKeyboard(false)
-        if case .idle = model.phase, isVisible, model.draft.isEmpty { dismiss() }
+        if case .idle = model.phase, isVisible, model.draft.isEmpty, !model.isListening { dismiss() }
     }
 
     override func cancelOperation(_ sender: Any?) { dismiss() }

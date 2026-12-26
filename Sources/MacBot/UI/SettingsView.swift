@@ -3,12 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "General", model = "Model", control = "Control", privacy = "Privacy"
+    case general = "General", voice = "Voice", model = "Model", control = "Control", privacy = "Privacy"
     var id: String { rawValue }
 
     var icon: String {
         switch self {
         case .general: "gearshape"
+        case .voice: "waveform"
         case .model: "sparkle"
         case .control: "cursorarrow"
         case .privacy: "hand.raised"
@@ -36,6 +37,7 @@ struct SettingsView: View {
             Form {
                 switch page {
                 case .general: GeneralPage(model: model)
+                case .voice: VoicePage(model: model)
                 case .model: ModelPage(model: model)
                 case .control: ControlPage(model: model)
                 case .privacy: PrivacyPage(model: model)
@@ -132,6 +134,34 @@ private struct TimingRows: View {
                 }
             }
         }
+    }
+}
+
+// MARK: Voice
+
+private struct VoicePage: View {
+    @Bindable var model: AppModel
+    @LocalState private var languages: [Locale] = []
+
+    var body: some View {
+        Section {
+            Toggle("Listen as soon as MacBot opens", isOn: $model.settings.voice.startsListening)
+            Picker("Language", selection: $model.settings.voice.language) {
+                Text("Same as this Mac").tag("")
+                ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }
+            }
+            Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies)
+        } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
+        .task { languages = await SpeechEngine.languages() }
+
+        Section {
+            Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice)
+        } footer: { Note("Lets you say “Allow” or “Go ahead” when MacBot asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
+
+        Section {
+            LabeledContent("Stop the task") { Text("“Stop” or “Cancel”") }
+            LabeledContent("Change course") { Text("Just say it while MacBot works") }
+        } header: { Text("While MacBot works").font(.ui(13, .semibold)) }
     }
 }
 
@@ -320,6 +350,7 @@ private struct PrivacyPage: View {
     var body: some View {
         Section {
             point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app and your request go to \(destination).")
+            point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination).")
             point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are stored in your Keychain.")
             point("key", "Passwords", "MacBot never reads or types into password fields. Passwords shown as plain text on screen can still be seen.")
             point("checkmark.shield", "Asking first", "MacBot asks before it sends, buys, deletes, installs or shares. It recognises English button names for now, so watch closely in other languages.")

@@ -45,7 +45,18 @@ struct BlockedApp: Codable, Hashable, Identifiable {
     var name: String
 }
 
+struct VoiceSettings: Codable, Equatable {
+    var startsListening = true
+    /// Empty follows the Mac's language.
+    var language = ""
+    var approvesByVoice = false
+    var speaksReplies = false
+
+    var locale: Locale { language.isEmpty ? .current : Locale(identifier: language) }
+}
+
 struct AppSettings: Codable, Equatable {
+    var voice = VoiceSettings()
     var connection = Connection.chatGPT
     var chatGPT = ProviderConfig(kind: .chatGPT)
     var openAI = ProviderConfig(kind: .responses)
@@ -63,6 +74,25 @@ struct AppSettings: Codable, Equatable {
         BlockedApp(id: "com.bitwarden.desktop", name: "Bitwarden"),
         BlockedApp(id: "com.dashlane.dashlanephonefinal", name: "Dashlane"),
     ]
+
+    init() {}
+
+    /// Reads each value on its own, so adding an option later never loses the ones already saved.
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, into value: inout T) { if let found = try? saved.decode(T.self, forKey: key) { value = found } }
+        read(.voice, into: &voice)
+        read(.connection, into: &connection)
+        read(.chatGPT, into: &chatGPT)
+        read(.openAI, into: &openAI)
+        read(.anthropic, into: &anthropic)
+        read(.testedThinking, into: &testedThinking)
+        read(.shortcut, into: &shortcut)
+        read(.pointerSpeed, into: &pointerSpeed)
+        read(.customInstructions, into: &customInstructions)
+        read(.hasFinishedWelcome, into: &hasFinishedWelcome)
+        read(.blockedApps, into: &blockedApps)
+    }
 
     var provider: ProviderConfig {
         get {

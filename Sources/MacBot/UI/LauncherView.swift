@@ -49,8 +49,9 @@ struct LauncherView: View {
         } else {
             HStack(spacing: 14) {
                 Mark()
-                field("What should I do?", size: 18)
-                sendButton
+                entry(isListening ? "Say what you need" : "What should I do?", size: 18)
+                micButton
+                if hasDraft { sendButton }
             }
             .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 10).frame(minHeight: 60)
         }
@@ -68,10 +69,11 @@ struct LauncherView: View {
             .padding(.leading, 16).padding(.trailing, 10).frame(minHeight: 52)
             Divider().opacity(0.5).padding(.horizontal, 16)
             HStack(spacing: 10) {
-                field("Add or change something", size: 14)
-                if !model.draft.isEmpty { sendButton }
+                entry(isListening ? "Say it to change course" : "Add or change something", size: 14)
+                micButton
+                if hasDraft { sendButton }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 8)
         }
     }
 
@@ -81,11 +83,12 @@ struct LauncherView: View {
                 Mark(size: 20)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(reason)?").font(.ui(17, .semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("MacBot always asks before this kind of step.").foregroundStyle(.secondary)
+                    Text(model.hint ?? "MacBot always asks before this kind of step.").foregroundStyle(model.hint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.accent))
                 }
             }
             HStack(spacing: 8) {
                 stopButton
+                micButton
                 Spacer()
                 Button("Don’t Allow") { model.decide(false) }.buttonStyle(LauncherButton())
                 Button("Allow") { model.decide(true) }.buttonStyle(LauncherButton(isPrimary: true))
@@ -102,8 +105,9 @@ struct LauncherView: View {
                 stopButton
             }
             HStack(spacing: 10) {
-                field("Your answer", size: 16)
-                sendButton
+                entry(isListening ? "Say your answer" : "Your answer", size: 16)
+                micButton
+                if hasDraft { sendButton }
             }
         }
         .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 14)
@@ -121,14 +125,49 @@ struct LauncherView: View {
             .padding(18)
             Divider().opacity(0.5).padding(.horizontal, 18)
             HStack(spacing: 10) {
-                field("What next?", size: 16)
-                sendButton
+                entry("What next?", size: 16)
+                micButton
+                if hasDraft { sendButton }
             }
             .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 10)
         }
     }
 
     // MARK: Pieces
+
+    private var isListening: Bool { model.voice.state == .on }
+    private var hasDraft: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Shows live words while someone speaks, and otherwise a field to type in.
+    @ViewBuilder private func entry(_ prompt: String, size: CGFloat) -> some View {
+        if !model.voice.words.isEmpty {
+            Text(model.voice.words).font(.ui(size)).lineLimit(4).truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            switch model.voice.state {
+            case .failed(let message) where model.draft.isEmpty && !isFocused:
+                Text(message).font(.ui(14)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).onTapGesture { isFocused = true }
+            case .downloading: field("Getting your language ready…", size: size)
+            default: field(prompt, size: size)
+            }
+        }
+    }
+
+    private var micButton: some View {
+        Button { isListening ? model.stopListening() : model.startListening() } label: {
+            Group {
+                if isListening { Waveform(level: model.voice.level) }
+                else if model.voice.state.isActive { ProgressView().controlSize(.small) }
+                else { Image(systemName: "mic.fill").font(.system(size: 14)) }
+            }
+            .frame(width: 32, height: 32)
+            .background(.primary.opacity(0.1), in: .circle)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(isListening ? "Stop listening" : "Start listening")
+        .accessibilityLabel(isListening ? "Stop listening" : "Start listening")
+    }
 
     private func field(_ prompt: String, size: CGFloat) -> some View {
         TextField(prompt, text: $model.draft, axis: .vertical)
@@ -173,5 +212,20 @@ private struct SendStyle: ButtonStyle {
             .background(isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .circle)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(.circle)
+    }
+}
+
+/// Shows that MacBot hears the user. Bars move with the real microphone level.
+private struct Waveform: View {
+    let level: Float
+    private static let shape: [CGFloat] = [0.45, 0.8, 1, 0.7, 0.4]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.shape.indices, id: \.self) { index in
+                Capsule().fill(Theme.accent).frame(width: 2.5, height: 4 + 14 * CGFloat(level) * Self.shape[index])
+            }
+        }
+        .animation(.linear(duration: 0.08), value: level)
     }
 }

@@ -17,6 +17,7 @@ import SwiftUI
         panel = LauncherPanel(model: model)
         model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
         model.showSettings = { [weak self] in self?.openSetup() }
+        model.closeLauncher = { [weak self] in self?.panel.dismiss() }
         model.closeWindows = { [weak self] in
             self?.settingsWindow?.close()
             self?.welcomeWindow?.close()
@@ -33,7 +34,7 @@ import SwiftUI
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model.stop() }
+    func applicationWillTerminate(_ notification: Notification) { model.stopAll() }
 
     // MARK: Windows
 

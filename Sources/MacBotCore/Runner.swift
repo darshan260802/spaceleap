@@ -59,6 +59,9 @@ public actor TaskRunner {
     private var journal: [JournalEntry] = []
     private var steering: [String] = []
     private var pauseReasons: Set<String> = []
+    private var holds: Set<String> = []
+    private var relay: AsyncThrowingStream<String, any Error>.Continuation?
+    private let earlier: [JournalEntry]
     private var pauseCount = 0
     private var closeUp: CGRect?
     // State of the current turn.
@@ -68,12 +71,13 @@ public actor TaskRunner {
     private var turnPauseCount = 0
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
-                metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4)) {
+                earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4)) {
         self.desktop = desktop
         self.model = model
         self.prompt = prompt
         self.rules = rules
         self.hooks = hooks
+        self.earlier = earlier
         self.metrics = metrics
         self.maxTurns = maxTurns
         self.expectTimeout = expectTimeout
@@ -81,7 +85,16 @@ public actor TaskRunner {
 
     // MARK: Control
 
-    public func steer(_ message: String) { steering.append(message) }
+    /// Takes effect at once: a reply still being written is dropped, since it was planned without this.
+    public func steer(_ message: String) {
+        steering.append(message)
+        relay?.finish()
+    }
+
+    /// Waits before the next action without throwing the current plan away. Used while the user is speaking.
+    public func hold(_ reason: String) { holds.insert(reason) }
+
+    public func release(_ reason: String) { holds.remove(reason) }
 
     public func pause(_ reason: String) {
         if pauseReasons.insert(reason).inserted { pauseCount += 1 }
@@ -133,7 +146,7 @@ public actor TaskRunner {
 
     private func turn(_ task: String) async throws -> Flow {
         let buildStart = ContinuousClock.now
-        let request = prompt.request(task: task, journal: journal, snapshot: snapshot)
+        let request = prompt.request(task: task, earlier: earlier, journal: journal, snapshot: snapshot)
         metrics.record(.request, since: buildStart)
         await hooks.event(.thinking)
 
@@ -142,7 +155,7 @@ public actor TaskRunner {
         let sent = ContinuousClock.now
         var isFirst = true
 
-        for try await text in model.stream(request) {
+        for try await text in interruptible(model.stream(request)) {
             if isFirst { metrics.record(.firstText, since: sent); isFirst = false }
             try Task.checkCancellation()
             for line in lines.feed(text) {
@@ -158,6 +171,7 @@ public actor TaskRunner {
             if !steering.isEmpty { return .replan }
         }
         try Task.checkCancellation()
+        if !steering.isEmpty { return .replan }
         metrics.record(.reply, since: sent)
 
         for line in held + lines.finish() {
@@ -255,6 +269,21 @@ public actor TaskRunner {
 
     // MARK: Helpers
 
+    /// Passes a reply through, but lets `steer` end it before the model says another word.
+    private func interruptible(_ source: AsyncThrowingStream<String, any Error>) -> AsyncThrowingStream<String, any Error> {
+        let (stream, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
+        let forward = Task {
+            do {
+                for try await text in source { continuation.yield(text) }
+                continuation.finish()
+            } catch { continuation.finish(throwing: error) }
+        }
+        continuation.onTermination = { _ in forward.cancel() }
+        relay = continuation
+        if !steering.isEmpty { continuation.finish() }
+        return stream
+    }
+
     private func fail(_ line: ParsedLine, _ reason: String) -> Flow {
         journal.append(JournalEntry(line.source, "FAILED: \(reason). Later lines were skipped"))
         return .replan
@@ -271,6 +300,7 @@ public actor TaskRunner {
 
     private func waitWhilePaused() async throws {
         try Task.checkCancellation()
+        while !holds.isEmpty { try await Task.sleep(for: .milliseconds(15)) }
         guard !pauseReasons.isEmpty else { return }
         await hooks.event(.paused(true))
         while !pauseReasons.isEmpty { try await Task.sleep(for: .milliseconds(50)) }

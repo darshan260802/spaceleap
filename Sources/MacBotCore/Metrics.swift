@@ -1,6 +1,7 @@
 import Foundation
 
 public enum Stage: String, Sendable, CaseIterable {
+    case voice = "You stop talking to request"
     case snapshot = "Read screen"
     case request = "Prepare request"
     case firstText = "Model: first text"

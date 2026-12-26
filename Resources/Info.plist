@@ -13,6 +13,7 @@
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSHumanReadableCopyright</key><string>MIT licence</string>
+    <key>NSMicrophoneUsageDescription</key><string>MacBot listens so you can tell it what to do. Speech is turned into text on this Mac.</string>
     <key>NSScreenCaptureUsageDescription</key><string>MacBot looks at your screen to carry out the tasks you give it.</string>
 </dict>
 </plist>
