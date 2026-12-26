@@ -344,6 +344,9 @@ public struct ReplyReader: Sendable {
         return try read(events.feed(data))
     }
 
+    /// Text still waiting for a line break when the connection closed. Call before `finish`, which may throw.
+    public mutating func flush() throws -> [String] { try read(events.finish()) }
+
     /// Call when the connection has closed without an error. Throws if the reply can't be trusted to be whole.
     public mutating func finish() throws -> [String] {
         var texts = try read(events.finish())

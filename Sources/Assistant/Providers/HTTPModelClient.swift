@@ -111,6 +111,7 @@ private final class StreamReceiver: NSObject, URLSessionDataDelegate, @unchecked
             continuation.finish(throwing: ProviderError(error.localizedDescription, isRetryable: retryable.contains(error.code)))
         } else {
             do {
+                for text in try reader.flush() { continuation.yield(text) }
                 for text in try reader.finish() { continuation.yield(text) }
                 continuation.finish()
             } catch { continuation.finish(throwing: error) }
