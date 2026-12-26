@@ -11,7 +11,6 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.registerFonts()
-        Migration.runOnce()
         model = AppModel(hooks: DesktopHooks(
             ownsKeyboard: { [weak self] in await self?.panel.ownsKeyboard ?? false },
             makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) }

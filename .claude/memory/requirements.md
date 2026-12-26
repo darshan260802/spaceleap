@@ -20,8 +20,7 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
 
 ## Name and look (2026-12-26)
 - The app is Spaceleap (final, user's decision). Earlier names: MacBot, Gravity. The name lives in `Brand.swift` and `Resources/Info.plist`.
-  Bundle id `app.spaceleap.Spaceleap`. Migration.swift carries data over from `app.macbot.MacBot`; delete it before the first public release.
-  Still called MacBot: the project folder and the local signing certificate (renaming the certificate would lose permissions again).
+  Bundle id `app.spaceleap.Spaceleap`. Only the project folder is still called MacBot.
 - Colour (user's choice): black, white and silver everywhere. The gold character is the only colour, plus gold for warnings.
 - Persona: a small world with a moon that leaps through space. The pill is a dark window into space in light and dark mode: stars drift when
   idle and streak when working. It leaps on every step. It speaks in the first person, briefly ("Where to?", "Your turn. I'll wait.").
@@ -96,7 +95,8 @@ describe the window, after a failure, for visual requests, or when the model say
 - Keys are NOT in the Keychain: without a Team ID it approves each build by cdhash, so users would get a password prompt after every update.
   Secrets.swift seals them with the Secure Enclave in secrets.sealed (0600). Checked from two different builds: no prompt. Weaker than the Keychain
   only against other software running as the same user.
-- Before the first release: delete Migration.swift and EarlierKeychain.
+- Release certificate: "Spaceleap" (login keychain, SHA-1 BF8951E4..., valid to 2046). Backup in ~/Spaceleap-signing-backup, never in the repository.
+  Always sign releases with it. Migration code was removed before 0.1.0.
 
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.

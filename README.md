@@ -35,6 +35,11 @@ Press Control-Space and say what you need, or click the bar to type. Speak while
 Say "Stop" or press Esc twice to stop.
 Move the mouse or type in another app to take over; Spaceleap carries on after you pause.
 
+## Good to know
+- Spaceleap asks before it sends, buys or deletes. It recognises those buttons by their English names only, so watch closely in other languages.
+- It can make mistakes. Better models make fewer.
+- Updates are manual for now: download the new version and replace the old one.
+
 ## Privacy
 Speech is turned into text on your Mac. Pictures of your screen go only to the model you choose and are never saved.
 Keys are kept in a private file that only your Mac's security chip can open. Learned tasks stay in a private file on your Mac. No analytics.

@@ -1,7 +1,6 @@
 import AssistantCore
 import CryptoKit
 import Foundation
-import Security
 
 /// Keys and sign-in, in one private file sealed by this Mac's Secure Enclave.
 ///
@@ -41,13 +40,8 @@ enum Secrets {
 
     private static func load() -> [String: Data] {
         if let loaded { return loaded }
-        let all: [String: Data]
-        if let data = try? Data(contentsOf: file) {
-            // A file from another Mac can't be opened here. The user signs in again, which replaces it.
-            all = (try? open(data)) ?? [:]
-        } else {
-            all = EarlierKeychain.take { try save($0) }
-        }
+        // A file from another Mac can't be opened here. The user signs in again, which replaces it.
+        let all = (try? Data(contentsOf: file)).flatMap { try? open($0) } ?? [:]
         loaded = all
         return all
     }
@@ -85,34 +79,5 @@ enum Secrets {
 
     private static func secret(_ shared: SharedSecret) throws -> SymmetricKey {
         shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: Data("app.spaceleap.secrets.1".utf8), outputByteCount: 32)
-    }
-}
-
-/// Moves what earlier versions kept in the Keychain. Safe to delete before the first public release.
-private enum EarlierKeychain {
-    private static let service = "app.spaceleap.Spaceleap"
-
-    static func take(keep: ([String: Data]) throws -> Void) -> [String: Data] {
-        var all: [String: Data] = [:], found: [String] = []
-        if let data = read("secrets"), let saved = try? JSONDecoder().decode([String: Data].self, from: data) {
-            all = saved
-            found = ["secrets"]
-        } else {
-            for name in ["chatgpt-plan", "api-key-openAI", "api-key-anthropic"] { if let data = read(name) { all[name] = data; found.append(name) } }
-        }
-        guard !all.isEmpty, (try? keep(all)) != nil else { return all }
-        for name in found { SecItemDelete(query(name) as CFDictionary) }
-        return all
-    }
-
-    private static func read(_ account: String) -> Data? {
-        var query = query(account)
-        query[kSecReturnData] = true
-        var result: CFTypeRef?
-        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess ? result as? Data : nil
-    }
-
-    private static func query(_ account: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 }
