@@ -1,0 +1,264 @@
+import Foundation
+
+public enum ProviderKind: String, Codable, Sendable, CaseIterable {
+    case responses, chatCompletions, anthropic, chatGPT
+}
+
+public enum Thinking: String, Codable, Sendable, CaseIterable {
+    case automatic, off, low, medium, high
+}
+
+public struct ProviderConfig: Codable, Sendable, Equatable {
+    public var kind: ProviderKind
+    public var baseURL: String
+    public var model: String
+    /// Empty uses the provider's usual header. Otherwise the bare key is sent in this header.
+    public var apiKeyHeader: String
+    public var thinking: Thinking
+    /// Optional JSON object merged into every request, for providers with their own switches.
+    public var extraFields: String
+    public var imageWidth: Int
+    public var coordinates: CoordinateSpace
+
+    public init(kind: ProviderKind, baseURL: String? = nil, model: String = "", apiKeyHeader: String = "", thinking: Thinking = .automatic,
+                extraFields: String = "", imageWidth: Int = 1280, coordinates: CoordinateSpace = .pixels) {
+        self.kind = kind
+        self.baseURL = baseURL ?? kind.defaultBaseURL
+        self.model = model
+        self.apiKeyHeader = apiKeyHeader
+        self.thinking = thinking
+        self.extraFields = extraFields
+        self.imageWidth = imageWidth
+        self.coordinates = coordinates
+    }
+}
+
+extension ProviderKind {
+    public var defaultBaseURL: String { self == .anthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1" }
+
+    var path: String {
+        switch self {
+        case .responses, .chatGPT: "/responses"
+        case .chatCompletions: "/chat/completions"
+        case .anthropic: "/messages"
+        }
+    }
+}
+
+public struct ProviderError: LocalizedError, Sendable, Equatable {
+    public let message: String
+    public let status: Int?
+    public let code: String?
+    public let isRetryable: Bool
+
+    public init(_ message: String, status: Int? = nil, code: String? = nil, isRetryable: Bool = false) {
+        self.message = message
+        self.status = status
+        self.code = code
+        self.isRetryable = isRetryable
+    }
+
+    public var errorDescription: String? { message }
+
+    /// Reads the error shapes used by OpenAI, Anthropic and most compatible servers.
+    public static func from(status: Int, body: Data) -> ProviderError {
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        let error = json["error"] as? [String: Any]
+        let message = error?["message"] as? String ?? json["error"] as? String ?? json["detail"] as? String ?? json["message"] as? String
+        let code = error?["code"] as? String ?? error?["type"] as? String
+        let fallback = switch status {
+        case 401: "The API key or sign-in was not accepted."
+        case 403: "This account can't use that model."
+        case 404: "Model or address not found. Check the base URL and model name."
+        case 429: "The provider's usage limit was reached."
+        default: "The provider returned an error (\(status))."
+        }
+        return ProviderError(message ?? fallback, status: status, code: code, isRetryable: status == 408 || status >= 500)
+    }
+}
+
+public enum RequestBuilder {
+    /// Fields the ChatGPT plan route rejects.
+    static let planRestricted = [
+        "background", "conversation", "max_output_tokens", "max_tool_calls", "metadata", "moderation", "multi_agent", "prompt",
+        "prompt_cache_retention", "safety_identifier", "temperature", "top_logprobs", "top_p", "truncation", "user", "previous_response_id",
+    ]
+
+    public static func url(base: String, path: String) throws -> URL {
+        var base = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base.hasSuffix(path) ? base : base + path), let host = url.host(), let scheme = url.scheme?.lowercased() else {
+            throw ProviderError("The base URL isn't valid.")
+        }
+        let isLocal = ["localhost", "127.0.0.1", "::1"].contains(host) || host.hasSuffix(".local")
+        guard scheme == "https" || (scheme == "http" && isLocal) else {
+            throw ProviderError("Use an https address. Plain http is allowed only for a model on this Mac or local network name.")
+        }
+        return url
+    }
+
+    public static func build(_ request: ModelRequest, config: ProviderConfig, secret: String) throws -> URLRequest {
+        guard !config.model.isEmpty else { throw ProviderError("Choose a model in Settings.") }
+        var body = body(for: request, config: config)
+        let extra = config.extraFields.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !extra.isEmpty {
+            guard let fields = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [String: Any] else {
+                throw ProviderError("Extra request fields must be a JSON object.")
+            }
+            body.merge(fields) { _, new in new }
+        }
+        if config.kind == .chatGPT {
+            planRestricted.forEach { body[$0] = nil }
+            body["store"] = false
+        }
+        body["stream"] = true
+
+        var result = URLRequest(url: try url(base: config.kind == .chatGPT ? ProviderKind.chatGPT.defaultBaseURL : config.baseURL, path: config.kind.path))
+        result.httpMethod = "POST"
+        result.timeoutInterval = 120
+        result.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        result.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        authorize(&result, config: config, secret: secret)
+        result.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
+        return result
+    }
+
+    public static func authorize(_ request: inout URLRequest, config: ProviderConfig, secret: String) {
+        if config.kind == .anthropic { request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
+        guard !secret.isEmpty else { return }
+        let custom = config.kind == .chatGPT ? "" : config.apiKeyHeader.trimmingCharacters(in: .whitespaces)
+        if !custom.isEmpty { request.setValue(secret, forHTTPHeaderField: custom) }
+        else if config.kind == .anthropic { request.setValue(secret, forHTTPHeaderField: "x-api-key") }
+        else { request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
+    }
+
+    private static func body(for request: ModelRequest, config: ProviderConfig) -> [String: Any] {
+        let images = request.images.map { $0.jpeg.base64EncodedString() }
+        let effort: String? = switch config.thinking {
+        case .automatic: nil
+        case .off: "none"
+        default: config.thinking.rawValue
+        }
+
+        switch config.kind {
+        case .responses, .chatGPT:
+            var content: [[String: Any]] = [["type": "input_text", "text": request.text]]
+            content += images.map { ["type": "input_image", "image_url": "data:image/jpeg;base64,\($0)", "detail": "high"] }
+            var body: [String: Any] = [
+                "model": config.model, "instructions": request.instructions, "store": false,
+                "input": [["role": "user", "content": content] as [String: Any]],
+            ]
+            if let effort { body["reasoning"] = ["effort": effort] }
+            return body
+
+        case .chatCompletions:
+            var content: [[String: Any]] = [["type": "text", "text": request.text]]
+            content += images.map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\($0)", "detail": "high"]] }
+            var body: [String: Any] = [
+                "model": config.model,
+                "messages": [["role": "system", "content": request.instructions], ["role": "user", "content": content]] as [[String: Any]],
+            ]
+            if let effort { body["reasoning_effort"] = effort }
+            return body
+
+        case .anthropic:
+            var content: [[String: Any]] = images.map {
+                ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0]]
+            }
+            content.append(["type": "text", "text": request.text])
+            var body: [String: Any] = [
+                "model": config.model, "max_tokens": 16000,
+                "system": [["type": "text", "text": request.instructions, "cache_control": ["type": "ephemeral"]] as [String: Any]],
+                "messages": [["role": "user", "content": content] as [String: Any]],
+            ]
+            switch config.thinking {
+            case .automatic: break
+            case .off: body["thinking"] = ["type": "disabled"]
+            default: body["output_config"] = ["effort": config.thinking.rawValue]
+            }
+            return body
+        }
+    }
+}
+
+/// Splits a byte stream into the `data:` payloads of server-sent events.
+/// Every provider here puts one complete JSON value on each data line.
+public struct SSEDecoder: Sendable {
+    private var buffer = Data()
+
+    public init() {}
+
+    public mutating func feed(_ data: Data) -> [String] {
+        buffer.append(data)
+        var payloads: [String] = []
+        while let end = buffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: buffer[buffer.startIndex..<end], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            buffer.removeSubrange(buffer.startIndex...end)
+            if line.hasPrefix("data:") { payloads.append(line.dropFirst(5).trimmingCharacters(in: .whitespaces)) }
+        }
+        return payloads
+    }
+}
+
+public enum StreamUpdate: Sendable, Equatable {
+    case text(String)
+    case completed
+}
+
+public struct StreamDecoder: Sendable {
+    public let kind: ProviderKind
+    public init(kind: ProviderKind) { self.kind = kind }
+
+    public func decode(_ payload: String) throws -> StreamUpdate? {
+        if payload == "[DONE]" { return .completed }
+        guard let json = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else { return nil }
+        let type = json["type"] as? String
+        if type == "error" || (type == nil && json["error"] is [String: Any]) {
+            throw Self.failure(json["error"] as? [String: Any] ?? json)
+        }
+
+        switch kind {
+        case .responses, .chatGPT:
+            switch type {
+            case "response.output_text.delta": return (json["delta"] as? String).map(StreamUpdate.text)
+            case "response.completed": return .completed
+            case "response.incomplete": throw Self.truncated
+            case "response.failed":
+                throw Self.failure((json["response"] as? [String: Any])?["error"] as? [String: Any] ?? [:])
+            default: return nil
+            }
+
+        case .chatCompletions:
+            guard let choice = (json["choices"] as? [[String: Any]])?.first else { return nil }
+            if let text = (choice["delta"] as? [String: Any])?["content"] as? String, !text.isEmpty { return .text(text) }
+            switch choice["finish_reason"] as? String {
+            case "length": throw Self.truncated
+            case "content_filter": throw ProviderError("The model declined this request.")
+            case nil: return nil
+            default: return .completed
+            }
+
+        case .anthropic:
+            let delta = json["delta"] as? [String: Any]
+            switch type {
+            case "content_block_delta": return (delta?["text"] as? String).map(StreamUpdate.text)
+            case "message_delta":
+                switch delta?["stop_reason"] as? String {
+                case "max_tokens": throw Self.truncated
+                case "refusal": throw ProviderError("The model declined this request.")
+                default: return nil
+                }
+            case "message_stop": return .completed
+            default: return nil
+            }
+        }
+    }
+
+    static let truncated = ProviderError("The model's reply was cut short.", isRetryable: true)
+
+    private static func failure(_ error: [String: Any]) -> ProviderError {
+        let code = error["code"] as? String ?? error["type"] as? String
+        let retryable = ["overloaded_error", "api_error", "server_error"].contains(code)
+        return ProviderError(error["message"] as? String ?? "The model stopped with an error.", code: code, isRetryable: retryable)
+    }
+}

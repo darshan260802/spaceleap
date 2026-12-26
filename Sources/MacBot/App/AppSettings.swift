@@ -1,0 +1,92 @@
+import Carbon.HIToolbox
+import Foundation
+import MacBotCore
+
+enum Connection: String, Codable, CaseIterable, Identifiable {
+    case chatGPT, openAI, anthropic
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .chatGPT: "ChatGPT plan"
+        case .openAI: "OpenAI compatible"
+        case .anthropic: "Anthropic compatible"
+        }
+    }
+
+    var keychainAccount: String { "api-key-\(rawValue)" }
+}
+
+enum Shortcut: String, Codable, CaseIterable, Identifiable {
+    case controlSpace, optionSpace, controlOptionSpace, commandShiftSpace
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .controlSpace: "⌃ Space"
+        case .optionSpace: "⌥ Space"
+        case .controlOptionSpace: "⌃ ⌥ Space"
+        case .commandShiftSpace: "⇧ ⌘ Space"
+        }
+    }
+
+    var modifiers: UInt32 {
+        switch self {
+        case .controlSpace: UInt32(controlKey)
+        case .optionSpace: UInt32(optionKey)
+        case .controlOptionSpace: UInt32(controlKey | optionKey)
+        case .commandShiftSpace: UInt32(cmdKey | shiftKey)
+        }
+    }
+}
+
+struct BlockedApp: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+}
+
+struct AppSettings: Codable, Equatable {
+    var connection = Connection.chatGPT
+    var chatGPT = ProviderConfig(kind: .chatGPT)
+    var openAI = ProviderConfig(kind: .responses)
+    var anthropic = ProviderConfig(kind: .anthropic)
+    /// Thinking levels each connection accepted when last tested.
+    var testedThinking: [String: [Thinking]] = [:]
+    var shortcut = Shortcut.controlSpace
+    var pointerSpeed = PointerSpeed.fast
+    var customInstructions = ""
+    var hasFinishedWelcome = false
+    var blockedApps = [
+        BlockedApp(id: "com.apple.Passwords", name: "Passwords"),
+        BlockedApp(id: "com.apple.keychainaccess", name: "Keychain Access"),
+        BlockedApp(id: "com.1password.1password", name: "1Password"),
+        BlockedApp(id: "com.bitwarden.desktop", name: "Bitwarden"),
+        BlockedApp(id: "com.dashlane.dashlanephonefinal", name: "Dashlane"),
+    ]
+
+    var provider: ProviderConfig {
+        get {
+            switch connection {
+            case .chatGPT: chatGPT
+            case .openAI: openAI
+            case .anthropic: anthropic
+            }
+        }
+        set {
+            switch connection {
+            case .chatGPT: chatGPT = newValue
+            case .openAI: openAI = newValue
+            case .anthropic: anthropic = newValue
+            }
+        }
+    }
+
+    /// A test result only applies to the exact address and model it was run on.
+    var testKey: String { "\(connection.rawValue)|\(provider.kind.rawValue)|\(provider.baseURL)|\(provider.model)" }
+
+    static func load() -> AppSettings {
+        UserDefaults.standard.data(forKey: "settings").flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) } ?? AppSettings()
+    }
+
+    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: "settings") }
+}

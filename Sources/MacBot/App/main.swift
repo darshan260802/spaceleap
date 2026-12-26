@@ -1,0 +1,126 @@
+import AppKit
+import SwiftUI
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var model: AppModel!
+    private var panel: LauncherPanel!
+    private var statusItem: NSStatusItem!
+    private var settingsWindow: NSWindow?
+    private var welcomeWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Theme.registerFonts()
+        model = AppModel(hooks: DesktopHooks(
+            ownsKeyboard: { [weak self] in await self?.panel.ownsKeyboard ?? false },
+            makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) }
+        ))
+        panel = LauncherPanel(model: model)
+        model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
+        model.showSettings = { [weak self] in self?.openSetup() }
+        model.closeWindows = { [weak self] in
+            self?.settingsWindow?.close()
+            self?.welcomeWindow?.close()
+            NSApp.deactivate()
+        }
+        HotKey.shared.action = { [weak self] in self?.panel.toggle() }
+        makeMenus()
+        model.start()
+        if !model.settings.hasFinishedWelcome { showWelcome() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        model.settings.hasFinishedWelcome ? panel.summon() : showWelcome()
+        return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { model.stop() }
+
+    // MARK: Windows
+
+    private func openSetup() {
+        !model.permissions.allGranted && !model.settings.hasFinishedWelcome ? showWelcome() : showSettings(.model)
+    }
+
+    private func showSettings(_ page: SettingsPage) {
+        settingsWindow?.close()
+        let window = window(SettingsView(model: model, page: page), title: "MacBot Settings")
+        settingsWindow = window
+        present(window)
+    }
+
+    private func showWelcome() {
+        if welcomeWindow == nil {
+            let view = WelcomeView(model: model, openModelSettings: { [weak self] in self?.showSettings(.model) }, finish: { [weak self] in
+                self?.model.settings.hasFinishedWelcome = true
+                self?.welcomeWindow?.close()
+                self?.panel.summon()
+            })
+            let window = window(view, title: "Welcome to MacBot")
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            welcomeWindow = window
+        }
+        present(welcomeWindow!)
+    }
+
+    private func window(_ view: some View, title: String) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = title
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    private func present(_ window: NSWindow) {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Menus
+
+    private func makeMenus() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = Mark.menuBarImage
+        statusItem.button?.setAccessibilityLabel("MacBot")
+        let menu = NSMenu()
+        menu.addItem(item("Open MacBot", #selector(openLauncher)))
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit MacBot", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
+        statusItem.menu = menu
+
+        // Without a main menu, copy and paste shortcuts do nothing in text fields.
+        let main = NSMenu(), app = NSMenuItem(), edit = NSMenuItem(), file = NSMenuItem()
+        app.submenu = NSMenu()
+        app.submenu?.addItem(item("Settings…", #selector(openSettings), key: ","))
+        app.submenu?.addItem(NSMenuItem(title: "Quit MacBot", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
+        file.submenu = NSMenu(title: "File")
+        file.submenu?.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w"))
+        edit.submenu = NSMenu(title: "Edit")
+        edit.submenu?.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        edit.submenu?.addItem(NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"))
+        edit.submenu?.addItem(.separator())
+        edit.submenu?.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut), keyEquivalent: "x"))
+        edit.submenu?.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.submenu?.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste), keyEquivalent: "v"))
+        edit.submenu?.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a"))
+        main.items = [app, file, edit]
+        NSApp.mainMenu = main
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    @objc private func openLauncher() { panel.summon() }
+    @objc private func openSettings() { showSettings(.general) }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

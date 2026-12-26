@@ -1,0 +1,26 @@
+# MacBot
+
+A free, open-source Mac app that sees your screen and works in your apps when you ask.
+It runs on your ChatGPT plan, or any OpenAI-compatible or Anthropic-compatible model that can read images.
+
+Early version. Watch it while it works.
+
+## Build
+Needs an Apple silicon Mac, macOS 26 or later, and Apple's Command Line Tools. Xcode is not required.
+
+    ./scripts/build-app.sh     # creates dist/MacBot.app
+    ./scripts/test.sh          # runs the core tests
+
+macOS links permissions to the app's signature. Builds are unsigned by default, so macOS may ask again after each rebuild.
+Set `MACBOT_SIGN_ID` to the name of a code signing certificate to avoid that.
+
+## Use
+Press Control-Space, type a request and press Return. Press Esc twice to stop.
+Move the mouse or type in another app to take over; MacBot carries on after you pause.
+
+## Privacy
+Pictures of your screen go only to the model you choose and are never saved. Keys are kept in your Keychain. No analytics.
+
+## Licences
+MacBot is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.
+MacBot is not affiliated with OpenAI or Anthropic.

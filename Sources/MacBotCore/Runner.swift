@@ -1,0 +1,311 @@
+import CoreGraphics
+import Foundation
+
+public protocol Desktop: Sendable {
+    /// Reads the settled screen. `closeUp` adds a full-resolution crop of that area.
+    func snapshot(closeUp: CGRect?) async throws -> Snapshot
+    /// Same elements, but with the app, focus and anything under a coordinate target read again right now.
+    func refresh(_ snapshot: Snapshot, for command: Command) async -> Snapshot
+    /// Checks the target is still where it was, then acts. Throws `CommandError` when it is not.
+    func perform(_ command: Command, in snapshot: Snapshot) async throws
+    func holds(_ kind: ExpectKind, _ text: String) async -> Bool
+    /// Lets go of every key and mouse button. Must work after cancellation.
+    func releaseAll() async
+}
+
+public protocol ModelClient: Sendable {
+    /// Text as it arrives. Ends normally only when the provider confirmed the reply is complete.
+    func stream(_ request: ModelRequest) -> AsyncThrowingStream<String, any Error>
+}
+
+public enum RunnerEvent: Sendable, Equatable {
+    case thinking
+    case step(String)
+    case note(String)
+    case paused(Bool)
+}
+
+public struct RunnerHooks: Sendable {
+    public var event: @Sendable (RunnerEvent) async -> Void
+    public var confirm: @Sendable (String) async -> Bool
+    public var ask: @Sendable (String) async -> String?
+
+    public init(event: @escaping @Sendable (RunnerEvent) async -> Void, confirm: @escaping @Sendable (String) async -> Bool,
+                ask: @escaping @Sendable (String) async -> String?) {
+        self.event = event
+        self.confirm = confirm
+        self.ask = ask
+    }
+}
+
+public enum Outcome: Sendable, Equatable {
+    case done(String)
+    case failed(String)
+    case stopped
+}
+
+public actor TaskRunner {
+    private enum Flow { case next, hold, replan, finish(Outcome) }
+
+    private let desktop: any Desktop
+    private let model: any ModelClient
+    private let prompt: PromptBuilder
+    private let rules: RiskRules
+    private let hooks: RunnerHooks
+    private let metrics: Metrics
+    private let maxTurns: Int
+    private let expectTimeout: Duration
+
+    private var journal: [JournalEntry] = []
+    private var steering: [String] = []
+    private var pauseReasons: Set<String> = []
+    private var pauseCount = 0
+    private var closeUp: CGRect?
+    // State of the current turn.
+    private var snapshot = Snapshot(appName: "", bundleID: "")
+    private var progressed = false
+    private var appMayChange = false
+    private var turnPauseCount = 0
+
+    public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
+                metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4)) {
+        self.desktop = desktop
+        self.model = model
+        self.prompt = prompt
+        self.rules = rules
+        self.hooks = hooks
+        self.metrics = metrics
+        self.maxTurns = maxTurns
+        self.expectTimeout = expectTimeout
+    }
+
+    // MARK: Control
+
+    public func steer(_ message: String) { steering.append(message) }
+
+    public func pause(_ reason: String) {
+        if pauseReasons.insert(reason).inserted { pauseCount += 1 }
+    }
+
+    public func resume(_ reason: String) { pauseReasons.remove(reason) }
+
+    public func run(_ task: String) async -> Outcome {
+        let outcome: Outcome
+        do { outcome = try await loop(task) }
+        catch is CancellationError { outcome = .stopped }
+        catch { outcome = Task.isCancelled ? .stopped : .failed((error as? LocalizedError)?.errorDescription ?? "\(error)") }
+        await desktop.releaseAll()
+        return outcome
+    }
+
+    // MARK: Loop
+
+    private func loop(_ task: String) async throws -> Outcome {
+        var stuckTurns = 0, dropped = 0
+        for _ in 0..<maxTurns {
+            try await waitWhilePaused()
+            for message in steering { journal.append(JournalEntry("USER SAYS", message)) }
+            steering = []
+
+            let readStart = ContinuousClock.now
+            snapshot = try await desktop.snapshot(closeUp: closeUp)
+            metrics.record(.snapshot, since: readStart)
+            closeUp = nil
+            progressed = false
+            appMayChange = false
+            turnPauseCount = pauseCount
+
+            do {
+                if case .finish(let outcome) = try await turn(task) { return outcome }
+                dropped = 0
+            } catch let error as ProviderError where error.isRetryable {
+                dropped += 1
+                guard dropped < 3 else { throw error }
+                journal.append(JournalEntry("(connection)", "the reply was interrupted; check what already happened"))
+                try await Task.sleep(for: .milliseconds(400 * dropped))
+                continue
+            }
+            stuckTurns = progressed ? 0 : stuckTurns + 1
+            if stuckTurns == 4 { return .failed("I couldn't find a way to continue. Try giving me a little more detail.") }
+        }
+        return .failed("This took too many steps, so I stopped.")
+    }
+
+    private func turn(_ task: String) async throws -> Flow {
+        let buildStart = ContinuousClock.now
+        let request = prompt.request(task: task, journal: journal, snapshot: snapshot)
+        metrics.record(.request, since: buildStart)
+        await hooks.event(.thinking)
+
+        var lines = CommandStream()
+        var held: [ParsedLine] = []
+        let sent = ContinuousClock.now
+        var isFirst = true
+
+        for try await text in model.stream(request) {
+            if isFirst { metrics.record(.firstText, since: sent); isFirst = false }
+            try Task.checkCancellation()
+            for line in lines.feed(text) {
+                // Once one line waits for the full reply, everything after it waits too, to keep the order.
+                guard held.isEmpty else { held.append(line); continue }
+                switch try await run(line, replyEnded: false) {
+                case .next: continue
+                case .hold: held.append(line)
+                case .replan: return .replan
+                case .finish(let outcome): return .finish(outcome)
+                }
+            }
+            if !steering.isEmpty { return .replan }
+        }
+        try Task.checkCancellation()
+        metrics.record(.reply, since: sent)
+
+        for line in held + lines.finish() {
+            let flow = try await run(line, replyEnded: true)
+            guard case .next = flow else { return flow }
+        }
+        return .next
+    }
+
+    private func run(_ line: ParsedLine, replyEnded: Bool) async throws -> Flow {
+        let arrived = ContinuousClock.now
+        try await waitWhilePaused()
+        // The user did something in between, so the plan may no longer fit the screen.
+        if pauseCount != turnPauseCount || !steering.isEmpty { return .replan }
+
+        let command: Command
+        switch line.result {
+        case .success(let value): command = value
+        case .failure(let error): return fail(line, error.description)
+        }
+
+        switch command {
+        case .say(let text):
+            await hooks.event(.note(text))
+            return .next
+        case .ask(let question):
+            let answer = await hooks.ask(question)
+            try Task.checkCancellation()
+            journal.append(JournalEntry("You asked: \(question)", answer.map { "USER SAYS: \($0)" } ?? "no answer"))
+            progressed = true
+            return .replan
+        case .done(let text): return .finish(.done(text))
+        case .fail(let text): return .finish(.failed(text))
+        case .look(let area):
+            guard let from = snapshot.screenPoint(fromModel: area.origin, space: prompt.coordinates),
+                  let to = snapshot.screenPoint(fromModel: CGPoint(x: area.maxX, y: area.maxY), space: prompt.coordinates) else {
+                return fail(line, "that area is outside the image")
+            }
+            closeUp = CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+            journal.append(JournalEntry(line.source, "close-up attached"))
+            progressed = true
+            return .replan
+        case .wait(let ms):
+            try await Task.sleep(for: .milliseconds(ms))
+            journal.append(JournalEntry(line.source, "ok"))
+            return .next
+        case .expect(let kind, let text):
+            await hooks.event(.step(command.summary(in: snapshot)))
+            guard try await waitFor(kind, text) else { return fail(line, "did not happen") }
+            journal.append(JournalEntry(line.source, "ok"))
+            return .next
+        default: break
+        }
+
+        for id in command.elementIDs where snapshot.element(id) == nil { return fail(line, "\(id) is not on the current list") }
+        let live = await desktop.refresh(snapshot, for: command)
+        if live.bundleID != snapshot.bundleID, !appMayChange, !command.changesApp {
+            return fail(line, "\(live.appName) came to the front unexpectedly")
+        }
+        snapshot = live
+
+        switch rules.assess(command, in: snapshot) {
+        case .safe: break
+        case .blocked(let reason): return fail(line, "not allowed: \(reason)")
+        case .confirm(let reason):
+            guard replyEnded else { return .hold }
+            let allowed = await hooks.confirm(reason)
+            try Task.checkCancellation()
+            guard allowed else {
+                journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
+                progressed = true
+                return .replan
+            }
+            // Time passed while the question was open, so check that nothing moved underneath it.
+            let after = await desktop.refresh(snapshot, for: command)
+            guard after.bundleID == snapshot.bundleID, after.focused?.label == snapshot.focused?.label else {
+                return fail(line, "the screen changed while waiting for permission")
+            }
+        }
+
+        await hooks.event(.step(command.summary(in: snapshot)))
+        metrics.record(.dispatch, since: arrived)
+        let started = ContinuousClock.now
+        do {
+            try await desktop.perform(command, in: snapshot)
+        } catch let error as CommandError {
+            return fail(line, error.description)
+        }
+        metrics.record(.action, since: started)
+        journal.append(JournalEntry(line.source, "ok"))
+        progressed = true
+        appMayChange = command.canSwitchApp
+        return .next
+    }
+
+    // MARK: Helpers
+
+    private func fail(_ line: ParsedLine, _ reason: String) -> Flow {
+        journal.append(JournalEntry(line.source, "FAILED: \(reason). Later lines were skipped"))
+        return .replan
+    }
+
+    private func waitFor(_ kind: ExpectKind, _ text: String) async throws -> Bool {
+        let deadline = ContinuousClock.now + expectTimeout
+        repeat {
+            if await desktop.holds(kind, text) { return true }
+            try await Task.sleep(for: .milliseconds(60))
+        } while ContinuousClock.now < deadline
+        return false
+    }
+
+    private func waitWhilePaused() async throws {
+        try Task.checkCancellation()
+        guard !pauseReasons.isEmpty else { return }
+        await hooks.event(.paused(true))
+        while !pauseReasons.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        await hooks.event(.paused(false))
+    }
+}
+
+extension Command {
+    var elementIDs: [String] {
+        func ids(_ targets: Target?...) -> [String] {
+            targets.compactMap { if case .element(let id)? = $0 { id } else { nil } }
+        }
+        return switch self {
+        case .click(_, let target), .hover(let target): ids(target)
+        case .drag(let from, let to): ids(from, to)
+        case .scroll(_, _, let target): ids(target)
+        case .type(_, let id): id.map { [$0] } ?? []
+        case .fill(_, let id): [id]
+        default: []
+        }
+    }
+
+    /// Commands whose whole purpose is to bring another app forward.
+    var changesApp: Bool {
+        switch self {
+        case .open, .url: true
+        default: false
+        }
+    }
+
+    /// Commands after which a different front app is expected rather than a surprise.
+    var canSwitchApp: Bool {
+        switch self {
+        case .open, .url, .click, .key, .drag: true
+        default: false
+        }
+    }
+}
