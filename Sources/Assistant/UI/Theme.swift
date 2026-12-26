@@ -14,6 +14,12 @@ enum Theme {
     /// Dark enough for white text in both appearances.
     static let fill = Color(red: 0.78, green: 0.28, blue: 0.08)
 
+    /// Quieter text on the night sky. The system's secondary grey is too dim there.
+    static let faint = Color.white.opacity(0.68)
+
+    /// The lit edge of the pill, from the character's warmth to the far sky.
+    static let horizon = LinearGradient(colors: [accent.opacity(0.75), Color(red: 0.6, green: 0.5, blue: 1).opacity(0.35), .white.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+
     static func registerFonts() {
         for name in ["Figtree", "GeistMono"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") else { continue }
@@ -22,7 +28,7 @@ enum Theme {
     }
 }
 
-/// Launcher buttons keep their colour when Gravity is not the active app, which is most of the time it is working.
+/// Launcher buttons keep their colour when Spaceleap is not the active app, which is most of the time it is working.
 struct LauncherButton: ButtonStyle {
     var isPrimary = false
     @Environment(\.isEnabled) private var isEnabled

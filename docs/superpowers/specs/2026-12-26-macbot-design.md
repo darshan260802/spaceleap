@@ -1,4 +1,4 @@
-# MacBot design
+# Spaceleap design (written under the working name MacBot)
 
 Status: approved 2026-12-26. Items marked **(call)** are design choices made for the user, open to correction.
 Evidence and the numbered optimisation list: `.claude/memory/speed-research.md`.

@@ -10,7 +10,7 @@ enum ListeningState: Equatable {
     var isActive: Bool { self == .starting || self == .on || self == .downloading }
 }
 
-/// Owns the microphone and recogniser for as long as Gravity is listening.
+/// Owns the microphone and recogniser for as long as Spaceleap is listening.
 @MainActor @Observable final class VoiceSession {
     private(set) var state = ListeningState.off
     private(set) var words = ""

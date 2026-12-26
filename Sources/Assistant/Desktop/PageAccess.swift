@@ -2,7 +2,7 @@ import AppKit
 @preconcurrency import ApplicationServices
 
 /// Chromium browsers share only their toolbar until an assistive app announces itself, and then need about two seconds
-/// to prepare the page. Gravity announces itself when it is opened and withdraws once it has been idle for a while,
+/// to prepare the page. Spaceleap announces itself when it is opened and withdraws once it has been idle for a while,
 /// because sharing costs the browser a little work.
 struct PageAccess {
     private static let attribute = "AXEnhancedUserInterface"
@@ -11,7 +11,7 @@ struct PageAccess {
         "com.microsoft.edgemac", "company.thebrowser.Browser", "company.thebrowser.dia", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
         "org.chromium.Chromium", "ai.perplexity.comet", "com.openai.atlas",
     ]
-    /// Browsers this copy of Gravity switched on. One that was already on belongs to another assistive app.
+    /// Browsers this copy of Spaceleap switched on. One that was already on belongs to another assistive app.
     private var enabled: Set<pid_t> = []
 
     mutating func announce() {

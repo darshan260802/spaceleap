@@ -1,11 +1,12 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import AssistantCore
 
 @Suite struct LocalTests {
     private func app(_ name: String) -> String? { ["notes": "Notes", "brave": "Brave Browser"][name] }
 
-    @Test(arguments: [("Open Notes.", "open \"Notes\""), ("Hey Gravity, can you open the Notes app please", "open \"Notes\""), ("switch to Brave", "open \"Brave Browser\""),
+    @Test(arguments: [("Open Notes.", "open \"Notes\""), ("Hey Space Leap, can you open the Notes app please", "open \"Notes\""), ("switch to Brave", "open \"Brave Browser\""),
                       ("Scroll down.", "scroll down 12"), ("New tab", "key cmd+t"), ("zoom in", "key cmd++")])
     func instantRequests(_ request: String, _ line: String) throws {
         let plan = try #require(Instant.plan(for: request, app: app))
@@ -13,7 +14,7 @@ import Testing
         _ = try CommandParser.parse(line)
     }
 
-    @Test(arguments: ["Open YouTube", "open notes and type hello", "click reply and then send it", "write a poem", "scroll down until you see the price", ""])
+    @Test(arguments: ["open notes and type hello", "click reply and then send it", "write a poem", "scroll down until you see the price", ""])
     func everythingElseGoesOn(_ request: String) { #expect(Instant.plan(for: request, app: app) == nil) }
 
     private func element(_ id: String, _ role: String, _ label: String) -> ScreenElement {
@@ -86,5 +87,23 @@ import Testing
         let plan = try #require(lesson.plan(for: "search for jazz"))
         #expect(plan.startSite == "youtube.com" && plan.isOpenEnded && plan.steps[0].line.contains("search_query=jazz"))
         #expect(Lesson.make(from: "search for lofi songs", trail: [search], startApp: "a", startSite: "google.com", endApp: "b", summary: "s") == nil)
+    }
+
+    @Test func goingSomewhereLooksAtThePageFirst() throws {
+        let plan = try #require(Instant.plan(for: "Go to the models page.", app: app))
+        #expect(plan.steps == [Step("click e0", target: .named("models"))])
+        let page = [element("e1", "link", "Overview"), element("e2", "link", "Models"), element("e3", "link", "Model access")]
+        #expect(Reflex.pick("models", from: page)?.id == "e2")
+        #expect(Reflex.pick("model", from: page)?.id == "e2")
+        #expect(Instant.plan(for: "go to example.com", app: app) == nil)
+    }
+
+    @Test func inventedAddressesAreSpotted() {
+        let here = URL(string: "https://ap-south-1.console.aws.amazon.com/bedrock/home")
+        #expect(Web.isGuess("https://models.com", for: "go to models", on: here))
+        #expect(!Web.isGuess("https://models.com", for: "go to models.com", on: here))
+        #expect(!Web.isGuess("https://www.netflix.com/", for: "open netflix", on: here))
+        #expect(!Web.isGuess("https://docs.aws.amazon.com/", for: "go to the docs", on: here))
+        #expect(!Web.isGuess("https://models.com", for: "go to models", on: nil))
     }
 }

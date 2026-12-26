@@ -15,7 +15,7 @@ struct ScreenFrame: @unchecked Sendable {
 /// which doubles as the signal that the screen has settled.
 final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let lock = NSLock()
-    private let queue = DispatchQueue(label: "app.macbot.capture", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "app.spaceleap.capture", qos: .userInteractive)
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var stream: SCStream?
     private var displayID: CGDirectDisplayID?
@@ -33,7 +33,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         if lock.withLock({ stream != nil && displayID == display.displayID && region == display.frame }) { return }
         await stop()
 
-        // Listed even while Gravity's bar is hidden, so it is left out of the picture from the first frame on.
+        // Listed even while Spaceleap's bar is hidden, so it is left out of the picture from the first frame on.
         let ownApp = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
         let settings = SCStreamConfiguration()

@@ -18,6 +18,17 @@ public enum Web {
         "whatsapp web": Known(name: "WhatsApp", home: "https://web.whatsapp.com/", search: nil),
         "flipkart": Known(name: "Flipkart", home: "https://www.flipkart.com/", search: "https://www.flipkart.com/search?q="),
     ]
+    /// Whether an address looks made up from the user's words: "go to models" is about the page in front, not models.com.
+    static func isGuess(_ address: String, for request: String, on page: URL?) -> Bool {
+        guard let page, let url = URL(string: address), let site = Site.name(url), site != Site.name(page), url.path().count <= 1, url.query() == nil else { return false }
+        let words = Instant.normal(request)
+        if words.contains(".") || words.contains("website") || words.contains(" site") { return false }
+        if sites.values.contains(where: { URL(string: $0.home).flatMap(Site.name) == site }) { return false }
+        // Part of the same company's address is a real place, such as console.aws.amazon.com from aws.amazon.com.
+        let family = Site.name(page)?.split(separator: ".").suffix(2).joined(separator: ".") ?? ""
+        return !site.hasSuffix(family)
+    }
+
     /// Shops with one address per country are searched only when already open, so the country is never guessed.
     private static let amazon = ["amazon.in", "amazon.com", "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.com.au"]
 

@@ -11,6 +11,7 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.registerFonts()
+        Migration.runOnce()
         model = AppModel(hooks: DesktopHooks(
             ownsKeyboard: { [weak self] in await self?.panel.ownsKeyboard ?? false },
             makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) }
@@ -84,7 +85,7 @@ import SwiftUI
         return window
     }
 
-    /// Menu bar apps are easily left behind other windows. While a window is open Gravity acts as a regular app,
+    /// Menu bar apps are easily left behind other windows. While a window is open Spaceleap acts as a regular app,
     /// which puts it in front and in the app switcher.
     private func present(_ window: NSWindow) {
         NSApp.setActivationPolicy(.regular)

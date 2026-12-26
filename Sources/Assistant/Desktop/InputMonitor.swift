@@ -18,7 +18,7 @@ final class InputMonitor: @unchecked Sendable {
 
     init(onSignal: @escaping @Sendable (Signal) -> Void) { self.onSignal = onSignal }
 
-    /// Typing into Gravity itself is steering, not taking over.
+    /// Typing into Spaceleap itself is steering, not taking over.
     func setIgnoresKeyboard(_ value: Bool) { lock.withLock { ignoresKeyboard = value } }
 
     func start() -> Bool {
@@ -41,7 +41,7 @@ final class InputMonitor: @unchecked Sendable {
             self.lock.withLock { self.runLoop = CFRunLoopGetCurrent() }
             CFRunLoopRun()
         }
-        thread.name = "app.macbot.input-monitor"
+        thread.name = "app.spaceleap.input-monitor"
         thread.qualityOfService = .userInteractive
         thread.start()
         return true

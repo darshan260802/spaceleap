@@ -182,7 +182,7 @@ actor ChatGPTAuth {
 
     // MARK: Helpers
 
-    /// Identifies this Mac's copy of Gravity. It is not a secret and carries no personal data.
+    /// Identifies this Mac's copy of Spaceleap. It is not a secret and carries no personal data.
     private static var hostID: String {
         let key = "chatgptHostID"
         if let saved = UserDefaults.standard.string(forKey: key) { return saved }

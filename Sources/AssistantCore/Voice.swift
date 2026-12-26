@@ -98,7 +98,7 @@ public struct SpokenTurn: Sendable {
 }
 
 /// What the user has asked for so far. People pause mid-sentence, so speech after a pause belongs to the same request
-/// until Gravity has acted on it. After that it is a correction or an addition.
+/// until Spaceleap has acted on it. After that it is a correction or an addition.
 public struct SpokenRequest: Sendable, Equatable {
     public enum Next: Sendable, Equatable {
         /// Start, or start again, with the whole request.
@@ -143,8 +143,9 @@ public enum VoiceIntent: Sendable, Equatable {
     ]
 
     public static func read(_ text: String, in situation: Situation) -> VoiceIntent {
-        let plain = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        let heard = text.lowercased().replacingOccurrences(of: "’", with: "'")
             .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " ")
+        let plain = Brand.joined(heard)
         guard !plain.isEmpty else { return .ignore }
         if stops.contains(plain) { return .stop }
         switch situation {

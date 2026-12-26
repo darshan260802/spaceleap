@@ -2,7 +2,7 @@ import Foundation
 import AssistantCore
 import Observation
 
-/// Requests Gravity can repeat without the model. Kept in one private file on this Mac.
+/// Requests Spaceleap can repeat without the model. Kept in one private file on this Mac.
 @MainActor @Observable final class LearnedTasks {
     private(set) var lessons: [Lesson] = []
     /// Why the last task wasn't learned.
@@ -19,7 +19,7 @@ import Observation
     @ObservationIgnored private let file: URL
 
     init() {
-        let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "app.macbot.MacBot")
+        let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "app.spaceleap.Spaceleap")
         file = folder.appending(path: "learned.json")
         let saved = (try? JSONDecoder().decode([Lesson].self, from: Data(contentsOf: file))) ?? []
         lessons = saved.filter(\.isSelfContained)

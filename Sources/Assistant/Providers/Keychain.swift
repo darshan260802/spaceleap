@@ -3,12 +3,14 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static func query(_ account: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.macbot.MacBot", kSecAttrAccount: account]
+    private static let service = "app.spaceleap.Spaceleap"
+
+    private static func query(_ account: String, _ service: String = service) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
-    static func read(_ account: String) -> Data? {
-        var query = query(account)
+    static func read(_ account: String, service: String = service) -> Data? {
+        var query = query(account, service)
         query[kSecReturnData] = true
         var result: CFTypeRef?
         return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess ? result as? Data : nil

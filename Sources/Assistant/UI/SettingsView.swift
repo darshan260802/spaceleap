@@ -31,7 +31,15 @@ struct SettingsView: View {
             List(SettingsPage.allCases, selection: Binding(get: { page }, set: { page = $0 ?? page })) { item in
                 Label(item.rawValue, systemImage: item.icon).font(.ui(14)).tag(item)
             }
-            .navigationSplitViewColumnWidth(180)
+            .safeAreaInset(edge: .top) {
+                HStack(spacing: 6) {
+                    Face(size: 34)
+                    Text(Brand.name).font(.ui(15.5, .semibold)).lineLimit(1).fixedSize()
+                    Spacer()
+                }
+                .padding(.horizontal, 10).padding(.bottom, 6)
+            }
+            .navigationSplitViewColumnWidth(190)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Form {

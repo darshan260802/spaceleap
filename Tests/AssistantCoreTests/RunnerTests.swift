@@ -335,4 +335,17 @@ private actor Gate {
         _ = await runner.run("make it bold")
         #expect(await runner.lesson(for: "make it bold", summary: "ok") != nil)
     }
+
+    @Test func anInventedSiteIsRefusedOnce() async {
+        let desktop = FakeDesktop(), model = FakeModel([["url \"https://models.com\"\n"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        var here = Fixture.snapshot()
+        here.page = URL(string: "https://console.aws.amazon.com/bedrock")
+        await desktop.set(snapshot: here)
+        #expect(await runner(desktop, model).run("go to models") == .done("ok"))
+        #expect(await desktop.performed == [.click(.click, .element("e1"))])
+        let sure = FakeDesktop(), insisting = FakeModel([["url \"https://models.com\"\n"], ["url \"https://models.com\"\n"], ["done \"ok\"\n"]])
+        await sure.set(snapshot: here)
+        _ = await runner(sure, insisting).run("go to models")
+        #expect(await sure.performed.count == 1)
+    }
 }

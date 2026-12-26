@@ -51,6 +51,8 @@ enum TestState: Equatable {
     private(set) var hint: String?
     /// Whether any part of the pill can be seen.
     var isOnScreen = false
+    /// Goes up with every step taken, which makes the character leap.
+    private(set) var leaps = 0
     /// True while the model is being waited for, as opposed to something being done.
     private(set) var isThinking = false
     /// The request being worked on, kept on screen until it is finished.
@@ -71,7 +73,7 @@ enum TestState: Equatable {
     @ObservationIgnored private var currentTask = ""
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
     @ObservationIgnored private var pauseLength = Duration.milliseconds(550)
-    /// The browser Gravity last worked in, for requests like "play the first one" made from another app.
+    /// The browser Spaceleap last worked in, for requests like "play the first one" made from another app.
     @ObservationIgnored private var lastBrowser: String?
     @ObservationIgnored private var launcherIsKey = false
     @ObservationIgnored private var silence: Task<Void, Never>?
@@ -169,7 +171,7 @@ enum TestState: Equatable {
         KeyMap.shared.reload()
 
         var blocked = Set(settings.blockedApps.map(\.id))
-        blocked.insert(Bundle.main.bundleIdentifier ?? "app.macbot.MacBot")
+        blocked.insert(Bundle.main.bundleIdentifier ?? "app.spaceleap.Spaceleap")
         let hidden = blocked
         let config = settings.provider
         runID += 1
@@ -336,7 +338,7 @@ enum TestState: Equatable {
         let runner = runner
         Task {
             await runner?.hold("speaking")
-            // Noise that produces no words must not keep Gravity waiting.
+            // Noise that produces no words must not keep Spaceleap waiting.
             try? await Task.sleep(for: .milliseconds(1500))
             guard voice.words.isEmpty else { return }
             await runner?.release("speaking")
@@ -363,7 +365,7 @@ enum TestState: Equatable {
         case .asking: .asking
         }
         let intent = VoiceIntent.read(text, in: situation)
-        // Gravity's own voice may leak into the microphone, so only Stop counts while it talks.
+        // Spaceleap's own voice may leak into the microphone, so only Stop counts while it talks.
         if speaker.isSpeaking, intent != .stop { return }
 
         switch intent {
@@ -414,7 +416,7 @@ enum TestState: Equatable {
         switch signal {
         case .stop: stopAll()
         case .userActive(let touched):
-            // While Gravity waits for an answer there is nothing to pause.
+            // While Spaceleap waits for an answer there is nothing to pause.
             if case .confirming = phase { return }
             if case .asking = phase { return }
             guard let runner else { return }
@@ -446,6 +448,7 @@ enum TestState: Equatable {
         case .step(let text):
             isThinking = false
             spoken.acted()
+            leaps += 1
             phase = .working(text)
         case .note(let text): phase = .working(text)
         case .paused(let value): phase = value ? .paused : .working("Looking at your screen")

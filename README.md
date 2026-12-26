@@ -1,4 +1,4 @@
-# Gravity
+# Spaceleap
 
 A free, open-source Mac app that sees your screen and works in your apps when you ask.
 It runs on your ChatGPT plan, or any OpenAI-compatible or Anthropic-compatible model that can read images.
@@ -8,21 +8,21 @@ Early version. Watch it while it works.
 ## Build
 Needs an Apple silicon Mac, macOS 26 or later, and Apple's Command Line Tools. Xcode is not required.
 
-    ./scripts/build-app.sh     # creates dist/Gravity.app
+    ./scripts/build-app.sh     # creates dist/Spaceleap.app
     ./scripts/test.sh          # runs the core tests
 
 macOS links permissions to the app's signature. Builds are unsigned by default, so macOS may ask again after each rebuild.
-Set `MACBOT_SIGN_ID` to the name of a code signing certificate to avoid that.
+Set `SIGN_ID` to the name of a code signing certificate to avoid that.
 
 ## Use
 Press Control-Space and say what you need, or click the bar to type. Speak while it works to change course.
 Say "Stop" or press Esc twice to stop.
-Move the mouse or type in another app to take over; Gravity carries on after you pause.
+Move the mouse or type in another app to take over; Spaceleap carries on after you pause.
 
 ## Privacy
 Speech is turned into text on your Mac. Pictures of your screen go only to the model you choose and are never saved.
 Keys are kept in your Keychain. Learned tasks stay in a private file on your Mac. No analytics.
 
 ## Licences
-Gravity is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.
-Gravity is not affiliated with OpenAI or Anthropic.
+Spaceleap is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.
+Spaceleap is not affiliated with OpenAI or Anthropic.

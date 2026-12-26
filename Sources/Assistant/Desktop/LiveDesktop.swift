@@ -4,9 +4,9 @@ import AssistantCore
 
 /// Asks the interface to get out of the way when needed.
 struct DesktopHooks: Sendable {
-    /// True while the user is typing in one of Gravity's own windows.
+    /// True while the user is typing in one of Spaceleap's own windows.
     var ownsKeyboard: @Sendable () async -> Bool
-    /// Moves Gravity's bar if it sits over this point.
+    /// Moves Spaceleap's bar if it sits over this point.
     var makeRoom: @Sendable (CGPoint) async -> Void
 }
 
@@ -110,7 +110,7 @@ actor LiveDesktop: Desktop {
             }
         }
         for point in command.points(in: snapshot, space: coordinates) {
-            // Gravity's own bar must not hide what a click there would really hit.
+            // Spaceleap's own bar must not hide what a click there would really hit.
             await hooks.makeRoom(point)
             guard let hit = AccessibilityReader.hit(at: point) else { continue }
             var element = hit.element

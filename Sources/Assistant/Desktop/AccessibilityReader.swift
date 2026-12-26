@@ -52,7 +52,7 @@ struct FrontApp: Sendable {
     let node: AXNode
     let processID: pid_t
 
-    /// The app the user is working in. While one of Gravity's own windows is in front, that is the app behind it.
+    /// The app the user is working in. While one of Spaceleap's own windows is in front, that is the app behind it.
     static func current() -> FrontApp? {
         let own = ProcessInfo.processInfo.processIdentifier
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != own { return FrontApp(app) }

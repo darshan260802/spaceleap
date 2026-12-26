@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the app into dist. Its name comes from Resources/Info.plist.
 # A stable signature lets macOS keep the app's permissions between builds. The script uses the certificate named in
-# MACBOT_SIGN_ID, or a local "MacBot Development" one if present, and otherwise signs without a certificate.
+# SIGN_ID, or a local "MacBot Development" one if present, and otherwise signs without a certificate.
 set -eu
 cd "$(dirname "$0")/.."
 swift build -c release --product Assistant
@@ -14,7 +14,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
-SIGN="${MACBOT_SIGN_ID:-}"
+SIGN="${SIGN_ID:-}"
 if [ -z "$SIGN" ]; then
     SIGN="-"
     if security find-identity -p codesigning | grep -q '"MacBot Development"'; then SIGN="MacBot Development"; fi

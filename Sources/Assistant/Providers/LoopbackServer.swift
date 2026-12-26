@@ -4,7 +4,7 @@ import Network
 
 /// Receives one sign-in callback on this Mac only, then closes.
 final class LoopbackServer: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "app.macbot.sign-in")
+    private let queue = DispatchQueue(label: "app.spaceleap.sign-in")
     private let lock = NSLock()
     private var listener: NWListener?
     private var waiter: CheckedContinuation<[String: String], any Error>?

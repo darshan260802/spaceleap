@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Gravity",
+    name: "Spaceleap",
     platforms: [.macOS(.v26)],
     targets: [
         .target(name: "AssistantCore"),

@@ -19,10 +19,12 @@
 docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, including the items marked (call).
 
 ## Name and look (2026-12-26)
-- The app is now called Gravity (user's choice, open to suggestions). The name lives in `Brand.swift` and `Resources/Info.plist` only.
-  Known clashes: github.com/MaxMiksa/Gravity (open-source AI assistant) and Google Antigravity. Decide before publishing.
-- Code targets have neutral names, `Assistant` and `AssistantCore`. The hidden bundle id stays `app.macbot.MacBot`, because changing it would
-  drop the user's permissions, sign-in and settings. Change it once, before a public release.
+- The app is Spaceleap (final, user's decision). Earlier names: MacBot, Gravity. The name lives in `Brand.swift` and `Resources/Info.plist`.
+  Bundle id `app.spaceleap.Spaceleap`. Migration.swift carries data over from `app.macbot.MacBot`; delete it before the first public release.
+  Still called MacBot: the project folder and the local signing certificate (renaming the certificate would lose permissions again).
+- Persona: a small world with a moon that leaps through space. The pill is a dark window into space in light and dark mode: stars drift when
+  idle and streak when working. It leaps on every step. It speaks in the first person, briefly ("Where to?", "Your turn. I'll wait.").
+- Small models invent addresses ("go to models" became models.com). The page in front is searched first, and a guessed home page is refused once.
 - Launcher is ONE line in every state: face, message, round buttons. The keyboard button opens a field in the same line. No second input row.
 - The face (Face.swift) also draws the app icon through scripts/make-icon.sh. It must stop animating when hidden (checked: 0% hidden, 6-9% visible).
 - `main` / `baseline-2` = last version the user confirmed.

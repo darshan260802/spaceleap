@@ -82,6 +82,8 @@ public actor TaskRunner {
     private var actionCount = 0
     private var emptyDones = 0
     private var hasGivenUp = false
+    private var request = ""
+    private var refusedGuess: String?
     private var startSite: String?
     /// The learned task being repeated, so a correction can undo the lesson.
     public private(set) var lessonID: String?
@@ -121,7 +123,7 @@ public actor TaskRunner {
 
     public func release(_ reason: String) { holds.remove(reason) }
 
-    /// Moving the pointer only makes Gravity wait. Clicking or typing changes the screen, so the plan is made afresh.
+    /// Moving the pointer only makes Spaceleap wait. Clicking or typing changes the screen, so the plan is made afresh.
     public func pause(_ reason: String, touched: Bool = true) {
         pauseReasons.insert(reason)
         guard touched else { return }
@@ -133,6 +135,7 @@ public actor TaskRunner {
 
     /// The first plan that suits the current app and site is tried. If any part of it doesn't fit, the model takes over from there.
     public func run(_ task: String, plans: [LocalPlan] = []) async -> Outcome {
+        request = task
         let outcome: Outcome
         let started = ContinuousClock.now
         do {
@@ -400,6 +403,11 @@ public actor TaskRunner {
             return fail(line, "\(live.appName) came to the front unexpectedly")
         }
         snapshot = live
+
+        if case .url(let address, _, _) = command, refusedGuess != address, Web.isGuess(address, for: request, on: snapshot.page) {
+            refusedGuess = address
+            return fail(line, "the user did not name that website. They most likely mean something on the page in front, so find it in the list, or in a menu, and click it. Send the same address again only if you are sure")
+        }
 
         switch rules.assess(command, in: snapshot) {
         case .safe: break

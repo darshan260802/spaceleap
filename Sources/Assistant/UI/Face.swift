@@ -14,6 +14,8 @@ struct Face: View {
     var size: CGFloat = 40
     /// A hidden window would otherwise go on drawing and use the battery for nothing.
     var isPaused = false
+    /// Changing this makes it leap once.
+    var leaps = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalFaceState private var animator = FaceAnimator()
 
@@ -25,6 +27,9 @@ struct Face: View {
             }
         }
         .frame(width: size, height: size)
+        .onChange(of: leaps) { animator.leap() }
+        // It leaps in when it appears.
+        .onChange(of: isPaused) { _, paused in if !paused { animator.leap() } }
         .accessibilityHidden(true)
     }
 
@@ -43,6 +48,8 @@ struct FacePose {
     /// Degrees.
     var tilt = 0.0
     var drop = 0.0, scale = 1.0
+    /// Taller than wide above 1, squashed below it.
+    var stretch = 1.0
     /// Turns per second.
     var moonSpeed = 0.08
     var moonReach = 1.0
@@ -68,6 +75,10 @@ final class FaceAnimator {
     private var nextBlink = 0.0
     private var glance = (x: 0.0, y: 0.0, until: 0.0)
     private var loudness = 0.0
+    private var leapStart: Double?
+    private var wantsLeap = true
+
+    func leap() { wantsLeap = true }
 
     func step(to new: Mood, level: Double, at now: Double, still: Bool) -> FacePose {
         let elapsed = last == 0 ? 0 : min(now - last, 0.1)
@@ -115,9 +126,30 @@ final class FaceAnimator {
         pose.moonAngle = (pose.moonAngle + elapsed * pose.moonSpeed * 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi)
 
         var result = pose
+        if wantsLeap { wantsLeap = false; leapStart = now }
+        if let start = leapStart { Self.leap(at: (now - start) / 0.62, &result); if now - start > 0.62 { leapStart = nil } }
         if now > nextBlink + 0.16 { nextBlink = now + .random(in: 2.2...5.5) }
         if now > nextBlink { result.eyeOpen *= abs(1 - (now - nextBlink) / 0.08) }
         return result
+    }
+
+    /// Crouch, spring up, land softly. `time` runs from 0 to 1.
+    private static func leap(at time: Double, _ pose: inout FacePose) {
+        switch time {
+        case ..<0.2:
+            let crouch = sin(time / 0.2 * .pi / 2)
+            pose.stretch *= 1 - 0.16 * crouch
+            pose.drop += 0.035 * crouch
+        case ..<0.78:
+            let flight = (time - 0.2) / 0.58
+            pose.drop -= 0.13 * sin(flight * .pi) - 0.035 * (1 - flight)
+            pose.stretch *= 1 + 0.13 * cos(flight * .pi / 2)
+            pose.glow += 0.35 * sin(flight * .pi)
+            pose.lookY -= 0.5 * sin(flight * .pi)
+        case ..<1:
+            pose.stretch *= 1 - 0.1 * sin((time - 0.78) / 0.22 * .pi)
+        default: break
+        }
     }
 
     static func target(for mood: Mood) -> FacePose {
@@ -158,8 +190,12 @@ enum FaceArtist {
         halo(pose, canvas, centre, radius, limit: size * 0.5 - abs(size * pose.drop))
         // The half of the orbit behind the world is drawn first, so the moon really passes behind it.
         orbit(pose, canvas, centre, size, isFront: false)
-        world(canvas, centre, radius)
-        var features = canvas
+        var shaped = canvas
+        shaped.translateBy(x: centre.x, y: centre.y)
+        shaped.scaleBy(x: 1 / pose.stretch.squareRoot(), y: pose.stretch)
+        shaped.translateBy(x: -centre.x, y: -centre.y)
+        world(shaped, centre, radius)
+        var features = shaped
         features.translateBy(x: centre.x, y: centre.y)
         features.rotate(by: .degrees(pose.tilt))
         eyes(pose, features, radius)
@@ -254,7 +290,91 @@ enum FaceArtist {
     }
 }
 
-/// The face at rest on a night sky, for the app icon.
+/// The space Spaceleap lives in. Stars drift while it waits and streak past while it is on its way.
+struct Sky: View {
+    var mood: Mood = .idle
+    var isPaused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @LocalFaceState private var flight = Flight()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: isPaused || reduceMotion)) { context in
+            Canvas { canvas, area in
+                flight.move(to: speed, at: context.date.timeIntervalSinceReferenceDate)
+                SkyArtist.draw(in: &canvas, area: area, distance: flight.distance, speed: flight.speed)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Points per second for the nearest stars.
+    private var speed: Double {
+        switch mood {
+        case .working: 420
+        case .thinking: 120
+        case .happy: 60
+        case .paused, .sad: 2
+        default: 9
+        }
+    }
+}
+
+final class Flight {
+    private(set) var distance = 0.0, speed = 9.0
+    private var last = 0.0
+
+    func move(to target: Double, at now: Double) {
+        let elapsed = last == 0 ? 0 : min(now - last, 0.1)
+        last = now
+        speed += (target - speed) * (1 - exp(-elapsed * 3.5))
+        distance += speed * elapsed
+    }
+}
+
+enum SkyArtist {
+    static let night = [Color(red: 0.16, green: 0.11, blue: 0.27), Color(red: 0.07, green: 0.06, blue: 0.15), Color(red: 0.04, green: 0.035, blue: 0.09)]
+    private static let violet = Color(red: 0.52, green: 0.38, blue: 0.95), ember = Color(red: 0.96, green: 0.45, blue: 0.22)
+
+    static func draw(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double) {
+        let whole = Path(CGRect(origin: .zero, size: area))
+        canvas.fill(whole, with: .linearGradient(Gradient(colors: night), startPoint: .zero, endPoint: CGPoint(x: area.width, y: area.height)))
+        // Warm light from the character on one side, a distant nebula on the other.
+        canvas.fill(whole, with: .radialGradient(Gradient(colors: [ember.opacity(0.26), .clear]), center: CGPoint(x: 34, y: area.height / 2), startRadius: 0, endRadius: 130))
+        canvas.fill(whole, with: .radialGradient(Gradient(colors: [violet.opacity(0.24), .clear]), center: CGPoint(x: area.width * 0.86, y: 0), startRadius: 0, endRadius: area.width * 0.42))
+
+        var random = Steady(seed: 7)
+        let count = Int(min(90, max(30, area.width * area.height / 700)))
+        for _ in 0..<count {
+            let x = random.next(), y = random.next(), depth = 0.25 + 0.75 * random.next() * random.next(), tone = random.next()
+            let span = area.width + 60
+            let place = CGPoint(x: (x * span - distance * depth).truncatingRemainder(dividingBy: span), y: y * area.height)
+            let left = (place.x < 0 ? place.x + span : place.x) - 30
+            let width = 0.6 + depth * 1.1, trail = min(46, speed * depth * 0.075)
+            let colour = (tone > 0.85 ? ember : tone > 0.7 ? violet : .white).opacity(0.22 + depth * 0.5)
+            if trail < 1.5 {
+                canvas.fill(Path(ellipseIn: CGRect(x: left, y: place.y, width: width, height: width)), with: .color(colour))
+            } else {
+                var path = Path()
+                path.move(to: CGPoint(x: left, y: place.y))
+                path.addLine(to: CGPoint(x: left + trail, y: place.y))
+                canvas.stroke(path, with: .linearGradient(Gradient(colors: [colour, .clear]), startPoint: CGPoint(x: left, y: place.y), endPoint: CGPoint(x: left + trail, y: place.y)),
+                              style: StrokeStyle(lineWidth: width, lineCap: .round))
+            }
+        }
+    }
+
+    /// The same stars every time, so the sky doesn't flicker between frames.
+    private struct Steady {
+        var state: UInt64
+        init(seed: UInt64) { state = seed &* 0x9E37_79B9_7F4A_7C15 }
+        mutating func next() -> Double {
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            return Double(state >> 11) / Double(1 << 53)
+        }
+    }
+}
+
+/// Mid-leap across a night sky, for the app icon.
 struct IconArt: View {
     var body: some View {
         Canvas { canvas, area in
@@ -262,17 +382,31 @@ struct IconArt: View {
             let tile = CGRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
             let shape = Path(roundedRect: tile, cornerRadius: tile.width * 0.225, style: .continuous)
             canvas.clip(to: shape)
-            canvas.fill(shape, with: .radialGradient(Gradient(colors: [Color(red: 0.25, green: 0.15, blue: 0.3), Color(red: 0.09, green: 0.06, blue: 0.15), Color(red: 0.03, green: 0.02, blue: 0.06)]),
-                                                     center: CGPoint(x: size * 0.42, y: size * 0.36), startRadius: 0, endRadius: size * 0.62))
-            for (x, y, r, alpha) in [(0.2, 0.24, 0.0045, 0.8), (0.31, 0.17, 0.003, 0.5), (0.8, 0.2, 0.004, 0.7), (0.85, 0.72, 0.003, 0.5), (0.18, 0.7, 0.0035, 0.55), (0.72, 0.84, 0.0045, 0.6),
-                                     (0.36, 0.85, 0.0028, 0.45), (0.66, 0.15, 0.0026, 0.4)] {
+            canvas.fill(shape, with: .linearGradient(Gradient(colors: [Color(red: 0.3, green: 0.18, blue: 0.45)] + SkyArtist.night.dropFirst()),
+                                                     startPoint: CGPoint(x: size * 0.8, y: 0), endPoint: CGPoint(x: size * 0.3, y: size)))
+            for (x, y, r, alpha) in [(0.2, 0.24, 0.0055, 0.85), (0.34, 0.16, 0.0035, 0.5), (0.83, 0.19, 0.0045, 0.7), (0.86, 0.72, 0.004, 0.55), (0.17, 0.5, 0.004, 0.55), (0.74, 0.85, 0.005, 0.6),
+                                     (0.5, 0.87, 0.0032, 0.45), (0.62, 0.14, 0.003, 0.4)] {
                 canvas.fill(Path(ellipseIn: CGRect(x: size * x, y: size * y, width: size * r * 2, height: size * r * 2)), with: .color(.white.opacity(alpha)))
             }
+            // The path of the leap, widening and brightening toward the character.
+            let from = CGPoint(x: size * 0.1, y: size * 0.95), bend = CGPoint(x: size * 0.2, y: size * 0.56), to = CGPoint(x: size * 0.52, y: size * 0.47)
+            func point(_ t: Double) -> CGPoint {
+                CGPoint(x: (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * bend.x + t * t * to.x, y: (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * bend.y + t * t * to.y)
+            }
+            for step in 0..<90 {
+                let t = Double(step) / 90, place = point(t), radius = size * (0.012 + 0.15 * t * t)
+                canvas.fill(Path(ellipseIn: CGRect(x: place.x - radius, y: place.y - radius, width: radius * 2, height: radius * 2)),
+                            with: .color(Color(red: 1, green: 0.42 + 0.2 * t, blue: 0.2 + 0.1 * t).opacity(0.012 + 0.05 * t)))
+            }
             var pose = FaceAnimator.target(for: .idle)
-            pose.moonAngle = 0.62
-            pose.glow = 0.55
-            let side = size * 0.86
-            canvas.translateBy(x: (size - side) / 2, y: (size - side) / 2)
+            pose.moonAngle = 0.5
+            pose.glow = 0.5
+            pose.tilt = 9
+            pose.lookX = 0.35; pose.lookY = -0.3
+            pose.smile = 0.8
+            pose.stretch = 1.05
+            let side = size * 0.74
+            canvas.translateBy(x: size * 0.525 - side / 2, y: size * 0.46 - side / 2)
             FaceArtist.draw(pose, in: &canvas, size: side)
         }
     }

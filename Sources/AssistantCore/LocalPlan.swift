@@ -1,6 +1,6 @@
 import Foundation
 
-/// Steps Gravity can take without asking the model. The runner still applies every safety check to each one.
+/// Steps Spaceleap can take without asking the model. The runner still applies every safety check to each one.
 public struct LocalPlan: Sendable, Equatable {
     public var steps: [Step]
     public var summary: String
@@ -98,20 +98,29 @@ public enum Instant {
         for opener in openers where text.hasPrefix(opener) {
             var name = String(text.dropFirst(opener.count))
             if name.hasSuffix(" app") { name.removeLast(4) }
-            guard !name.isEmpty, let found = app(name) else { break }
-            return LocalPlan(steps: [Step("open \(quoted(found))")], summary: "\(found) is open")
+            guard !name.isEmpty else { break }
+            if let found = app(name) { return LocalPlan(steps: [Step("open \(quoted(found))")], summary: "\(found) is open") }
+            // Not an app, so it may be a link or button in front. If none fits, the model decides.
+            for ending in [" page", " section", " screen"] where name.hasSuffix(ending) { name.removeLast(ending.count) }
+            guard isShort(name) else { break }
+            return LocalPlan(steps: [Step("click e0", target: .named(name))], summary: "Opened \(name)")
         }
         for presser in pressers where text.hasPrefix(presser) {
             let name = String(text.dropFirst(presser.count))
             // Longer requests usually describe more than one step.
-            guard !name.isEmpty, name.split(separator: " ").count <= 5, !name.contains(" and "), !name.contains(" then ") else { break }
+            guard isShort(name) else { break }
             return LocalPlan(steps: [Step("click e0", target: .named(name))], summary: "Clicked \(name)")
         }
         return nil
     }
 
+    private static func isShort(_ name: String) -> Bool {
+        let words = name.split(separator: " ")
+        return !words.isEmpty && words.count <= 5 && !words.contains("and") && !words.contains("then") && !words.contains("on") && !name.contains(".")
+    }
+
     static func normal(_ text: String) -> String {
-        var words = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        var words = Brand.joined(text.lowercased()).replacingOccurrences(of: "’", with: "'")
             .split { !$0.isLetter && !$0.isNumber && !"'+-.&/".contains($0) }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".-'")) }.filter { !$0.isEmpty }
         let polite: Set<String> = ["please", "hey", Brand.spoken, "ok", "okay", "um", "uh", "just", "now", "and", "so"]
@@ -170,6 +179,8 @@ public enum Reflex {
     }
 
     private static func tokens(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !["the", "a", "an"].contains($0) }
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !["the", "a", "an", "my"].contains($0) }
+            // "models" and "model" name the same thing.
+            .map { $0.count > 3 && $0.hasSuffix("s") && !$0.hasSuffix("ss") ? String($0.dropLast()) : $0 }
     }
 }

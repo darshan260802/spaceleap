@@ -115,5 +115,5 @@ import SwiftUI
 }
 
 extension Notification.Name {
-    static let focusLauncher = Notification.Name("app.macbot.focusLauncher")
+    static let focusLauncher = Notification.Name("app.spaceleap.focusLauncher")
 }
