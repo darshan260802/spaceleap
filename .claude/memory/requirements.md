@@ -33,9 +33,17 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
   Logic is tested; real timings not yet known. User's timings before this: read screen 843 ms, first text 1,322, full reply 1,819, action 320.
 - Not done from the speed list: automatic close-ups of changed areas, skipping the image, trained Reflex model.
 
+## Model behaviour findings
+- User tested GPT-6 Luna: it asked "do you want me to search?", then said done without acting. The runner now accepts such offers itself,
+  rejects a first "done" with no action taken, and has an `answer` command for real questions. Risky steps still ask the user.
+
 ## Voice findings
-- Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and calling finalize gives 0.34-0.39 s.
-- finalize(through:) waits until audio from beyond that point arrives, so 0.1 s of silence is sent after it.
+- Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and ending the recogniser there gives about 0.35 s.
+- NEVER call `finalize(through:)` and keep using the same recogniser: every later phrase comes back as "..." or "-.". Use a new
+  recogniser per phrase, with a spare prepared in advance (tested against four alternatives, 2026-12-26).
+- Voice checks must include several pauses in one request. A single-pause check hid the bug above and the user hit it.
+- A pause is not the end of a request. Words join the same request until MacBot has acted; thinking starts at the first pause, acting 0.55 s later.
+- Learn a request only if it names its app or site. "search for X" had been learned as always meaning YouTube.
 - Never feed the recogniser silence: it invents words such as "Yeah."
 - Approval by voice is off by default because any nearby voice could give it. This keeps the design rule that approval needs a click.
 

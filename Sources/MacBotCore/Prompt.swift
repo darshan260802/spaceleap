@@ -55,12 +55,15 @@ public struct PromptBuilder: Sendable {
         wait 500                      milliseconds
         expect window "Save"          also: expect text "Saved", expect gone "Loading"
         say "short update"
-        ask "question"                only when you cannot continue without the user
+        ask "question"                only for a fact you need and cannot see or work out
+        answer "text"                 when the user only wants to know something and nothing needs doing
         done "one-sentence result"
         fail "why it cannot be done"
         Inside quotes write \\" for a quote and \\n for a new line.
 
         How to work:
+        - The request is your permission. Carry it out now, all of it. Never offer to do it, never ask whether to do it, and never end with a question.
+        - done is only for work you have actually carried out with commands in this task.
         - Prefer element ids. Prefer keyboard shortcuts and open/url when they are quicker than clicking.
         - Send several commands together when you can predict the result. Put an expect line where the screen must change first.
         - Ids are valid only for the current list. After a step that opens something new, stop and wait for the next turn.

@@ -40,6 +40,8 @@ public enum Command: Sendable, Equatable {
     case expect(ExpectKind, String)
     case say(String)
     case ask(String)
+    /// Replies to a question about the screen, where nothing needs doing.
+    case answer(String)
     case done(String)
     case fail(String)
 
@@ -64,7 +66,7 @@ public enum Command: Sendable, Equatable {
         case .url(let url, _): "Opening \(URL(string: url)?.host() ?? "link")"
         case .look: "Looking closer"
         case .wait, .expect: "Waiting"
-        case .say(let text), .ask(let text), .done(let text), .fail(let text): text
+        case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
         }
     }
 }
@@ -155,9 +157,10 @@ public enum CommandParser {
             command = .expect(kind, try text())
         case "say": command = .say(try text())
         case "ask": command = .ask(try text())
+        case "answer": command = .answer(try text())
         case "done": command = .done(tokens.isEmpty ? "Done" : try text())
         case "fail": command = .fail(try text())
-        default: throw CommandError("unknown command \(name)")
+        default: throw CommandError("not a command. Reply only with commands, one per line")
         }
         guard tokens.isEmpty else { throw CommandError("\(name): unexpected extra text") }
         return command

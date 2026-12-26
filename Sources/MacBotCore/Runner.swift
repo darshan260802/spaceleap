@@ -74,6 +74,9 @@ public actor TaskRunner {
     /// True when nothing has happened since the last local proof of the result.
     private var isProven = false
     private var lastTurnFailed = false
+    private var actionCount = 0
+    private var emptyDones = 0
+    private var offers = 0
     // What was done, for learning. Emptied as soon as anything goes less than smoothly.
     private var trail: [TrailStep] = []
     private var isTrailClean = true
@@ -270,15 +273,30 @@ public actor TaskRunner {
 
         switch command {
         case .say(let text):
+            if isOffer(text) { return acceptOffer(text) }
             await hooks.event(.note(text))
             return .next
+        case .answer(let text):
+            // A question back to the user is an offer or an ask, not an answer.
+            if isOffer(text) { return acceptOffer(text) }
+            return .finish(.done(text))
         case .ask(let question):
+            if isOffer(question) { return acceptOffer(question) }
             let answer = await hooks.ask(question)
             try Task.checkCancellation()
             journal.append(JournalEntry("You asked: \(question)", answer.map { "USER SAYS: \($0)" } ?? "no answer"))
             progressed = true
             return .replan
         case .done(let text):
+            if isOffer(text) { return acceptOffer(text) }
+            // Small models sometimes report success without having done anything. Once is worth a challenge;
+            // a second time it may be right, for example when the thing was already done.
+            if actionCount == 0, emptyDones == 0 {
+                emptyDones += 1
+                journal.append(JournalEntry(line.source, "REJECTED: you have not carried out any command yet. Do the task now, step by step. Only if the screen shows it is already done, reply done again"))
+                isTrailClean = false
+                return .replan
+            }
             guard isProven else {
                 journal.append(JournalEntry("done", "not accepted yet: look at the screen now and confirm the result first"))
                 return .replan
@@ -343,6 +361,7 @@ public actor TaskRunner {
             return fail(line, error.description)
         }
         metrics.record(.action, since: started)
+        actionCount += 1
         record(command)
         // Opening an app checks for itself that the app came forward.
         if case .open = command { isProven = true } else { isProven = false }
@@ -367,6 +386,26 @@ public actor TaskRunner {
         relay = continuation
         if !steering.isEmpty { continuation.finish() }
         return stream
+    }
+
+    /// Asking leave to do what was just requested wastes the user's time. Steps that need approval ask on their own.
+    private func isOffer(_ text: String) -> Bool {
+        guard offers < 3 else { return false }
+        let plain = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        let openings = ["do you want me to", "would you like me to", "want me to", "should i", "shall i", "may i", "can i", "do you want to proceed", "would you like to proceed",
+                        "is it ok if i", "is it okay if i", "let me know if you"]
+        // "Which file should I open?" and "Work or Home?" are real questions, so only plain yes-or-no offers count.
+        return plain.split(whereSeparator: { ".!?\n".contains($0) }).contains { part in
+            let sentence = part.trimmingCharacters(in: .whitespaces)
+            return !sentence.contains(" or ") && openings.contains { sentence.hasPrefix($0) }
+        }
+    }
+
+    private func acceptOffer(_ text: String) -> Flow {
+        offers += 1
+        isTrailClean = false
+        journal.append(JournalEntry("You asked: \(text)", "USER SAYS: Yes, do it now. Don't ask again"))
+        return .replan
     }
 
     private func record(_ command: Command) {

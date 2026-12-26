@@ -31,6 +31,8 @@ private final class FakeModel: ModelClient, @unchecked Sendable {
     let lock = NSLock()
     var replies: [[String]]
     var requests: [ModelRequest] = []
+    /// Repeated once the scripted replies run out.
+    private var last = ["done \"out of replies\"\n"]
     let gate = Gate()
 
     init(_ replies: [[String]]) { self.replies = replies }
@@ -38,7 +40,8 @@ private final class FakeModel: ModelClient, @unchecked Sendable {
     func stream(_ request: ModelRequest) -> AsyncThrowingStream<String, any Error> {
         let reply = lock.withLock {
             requests.append(request)
-            return replies.isEmpty ? ["done \"out of replies\"\n"] : replies.removeFirst()
+            if let next = replies.first { last = next; replies.removeFirst() }
+            return last
         }
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -170,7 +173,7 @@ private actor Gate {
         await runner.steer("something else")
         #expect(await run.value == .done("end"))
         #expect(await desktop.performed.isEmpty)
-        #expect(model.requests.count == 2)
+        #expect(model.requests[1].text.contains("USER SAYS -> something else"))
     }
 
     @Test func holdingWaitsButKeepsThePlan() async throws {
@@ -227,5 +230,44 @@ private actor Gate {
         let rough = runner(desktop, model)
         _ = await rough.run("make it bold")
         #expect(await rough.lesson(for: "make it bold", summary: "ok") == nil)
+    }
+
+    @Test func doneWithoutDoingAnythingIsChallenged() async {
+        let desktop = FakeDesktop(), model = FakeModel([["done \"Searched\"\n"], ["click e1\nexpect text \"yes\"\ndone \"really\"\n"]])
+        #expect(await runner(desktop, model).run("search") == .done("really"))
+        #expect(model.requests[1].text.contains("REJECTED"))
+        #expect(await desktop.performed.count == 1)
+    }
+
+    @Test(arguments: ["ask \"Do you want me to search for it?\"", "say \"Would you like me to search?\"", "done \"YouTube is open. Should I search?\"", "answer \"Want me to search?\""])
+    func offersAreAcceptedWithoutTheUser(_ offer: String) async {
+        let desktop = FakeDesktop(), model = FakeModel([[offer + "\n"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        #expect(await runner(desktop, model).run("search") == .done("ok"))
+        #expect(model.requests[1].text.contains("Yes, do it now"))
+    }
+
+    @Test func acceptedOffersStillAskBeforeSending() async {
+        let desktop = FakeDesktop(), model = FakeModel([["ask \"Should I send it?\"\n"], ["click e3\n"], ["done \"left it\"\n"]])
+        #expect(await runner(desktop, model, allow: false).run("reply") == .done("left it"))
+        #expect(await desktop.performed.isEmpty)
+    }
+
+    @Test func questionsGetAnswersAtOnce() async {
+        let desktop = FakeDesktop(), model = FakeModel([["answer \"It is 5 pm\"\n"]])
+        #expect(await runner(desktop, model).run("what time is it") == .done("It is 5 pm"))
+        #expect(model.requests.count == 1)
+    }
+
+    @Test func proseIsToldToUseCommands() async {
+        let desktop = FakeDesktop(), model = FakeModel([["Sure, I can do that!\n"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        #expect(await runner(desktop, model).run("t") == .done("ok"))
+        #expect(model.requests[1].text.contains("Reply only with commands"))
+    }
+
+    @Test(arguments: ["Which file should I open?", "Should I use Work or Home?", "What should I call it?"])
+    func realQuestionsReachTheUser(_ question: String) async {
+        let desktop = FakeDesktop(), model = FakeModel([["ask \"\(question)\"\n"], ["done \"ok\"\n"]])
+        _ = await runner(desktop, model).run("t")
+        #expect(model.requests[1].text.contains("USER SAYS: blue"))
     }
 }
