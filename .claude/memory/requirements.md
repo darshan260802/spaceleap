@@ -89,11 +89,14 @@ describe the window, after a failure, for visual requests, or when the model say
 - Never feed the recogniser silence: it invents words such as "Yeah."
 - Approval by voice is off by default because any nearby voice could give it. This keeps the design rule that approval needs a click.
 
-## Keychain prompts
-- Without an Apple Team ID the Keychain approves each build by its exact fingerprint (cdhash), so every rebuild made macOS ask again, once per item.
-  Seen in the item's partition list: 4 builds approved for each of 2 items. Fixed as far as possible: one item, read once per run, only when needed.
-- A release signed with a Developer ID has a Team ID, which stays the same between versions, so end users should not see this.
-- Rebuild and relaunch less often: every new build costs the user one question.
+## Releases and stored keys
+- User will share a .dmg/.app through GitHub, signed with something free. No paid Apple Developer membership (decided 2026-12-26).
+- So: users must click Open Anyway once per download. A constant self-signed certificate keeps macOS permissions across updates; ad-hoc signing would not.
+  scripts/make-dmg.sh refuses ad-hoc builds. Losing the certificate means every user has to allow permissions again.
+- Keys are NOT in the Keychain: without a Team ID it approves each build by cdhash, so users would get a password prompt after every update.
+  Secrets.swift seals them with the Secure Enclave in secrets.sealed (0600). Checked from two different builds: no prompt. Weaker than the Keychain
+  only against other software running as the same user.
+- Before the first release: delete Migration.swift and EarlierKeychain.
 
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.

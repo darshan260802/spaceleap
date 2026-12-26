@@ -517,7 +517,7 @@ enum TestState: Equatable {
 
     private func secret(for connection: Connection) -> @Sendable () async throws -> String {
         if connection == .chatGPT { return { [auth] in try await auth.accessToken() } }
-        let key = Keychain.string(connection.keychainAccount)
+        let key = Secrets.string(connection.secretName)
         return { key }
     }
 
@@ -527,11 +527,11 @@ enum TestState: Equatable {
         return HTTPModelClient(config: settings.provider, quick: quick, secret: secret(for: settings.connection))
     }
 
-    func savedKey() -> String { settings.connection == .chatGPT ? "" : Keychain.string(settings.connection.keychainAccount) }
+    func savedKey() -> String { settings.connection == .chatGPT ? "" : Secrets.string(settings.connection.secretName) }
 
     func save(key: String, for connection: Connection) {
         guard connection != .chatGPT else { return }
-        do { try Keychain.write(Data(key.trimmingCharacters(in: .whitespacesAndNewlines).utf8), connection.keychainAccount) }
+        do { try Secrets.write(Data(key.trimmingCharacters(in: .whitespacesAndNewlines).utf8), connection.secretName) }
         catch { testState = .failed(error.localizedDescription) }
     }
 

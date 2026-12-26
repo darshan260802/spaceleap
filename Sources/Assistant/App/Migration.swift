@@ -20,6 +20,6 @@ enum Migration {
         let folder = support.appending(path: Bundle.main.bundleIdentifier ?? "app.spaceleap.Spaceleap")
         try? files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? files.copyItem(at: support.appending(path: old).appending(path: "learned.json"), to: folder.appending(path: "learned.json"))
-        // Keys saved under the earlier name stay where they are. Reading them would make macOS ask once for each.
+        // Keys saved under the earlier name stay where they are. Reading them would make macOS ask for a password.
     }
 }

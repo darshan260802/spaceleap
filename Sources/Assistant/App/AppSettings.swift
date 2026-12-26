@@ -14,7 +14,7 @@ enum Connection: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var keychainAccount: String { "api-key-\(rawValue)" }
+    var secretName: String { "api-key-\(rawValue)" }
 }
 
 enum Shortcut: String, Codable, CaseIterable, Identifiable {

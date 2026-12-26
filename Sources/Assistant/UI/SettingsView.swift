@@ -292,7 +292,7 @@ private struct ModelPage: View {
             }
             TextField("Base URL", text: $model.settings.provider.baseURL).autocorrectionDisabled()
             TextField("Model", text: $model.settings.provider.model, prompt: Text("Model name")).autocorrectionDisabled()
-            SecureField("API key", text: $key, prompt: Text("Stored in your Keychain"))
+            SecureField("API key", text: $key, prompt: Text("Sealed on this Mac"))
                 .onSubmit { model.save(key: key, for: model.settings.connection) }
         }
     }
@@ -421,7 +421,7 @@ private struct PrivacyPage: View {
         Section {
             point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app, the names of your other open windows and your request go to \(destination).")
             point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination).")
-            point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are stored in your Keychain.")
+            point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are kept in a private file that only this Mac's security chip can open.")
             point("key", "Passwords", "\(Brand.name) never reads or types into password fields. Passwords shown as plain text on screen can still be seen.")
             point("checkmark.shield", "Asking first", "\(Brand.name) asks before it sends, buys, deletes, installs or shares. It recognises English button names for now, so watch closely in other languages.")
             point("chart.bar", "Analytics", "None.")
