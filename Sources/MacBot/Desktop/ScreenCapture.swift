@@ -22,14 +22,18 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private var region = CGRect.zero
     private var latest: CVPixelBuffer?
     private var lastChange = ContinuousClock.now
+    /// Recent change times, used to tell an action's effect from a video that never stops.
+    private var changes: [ContinuousClock.Instant] = []
+    private var action: (time: ContinuousClock.Instant, wasBusy: Bool)?
 
     func start(containing point: CGPoint?) async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let display = content.displays.first { point.map($0.frame.contains) ?? false } ?? content.displays.first
         guard let display else { throw CommandError("no display is available") }
         if lock.withLock({ stream != nil && displayID == display.displayID && region == display.frame }) { return }
         await stop()
 
+        // Listed even while MacBot's bar is hidden, so it is left out of the picture from the first frame on.
         let ownApp = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
         let settings = SCStreamConfiguration()
@@ -72,14 +76,29 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         throw CommandError("the screen could not be captured")
     }
 
-    /// Returns once nothing has changed for a moment, or after the limit for screens that never rest.
-    func settle(quiet: Duration = .milliseconds(80), limit: Duration = .milliseconds(800)) async throws {
-        let start = ContinuousClock.now
-        while true {
+    /// Call just before acting, so `settle` knows what the screen was already doing.
+    func willAct() {
+        lock.withLock {
             let now = ContinuousClock.now
-            let rested = lock.withLock { lastChange.duration(to: now) }
-            if rested >= quiet || start.duration(to: now) >= limit { return }
-            try await Task.sleep(for: min(quiet - rested, .milliseconds(20)))
+            action = (now, changes.count { $0.duration(to: now) < .milliseconds(500) } >= 5)
+        }
+    }
+
+    /// Waits for the last action's effect to finish appearing. Returns at once if nothing was done.
+    /// On a screen that was already moving, stillness will never come, so the wait is short.
+    func settle() async throws {
+        while true {
+            let isDone = lock.withLock { () -> Bool in
+                guard let action else { return true }
+                let now = ContinuousClock.now, elapsed = action.time.duration(to: now), rested = lastChange.duration(to: now)
+                let limit: Duration = action.wasBusy ? .milliseconds(220) : .milliseconds(700)
+                // Allow a little time for the first change, then wait for the changes to stop.
+                let isStill = elapsed >= .milliseconds(120) && rested >= .milliseconds(80)
+                if isStill || elapsed >= limit { self.action = nil; return true }
+                return false
+            }
+            if isDone { return }
+            try await Task.sleep(for: .milliseconds(12))
         }
     }
 
@@ -134,6 +153,8 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             guard stream === self.stream else { return }
             latest = buffer
             lastChange = .now
+            changes.append(lastChange)
+            if changes.count > 40 { changes.removeFirst(20) }
         }
     }
 

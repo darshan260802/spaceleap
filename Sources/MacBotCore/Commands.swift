@@ -33,7 +33,8 @@ public enum Command: Sendable, Equatable {
     case fill(String, into: String)
     case key(KeyCombo)
     case open(String)
-    case url(String)
+    /// A web address, and the browser to use if not the default one.
+    case url(String, browser: String?)
     case look(CGRect)
     case wait(milliseconds: Int)
     case expect(ExpectKind, String)
@@ -60,7 +61,7 @@ public enum Command: Sendable, Equatable {
         case .type, .fill: "Typing"
         case .key(let combo): "Pressing \(combo.display)"
         case .open(let app): "Opening \(app)"
-        case .url(let url): "Opening \(URL(string: url)?.host() ?? "link")"
+        case .url(let url, _): "Opening \(URL(string: url)?.host() ?? "link")"
         case .look: "Looking closer"
         case .wait, .expect: "Waiting"
         case .say(let text), .ask(let text), .done(let text), .fail(let text): text
@@ -142,7 +143,7 @@ public enum CommandParser {
             command = .fill(try text(), into: id)
         case "key": command = .key(try combo(try word()))
         case "open": command = .open(try text())
-        case "url": command = .url(try text())
+        case "url": command = .url(try text(), browser: tokens.isEmpty ? nil : try text())
         case "look":
             guard let n = numbers(try word()), n.count == 4, n[2] > n[0], n[3] > n[1] else { throw CommandError("look: use X,Y,X2,Y2") }
             command = .look(CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1]))

@@ -14,7 +14,8 @@ private actor FakeDesktop: Desktop {
     func set(failing command: Command) { failing = command }
     func set(onPerform action: @escaping @Sendable () async -> Void) { onPerform = action }
 
-    func snapshot(closeUp: CGRect?) -> Snapshot { current }
+    func settle() {}
+    func snapshot(closeUp: CGRect?, withImage: Bool) -> Snapshot { current }
     func refresh(_ snapshot: Snapshot, for command: Command) -> Snapshot { current }
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         if command == failing { throw CommandError("moved") }
@@ -66,7 +67,7 @@ private actor Gate {
     }
 
     @Test func actsBeforeTheReplyEndsAndKeepsOrder() async {
-        let desktop = FakeDesktop(), model = FakeModel([["click e1\n", "WAIT", "type e2 \"x\"\ndone \"ok\"\n"]])
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\n", "WAIT", "type e2 \"x\"\nexpect text \"yes\"\ndone \"ok\"\n"]])
         await desktop.set(onPerform: { await model.gate.open() })
         #expect(await runner(desktop, model).run("t") == .done("ok"))
         #expect(await desktop.performed == [.click(.click, .element("e1")), .type("x", into: "e2")])
@@ -173,7 +174,7 @@ private actor Gate {
     }
 
     @Test func holdingWaitsButKeepsThePlan() async throws {
-        let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\ndone \"end\"\n"]])
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\nexpect text \"yes\"\ndone \"end\"\n"]])
         let runner = runner(desktop, model)
         await desktop.set(onPerform: { await runner.hold("speaking") })
         let run = Task { await runner.run("t") }
@@ -184,5 +185,47 @@ private actor Gate {
         #expect(await run.value == .done("end"))
         #expect(await desktop.performed.count == 2)
         #expect(model.requests.count == 1)
+    }
+
+    @Test func doneNeedsProof() async {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\ndone \"early\"\n"], ["done \"seen\"\n"]])
+        #expect(await runner(desktop, model).run("t") == .done("seen"))
+        #expect(model.requests[1].text.contains("not accepted yet"))
+    }
+
+    @Test func localPlanSkipsTheModel() async {
+        let desktop = FakeDesktop(), model = FakeModel([])
+        let plan = LocalPlan(steps: [Step("click e0", target: .named("bold button"))], summary: "Clicked bold")
+        #expect(await runner(desktop, model).run("t", plan: plan) == .done("Clicked bold"))
+        #expect(await desktop.performed == [.click(.click, .element("e1"))])
+        #expect(model.requests.isEmpty)
+    }
+
+    @Test func localPlanStillAsksBeforeSending() async {
+        let desktop = FakeDesktop(), model = FakeModel([["done \"left it\"\n"]])
+        let plan = LocalPlan(steps: [Step("click e0", target: .named("send"))], summary: "Sent")
+        #expect(await runner(desktop, model, allow: false).run("t", plan: plan) == .done("left it"))
+        #expect(await desktop.performed.isEmpty)
+    }
+
+    @Test func planThatDoesNotFitGoesToTheModel() async {
+        let desktop = FakeDesktop(), model = FakeModel([["done \"model\"\n"], ["done \"model\"\n"]])
+        let missing = LocalPlan(steps: [Step("click e0", target: .named("export"))], summary: "x")
+        #expect(await runner(desktop, model).run("t", plan: missing) == .done("model"))
+        let elsewhere = LocalPlan(steps: [Step("key cmd+t")], summary: "x", startApp: "com.example.other")
+        #expect(await runner(desktop, model).run("t", plan: elsewhere) == .done("model"))
+        #expect(await desktop.performed.isEmpty)
+    }
+
+    @Test func smoothTasksTeachAndRoughOnesDoNot() async {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nexpect text \"yes\"\ndone \"ok\"\n"], ["click e99\n"], ["done \"ok\"\n"]])
+        let smooth = runner(desktop, model)
+        _ = await smooth.run("make it bold")
+        let lesson = await smooth.lesson(for: "Make it bold", summary: "ok")
+        #expect(lesson?.steps == [Step("click e0", target: .known(role: "button", label: "Bold"))])
+        #expect(lesson?.startApp == "com.example.demo")
+        let rough = runner(desktop, model)
+        _ = await rough.run("make it bold")
+        #expect(await rough.lesson(for: "make it bold", summary: "ok") == nil)
     }
 }

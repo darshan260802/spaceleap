@@ -13,10 +13,13 @@ final class HTTPModelClient: ModelClient {
     }()
 
     private let config: ProviderConfig
+    /// Used for ordinary turns when thinking is Automatic. Turns after a failure use the model's own default.
+    private let quick: Thinking?
     private let secret: @Sendable () async throws -> String
 
-    init(config: ProviderConfig, secret: @escaping @Sendable () async throws -> String) {
+    init(config: ProviderConfig, quick: Thinking? = nil, secret: @escaping @Sendable () async throws -> String) {
         self.config = config
+        self.quick = quick
         self.secret = secret
     }
 
@@ -34,6 +37,8 @@ final class HTTPModelClient: ModelClient {
             continuation.onTermination = { _ in handle.cancel() }
             Task {
                 do {
+                    var config = config
+                    if config.thinking == .automatic, !request.needsCare, let quick { config.thinking = quick }
                     let http = try RequestBuilder.build(request, config: config, secret: try await secret())
                     let task = Self.session.dataTask(with: http)
                     task.delegate = StreamReceiver(kind: config.kind, continuation: continuation)

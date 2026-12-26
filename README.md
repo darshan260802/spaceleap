@@ -15,11 +15,13 @@ macOS links permissions to the app's signature. Builds are unsigned by default, 
 Set `MACBOT_SIGN_ID` to the name of a code signing certificate to avoid that.
 
 ## Use
-Press Control-Space, type a request and press Return. Press Esc twice to stop.
+Press Control-Space and say what you need, or click the bar to type. Speak while it works to change course.
+Say "Stop" or press Esc twice to stop.
 Move the mouse or type in another app to take over; MacBot carries on after you pause.
 
 ## Privacy
-Pictures of your screen go only to the model you choose and are never saved. Keys are kept in your Keychain. No analytics.
+Speech is turned into text on your Mac. Pictures of your screen go only to the model you choose and are never saved.
+Keys are kept in your Keychain. Learned tasks stay in a private file on your Mac. No analytics.
 
 ## Licences
 MacBot is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.

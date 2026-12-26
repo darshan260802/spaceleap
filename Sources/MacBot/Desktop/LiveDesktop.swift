@@ -34,17 +34,19 @@ actor LiveDesktop: Desktop {
 
     // MARK: Reading
 
-    func snapshot(closeUp: CGRect?) async throws -> Snapshot {
+    func settle() async throws { try await capture.settle() }
+
+    func snapshot(closeUp: CGRect?, withImage: Bool) async throws -> Snapshot {
         guard CGPreflightScreenCaptureAccess() else { throw ProviderError("MacBot needs Screen Recording permission. Turn it on in System Settings.") }
         guard AXIsProcessTrusted() else { throw ProviderError("MacBot needs Accessibility permission. Turn it on in System Settings.") }
         guard let app = FrontApp.current() else { throw CommandError("no app is in front") }
         try await capture.start(containing: windowCenter(app))
-        try await capture.settle()
-
         app.exposeContents()
-        async let frameTask = capture.frame()
+        let frame = try await capture.frame()
+        // The image is prepared while the elements are being read.
+        let width = imageWidth
+        let picture = withImage ? Task.detached(priority: .userInitiated) { [capture] in try capture.overview(frame, maxWidth: width) } : nil
         var items = AccessibilityReader.read(app)
-        let frame = try await frameTask
         var elements = items.map(\.element)
 
         let window = app.window
@@ -64,7 +66,7 @@ actor LiveDesktop: Desktop {
         nodes = Dictionary(items.map { ($0.element.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result = Snapshot(appName: app.name, bundleID: app.bundleID, processID: app.processID, windowTitle: window?.string(kAXTitleAttribute) ?? "",
-                              defaultButton: app.defaultButton, elements: elements, overview: try capture.overview(frame, maxWidth: imageWidth))
+                              defaultButton: app.defaultButton, elements: elements, overview: try await picture?.value)
         if let closeUp { result.details = [try capture.closeUp(frame, area: closeUp)] }
         return result
     }
@@ -127,6 +129,7 @@ actor LiveDesktop: Desktop {
 
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         try Task.checkCancellation()
+        capture.willAct()
         switch command {
         case .click(let kind, let target):
             try await input.click(kind, at: try await locate(target, in: snapshot))
@@ -158,9 +161,7 @@ actor LiveDesktop: Desktop {
             try await input.press(combo)
             try await Task.sleep(for: .milliseconds(40))
         case .open(let name): try await open(name)
-        case .url(let address):
-            guard let url = URL(string: address), NSWorkspace.shared.open(url) else { throw CommandError("the link could not be opened") }
-            try await Task.sleep(for: .milliseconds(300))
+        case .url(let address, let browser): try await open(address: address, in: browser)
         default: break
         }
     }
@@ -180,11 +181,31 @@ actor LiveDesktop: Desktop {
         let settings = NSWorkspace.OpenConfiguration()
         settings.activates = true
         let app = try await NSWorkspace.shared.openApplication(at: url, configuration: settings)
-        for _ in 0..<100 {
+        for _ in 0..<200 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
-            try await Task.sleep(for: .milliseconds(40))
+            try await Task.sleep(for: .milliseconds(20))
         }
         throw CommandError("\(name) did not come to the front")
+    }
+
+    private func open(address: String, in browser: String?) async throws {
+        guard let url = URL(string: address) else { throw CommandError("the link is not valid") }
+        let app: URL
+        if let browser {
+            guard let found = AppIndex.find(browser) else { throw CommandError("no app named \(browser) was found") }
+            app = found
+        } else {
+            guard let standard = NSWorkspace.shared.urlForApplication(toOpen: url) else { throw CommandError("no browser is set up") }
+            app = standard
+        }
+        let settings = NSWorkspace.OpenConfiguration()
+        settings.activates = true
+        let running = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: settings)
+        for _ in 0..<100 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        throw CommandError("the browser did not come to the front")
     }
 
     private func focus(_ id: String, in snapshot: Snapshot) async throws {

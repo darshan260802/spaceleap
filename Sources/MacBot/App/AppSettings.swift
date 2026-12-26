@@ -66,6 +66,7 @@ struct AppSettings: Codable, Equatable {
     var shortcut = Shortcut.controlSpace
     var pointerSpeed = PointerSpeed.fast
     var customInstructions = ""
+    var learnsTasks = true
     var hasFinishedWelcome = false
     var blockedApps = [
         BlockedApp(id: "com.apple.Passwords", name: "Passwords"),
@@ -90,6 +91,7 @@ struct AppSettings: Codable, Equatable {
         read(.shortcut, into: &shortcut)
         read(.pointerSpeed, into: &pointerSpeed)
         read(.customInstructions, into: &customInstructions)
+        read(.learnsTasks, into: &learnsTasks)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
         read(.blockedApps, into: &blockedApps)
     }

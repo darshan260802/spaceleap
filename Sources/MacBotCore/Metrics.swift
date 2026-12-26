@@ -2,12 +2,15 @@ import Foundation
 
 public enum Stage: String, Sendable, CaseIterable {
     case voice = "You stop talking to request"
+    case settle = "Wait for screen to settle"
     case snapshot = "Read screen"
     case request = "Prepare request"
     case firstText = "Model: first text"
     case reply = "Model: full reply"
     case dispatch = "Command to action"
     case action = "Perform action"
+    case local = "Task without the model"
+    case task = "Task with the model"
 }
 
 /// Stage timings, kept in memory only. No content is recorded.

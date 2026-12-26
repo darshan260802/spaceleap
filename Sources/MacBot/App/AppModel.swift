@@ -46,6 +46,7 @@ enum TestState: Equatable {
     let permissions = Permissions()
     let metrics = Metrics()
     let voice = VoiceSession()
+    let learned = LearnedTasks()
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
 
@@ -62,6 +63,8 @@ enum TestState: Equatable {
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
+    /// The learned task being repeated. Stopping or correcting it means it was wrong, so it is forgotten.
+    @ObservationIgnored private var replaying: String?
     @ObservationIgnored private var launcherIsKey = false
     @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var takeover: Task<Void, Never>?
@@ -123,6 +126,7 @@ enum TestState: Equatable {
         if case .asking = phase { answer(text) }
         else if phase.isRunning {
             let runner = runner
+            forgetReplay()
             Task { await runner?.steer(text) }
         } else if blocker == nil { begin(text) }
         else { return false }
@@ -156,11 +160,16 @@ enum TestState: Equatable {
         self.runner = runner
         phase = .working("Looking at your screen")
 
+        let known = settings.learnsTasks ? learned.plan(for: task) : nil
+        let local: (plan: LocalPlan, id: String?)? = known.map { ($0.plan, $0.id) } ?? Instant.plan(for: task, app: AppIndex.exactName).map { ($0, nil) }
+        replaying = known?.id
         let speed = settings.pointerSpeed
         run = Task {
             await desktop.configure(imageWidth: config.imageWidth, speed: speed)
             await desktop.set(coordinates: config.coordinates)
-            finish(await runner.run(task), id)
+            let outcome = await runner.run(task, plan: local?.plan)
+            if case .done(let text) = outcome, id == runID, settings.learnsTasks, let lesson = await runner.lesson(for: task, summary: text) { learned.add(lesson) }
+            finish(outcome, id)
         }
     }
 
@@ -176,6 +185,7 @@ enum TestState: Equatable {
         speaker.stop()
         guard phase.isRunning else { return }
         remember("stopped by the user")
+        forgetReplay()
         run?.cancel()
         settleQuestions()
         // Let go of keys and buttons at once rather than after the current step unwinds.
@@ -208,6 +218,11 @@ enum TestState: Equatable {
         runner = nil
         run = nil
         stopWatchingIfIdle()
+    }
+
+    private func forgetReplay() {
+        if let replaying { learned.forget(replaying) }
+        replaying = nil
     }
 
     private func remember(_ outcome: String) {
@@ -410,7 +425,11 @@ enum TestState: Equatable {
         return { key }
     }
 
-    private func client() -> HTTPModelClient { HTTPModelClient(config: settings.provider, secret: secret(for: settings.connection)) }
+    private func client() -> HTTPModelClient {
+        // Only a level this model has accepted in a test is used on its own initiative.
+        let quick = settings.testedThinking[settings.testKey].flatMap { $0.contains(.low) ? Thinking.low : nil }
+        return HTTPModelClient(config: settings.provider, quick: quick, secret: secret(for: settings.connection))
+    }
 
     func savedKey() -> String { settings.connection == .chatGPT ? "" : Keychain.string(settings.connection.keychainAccount) }
 

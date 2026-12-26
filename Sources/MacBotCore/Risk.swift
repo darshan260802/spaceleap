@@ -33,7 +33,7 @@ public struct RiskRules: Sendable {
     public func assess(_ command: Command, in snapshot: Snapshot) -> Risk {
         switch command {
         case .say, .ask, .done, .fail, .wait: return .safe
-        case .url(let raw):
+        case .url(let raw, _):
             guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {
                 return .blocked("Only web links can be opened")
             }

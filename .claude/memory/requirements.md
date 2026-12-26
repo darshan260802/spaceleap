@@ -22,9 +22,22 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
 - Fonts: smooth, easy to read, not basic or default. Choice is ours; do not ask for font approval.
 - Keep building through a phase without stopping for extra approvals.
 
+- Voice is the main way MacBot is used (user: 95%). It is the default everywhere; typing is secondary.
+- Every step from the base commit on must be revertable: small commits, a tag per milestone, `main` stays at the last version the user confirmed.
+- User prefers Brave over Safari (set in their custom instructions).
+
 ## Status (2026-12-26)
-Phase 1 code is written, builds, and passes 33 core tests. The live desktop layer, ChatGPT sign-in and every provider are UNTESTED
-against real apps and services: they need the user's permissions and a model. Next: live check, then phase 2 (speed).
+- `base` tag: user confirmed typed control works with a real model ("Open Youtube" opened it in Brave).
+- `voice-1` tag: live voice. Checked with synthetic Indian-English audio only, not a real microphone.
+- `speed-1` tag: instant commands, learned tasks, Reflex picker, faster settling, local proof of completion, quick thinking.
+  Logic is tested; real timings not yet known. User's timings before this: read screen 843 ms, first text 1,322, full reply 1,819, action 320.
+- Not done from the speed list: automatic close-ups of changed areas, skipping the image, trained Reflex model.
+
+## Voice findings
+- Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and calling finalize gives 0.34-0.39 s.
+- finalize(through:) waits until audio from beyond that point arrives, so 0.1 s of silence is sent after it.
+- Never feed the recogniser silence: it invents words such as "Yeah."
+- Approval by voice is off by default because any nearby voice could give it. This keeps the design rule that approval needs a click.
 
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.
@@ -33,4 +46,5 @@ against real apps and services: they need the user's permissions and a model. Ne
 - Workspace rule: do not read other projects. ~/Work/Projects/MacDive has Skydive findings; user has not said to open it.
 - Dev Mac: base M5, 16 GB, macOS 27.3. Command Line Tools only: no Xcode, no `metal` compiler.
   Builds are signed with a local, untrusted "MacBot Development" certificate in the login keychain (user approved 2026-12-26).
+- Preview and test copies must use their own Keychain service name, or macOS prompts the user for MacBot's saved sign-in.
 - Test once per finished phase, not per edit.

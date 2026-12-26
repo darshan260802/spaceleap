@@ -23,9 +23,21 @@ enum AppIndex {
                 .min { $0.lastPathComponent.count < $1.lastPathComponent.count }
     }
 
+    /// An app the words clearly mean: its full name, or a part of it that fits no other app.
+    static func exactName(_ words: String) -> String? {
+        let wanted = normal(words), all = names()
+        if let exact = all.first(where: { normal($0) == wanted }) { return exact }
+        let parts = words.lowercased().split(separator: " ").map(String.init)
+        let partial = all.filter { name in
+            let own = name.lowercased().split(separator: " ").map(String.init)
+            return own.starts(with: parts) || own.suffix(parts.count).elementsEqual(parts)
+        }
+        return partial.count == 1 ? partial[0] : nil
+    }
+
     /// Names worth teaching the speech recogniser.
     static func names() -> [String] {
-        let folders = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"]
+        let folders = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications", "/System/Applications/Utilities"]
         let found = folders.flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
         return Array(Set(found.filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) })).sorted()
     }

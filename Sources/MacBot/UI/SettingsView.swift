@@ -86,6 +86,23 @@ private struct GeneralPage: View {
 
         Section { PermissionRows(permissions: model.permissions) } header: { Text("Permissions").font(.ui(13, .semibold)) }
 
+        Section {
+            Toggle("Remember how tasks were done", isOn: $model.settings.learnsTasks)
+            if !model.learned.lessons.isEmpty {
+                DisclosureGroup("\(model.learned.lessons.count) learned") {
+                    ForEach(model.learned.lessons.reversed()) { lesson in
+                        LabeledContent(lesson.title) {
+                            Button("Forget \(lesson.title)", systemImage: "minus.circle") { model.learned.forget(lesson.id) }
+                                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("Forget All") { model.learned.forgetAll() }
+                }
+            }
+        } header: { Text("Learned tasks").font(.ui(13, .semibold)) } footer: {
+            Note("Repeats a request that worked without waiting for the model. Your request and the steps are kept on this Mac. Text you didn't say isn't.")
+        }
+
         Section { TimingRows(metrics: model.metrics) } header: { Text("Speed on this Mac").font(.ui(13, .semibold)) }
     }
 }
@@ -107,6 +124,10 @@ struct PermissionRows: View {
             Note(detail)
         }
     }
+}
+
+extension Lesson {
+    var title: String { pattern.replacingOccurrences(of: "⟦x⟧", with: "…").capitalized(with: .current) }
 }
 
 private struct TimingRows: View {
@@ -192,7 +213,7 @@ private struct ModelPage: View {
                     ForEach(model.thinkingChoices, id: \.self) { Text($0.title).tag($0) }
                 }
                 testRow
-            } footer: { Note("Off or Low is usually quickest. Testing sends a few very short requests to find out what the model accepts.") }
+            } footer: { Note("Automatic uses Low when a test shows the model accepts it, and thinks longer after a mistake. Testing sends a few very short requests.") }
 
             Section {
                 DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
