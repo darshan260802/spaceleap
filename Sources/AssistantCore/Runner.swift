@@ -60,6 +60,7 @@ public actor TaskRunner {
     private let metrics: Metrics
     private let maxTurns: Int
     private let expectTimeout: Duration
+    private let watchTimeout: Duration
 
     private var journal: [JournalEntry] = []
     private var steering: [String] = []
@@ -97,7 +98,7 @@ public actor TaskRunner {
     private var startApp = ""
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
-                earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4)) {
+                earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(90)) {
         self.desktop = desktop
         self.model = model
         self.prompt = prompt
@@ -107,6 +108,7 @@ public actor TaskRunner {
         self.metrics = metrics
         self.maxTurns = maxTurns
         self.expectTimeout = expectTimeout
+        self.watchTimeout = watchTimeout
     }
 
     // MARK: Control
@@ -379,6 +381,13 @@ public actor TaskRunner {
             journal.append(JournalEntry(line.source, "close-up attached"))
             progressed = true
             return .replan
+        case .watch:
+            await hooks.event(.step(command.summary(in: snapshot)))
+            trailIssue = "you did part of it"
+            progressed = true
+            guard try await userActed() else { return .finish(.done("I’ll be here when you’re ready")) }
+            journal.append(JournalEntry("watch", "the user did something. Check on the new screen whether it was the step you showed"))
+            return .replan
         case .wait(let ms):
             try await Task.sleep(for: .milliseconds(ms))
             journal.append(JournalEntry(line.source, "ok"))
@@ -441,7 +450,11 @@ public actor TaskRunner {
         actionCount += 1
         record(command)
         // Opening an app checks for itself that the app came forward.
-        if case .open = command { isProven = true } else { isProven = false }
+        // Drawings have no result to check.
+        switch command {
+        case .open, .mark, .clearMarks: isProven = true
+        default: isProven = false
+        }
         journal.append(JournalEntry(line.source, "ok"))
         progressed = true
         appMayChange = command.canSwitchApp
@@ -509,6 +522,17 @@ public actor TaskRunner {
         return false
     }
 
+    /// True once the user has clicked or typed, or said something. Gives up after a while.
+    private func userActed() async throws -> Bool {
+        let before = pauseCount, deadline = ContinuousClock.now + watchTimeout
+        while pauseCount == before, steering.isEmpty {
+            guard ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        try await waitWhilePaused()
+        return true
+    }
+
     private func waitWhilePaused() async throws {
         try Task.checkCancellation()
         while !holds.isEmpty { try await Task.sleep(for: .milliseconds(15)) }
@@ -530,6 +554,7 @@ extension Command {
         case .scroll(_, _, let target): ids(target)
         case .type(_, let id): id.map { [$0] } ?? []
         case .fill(_, let id): [id]
+        case .mark(.around(_, let target, _)): ids(target)
         default: []
         }
     }

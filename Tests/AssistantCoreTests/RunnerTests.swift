@@ -348,4 +348,25 @@ private actor Gate {
         _ = await runner(sure, insisting).run("go to models")
         #expect(await sure.performed.count == 1)
     }
+
+    @Test func showingNeedsNoProofAndNeverClicks() async {
+        let desktop = FakeDesktop(), model = FakeModel([["point e3 \"This one\"\nanswer \"Press Send\"\n"]])
+        let runner = runner(desktop, model, allow: false)
+        #expect(await runner.run("which button sends it") == .done("Press Send"))
+        #expect(await desktop.performed == [.mark(.around(.point, .element("e3"), "This one"))])
+        #expect(await runner.lesson(for: "which button sends it", summary: "x") == nil)
+    }
+
+    @Test func teachingContinuesAfterTheUserActs() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["point e1 \"First this\"\nwatch\n"], ["point e2 \"Then this\"\nanswer \"That's it\"\n"]])
+        let runner = runner(desktop, model)
+        let run = Task { await runner.run("show me how") }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(await desktop.performed.count == 1)
+        await runner.pause("takeover")
+        await runner.resume("takeover")
+        #expect(await run.value == .done("That's it"))
+        #expect(await desktop.performed.count == 2)
+        #expect(model.requests[1].text.contains("the user did something"))
+    }
 }

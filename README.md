@@ -12,6 +12,9 @@ model that can read images.
 
 Try "Search YouTube for lofi songs", "Play the third one", "Open Notes" or "Scroll down".
 
+It can also show you instead of doing it. Ask "Where is the export button?" or "Show me how to add a signature", and it
+draws on your screen. And it can learn your voice, so it ignores other people, videos and music.
+
 **[Download the latest version](https://github.com/darshan260802/spaceleap/releases/latest)**, then see [Install](#install).
 This is an early version, so watch it while it works.
 
@@ -65,8 +68,10 @@ Move the mouse or type in another app to take over; Spaceleap carries on after y
 
 ## Privacy
 Speech is turned into text on your Mac. Pictures of your screen go only to the model you choose and are never saved.
+If you let it learn your voice, it keeps numbers that describe the voice, sealed on your Mac, and no recording.
 Keys are kept in a private file that only your Mac's security chip can open. Learned tasks stay in a private file on your Mac. No analytics.
 
 ## Licences
 Spaceleap is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.
+The voice model is CAM++ from 3D-Speaker, under the Apache License 2.0. Details are in `Resources/Voice`.
 Spaceleap is not affiliated with OpenAI or Anthropic.

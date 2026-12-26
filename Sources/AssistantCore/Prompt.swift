@@ -56,6 +56,11 @@ public struct PromptBuilder: Sendable {
         look                          get a picture of the screen next turn, when none was attached and you need one
         wait 500                      milliseconds
         expect window "Save"          also: expect text "Saved", expect gone "Loading"
+        point e4 "This one"           draws an arrow to it with a short label; also circle e4 "label" and box e4 "label"
+        arrow 120,300 to 400,320 "Drag it here"
+        draw 100,100 140,90 180,110   a free line through points of the first image
+        clear                         removes drawings
+        watch                         waits until the user has done the step you showed, then you see the new screen
         say "short update"
         ask "question"                only for a fact you need and cannot see or work out
         answer "text"                 when the user only wants to know something and nothing needs doing
@@ -64,7 +69,10 @@ public struct PromptBuilder: Sendable {
         Inside quotes write \\" for a quote and \\n for a new line.
 
         How to work:
-        - The request is your permission. Carry it out now, all of it. Never offer to do it, never ask whether to do it, and never end with a question.
+        - When the user asks where something is, which one to use, or how to do something themselves, show them instead of doing it: draw with point, circle or box and a label of at most six words, then finish with answer. Never click it for them.
+        - To teach several steps, draw the first one, then watch. When the new screen arrives, draw the next, and so on until answer.
+        - Drawings are visible to the user only and never appear in your pictures.
+        - Otherwise the request is your permission. Carry it out now, all of it. Never offer to do it, never ask whether to do it, and never end with a question.
         - Requests such as "play the first one" may be about another window or an earlier request, not the app in front. Look at the other windows listed, switch with open, and carry on. Don't report failure before trying that.
         - done is only for work you have actually carried out with commands in this task.
         - Prefer element ids. Prefer keyboard shortcuts and open/url when they are quicker than clicking.

@@ -1,0 +1,7 @@
+CamPlusPlus.mlmodelc
+  CAM++ speaker model from 3D-Speaker (Alibaba DAMO Academy), Apache License 2.0.
+  Core ML conversion: huggingface.co/aufklarer/CamPlusPlus-Speaker-CoreML, revision c3cbd83f0c1028cf753b3e3e67639854218206a1.
+
+CommonVoice.f32
+  The average of 26 voices, calculated by Spaceleap with the model above from LibriSpeech "dev-clean-2"
+  (Vassil Panayotov and others, openslr.org/31, CC BY 4.0). It contains no recordings.

@@ -17,21 +17,22 @@ enum ListeningState: Equatable {
     private(set) var level: Float = 0
 
     @ObservationIgnored var onBegan: () -> Void = {}
-    @ObservationIgnored var onTurn: (String, ContinuousClock.Instant) -> Void = { _, _ in }
+    @ObservationIgnored var onTurn: (String, ContinuousClock.Instant, SpeakerCheck.Verdict) -> Void = { _, _, _ in }
     @ObservationIgnored private let microphone = Microphone()
     @ObservationIgnored private var engine: SpeechEngine?
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var lastLevel = ContinuousClock.now
 
-    func start(locale: Locale, vocabulary: [String]) {
+    /// With a profile, only that voice is listened to.
+    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?) {
         guard !state.isActive else { return }
         session += 1
         let id = session
         state = .starting
         words = ""
         starting = Task {
-            do { try await open(id, locale: locale, vocabulary: vocabulary) }
+            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile) }
             catch {
                 guard id == session else { return }
                 stop()
@@ -52,12 +53,14 @@ enum ListeningState: Equatable {
         level = 0
     }
 
-    private func open(_ id: Int, locale: Locale, vocabulary: [String]) async throws {
+    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
         }
         guard id == session else { return }
-        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary) { [weak self] signal in
+        let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile) }.value
+        guard id == session else { return }
+        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, id) }
         }
         self.engine = engine
@@ -90,9 +93,9 @@ enum ListeningState: Equatable {
         switch signal {
         case .began: onBegan()
         case .words(let text): words = text
-        case .turn(let text, let quietSince):
+        case .turn(let text, let quietSince, let verdict):
             words = ""
-            onTurn(text, quietSince)
+            onTurn(text, quietSince, verdict)
         case .failed(let message):
             stop()
             state = .failed(message)

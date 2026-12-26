@@ -6,6 +6,7 @@ import SwiftUI
     private var model: AppModel!
     private var panel: LauncherPanel!
     private var statusItem: NSStatusItem!
+    private let ink = Ink()
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
 
@@ -13,11 +14,15 @@ import SwiftUI
         Theme.registerFonts()
         model = AppModel(hooks: DesktopHooks(
             ownsKeyboard: { [weak self] in await self?.panel.ownsKeyboard ?? false },
-            makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) }
+            makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) },
+            draw: { [weak self] request in await self?.draw(request) },
+            clearDrawings: { [weak self] in await self?.ink.clear() }
         ))
         panel = LauncherPanel(model: model)
         model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
         model.showSettings = { [weak self] in self?.openSetup() }
+        model.clearDrawings = { [weak self] in self?.ink.clear() }
+        ink.obstacle = { [weak self] in self?.panel.screenRect }
         model.closeLauncher = { [weak self] in self?.panel.dismiss() }
         model.closeWindows = { [weak self] in
             self?.settingsWindow?.close()
@@ -42,6 +47,11 @@ import SwiftUI
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    private func draw(_ request: InkRequest) {
+        ink.add(request)
+        model.speak(request.label)
     }
 
     // MARK: Windows

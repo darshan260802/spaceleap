@@ -8,7 +8,7 @@ enum SpeechSignal: Sendable {
     /// Everything heard so far in this turn.
     case words(String)
     /// The speaker has finished, with the moment they went quiet. Empty when nothing was understood.
-    case turn(String, ContinuousClock.Instant)
+    case turn(String, ContinuousClock.Instant, SpeakerCheck.Verdict)
     case failed(String)
 }
 
@@ -71,7 +71,13 @@ actor SpeechEngine {
 
     private var setup: (locale: Locale, format: AVAudioFormat, context: AnalysisContext)?
     private var gate = VoiceGate(pause: SpeechEngine.pause)
-    private var turn = SpokenTurn()
+    private var turn = PhraseBook()
+    private let voice: VoiceGuard?
+    /// The spoken parts of the current phrase, for telling who is speaking.
+    private var sound: [Float] = []
+    /// A phrase that is clearly somebody else's, so its words aren't shown.
+    private var muted = 0
+    private var isSure = true
     private var pending: [Int16] = []
     /// The start of a word is quieter than the gate's threshold, so a little earlier audio is kept.
     private var lead: [Int16] = []
@@ -80,9 +86,10 @@ actor SpeechEngine {
     private var spare: Task<PhraseRecogniser, any Error>?
     private var phrase = 0
 
-    init(locale: Locale, vocabulary: [String], onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
+    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
         self.vocabulary = vocabulary
+        self.voice = voice
         self.onSignal = onSignal
     }
 
@@ -160,6 +167,12 @@ actor SpeechEngine {
             catch { onSignal(.failed(error.localizedDescription)) }
             current?.send(lead, format)
             lead = []
+            sound = []
+        }
+        if voice != nil, gate.isOpen, energy.squareRoot() > gate.quietLevel, sound.count < 80_000 {
+            sound += samples.map { Float($0) / 32768 }
+            // An early look, so a stranger's words disappear from the pill while they are still talking.
+            if sound.count / 320 == 70, voice?.judge(sound) == .stranger { muted = phrase }
         }
         if gate.isOpen || event == .ended {
             current?.send(samples, format)
@@ -177,22 +190,29 @@ actor SpeechEngine {
         guard setup != nil else { return }
         // A late result from the last phrase must not overwrite what is being said now.
         guard isFinal || id == phrase else { return }
-        turn.update(words, isFinal: isFinal)
-        onSignal(.words(turn.text))
+        turn.update(words, isFinal: isFinal, phrase: id)
+        if id != muted { onSignal(.words(turn.text)) }
     }
 
     private func finishPhrase() {
         guard let finished = current else { return }
         current = nil
-        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause)
+        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), heard = sound
+        sound = []
         Task {
             try? await finished.finish()
+            let verdict = voice?.judge(heard) ?? .sure
+            // "Stop" works for anyone. Somebody else may be the one who sees that it is needed.
+            if verdict == .stranger, VoiceIntent.read(turn.words(of: id), in: .working) != .stop { turn.remove(id) }
+            if verdict != .sure { isSure = false }
             // Speech that resumed in the meantime joins the same request.
             guard id == phrase, setup != nil else { return }
             let patience = turn.patience
             if patience > 0 { try? await Task.sleep(for: .seconds(patience)) }
             guard id == phrase, setup != nil else { return }
-            onSignal(.turn(turn.take(), quietSince))
+            let text = turn.take()
+            onSignal(.turn(text, quietSince, text.isEmpty && verdict == .stranger ? .stranger : isSure ? .sure : .user))
+            isSure = true
         }
     }
 }

@@ -8,6 +8,8 @@ struct DesktopHooks: Sendable {
     var ownsKeyboard: @Sendable () async -> Bool
     /// Moves Spaceleap's bar if it sits over this point.
     var makeRoom: @Sendable (CGPoint) async -> Void
+    var draw: @Sendable (InkRequest) async -> Void = { _ in }
+    var clearDrawings: @Sendable () async -> Void = {}
 }
 
 actor LiveDesktop: Desktop {
@@ -110,7 +112,8 @@ actor LiveDesktop: Desktop {
             }
         }
         for point in command.points(in: snapshot, space: coordinates) {
-            // Spaceleap's own bar must not hide what a click there would really hit.
+            // Spaceleap's own bar and drawings must not hide what a click there would really hit.
+            await hooks.clearDrawings()
             await hooks.makeRoom(point)
             guard let hit = AccessibilityReader.hit(at: point) else { continue }
             var element = hit.element
@@ -162,6 +165,8 @@ actor LiveDesktop: Desktop {
 
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         try Task.checkCancellation()
+        if case .mark(let mark) = command { return try await draw(mark, in: snapshot) }
+        if case .clearMarks = command { return await hooks.clearDrawings() }
         capture.willAct()
         switch command {
         case .click(let kind, let target):
@@ -207,6 +212,41 @@ actor LiveDesktop: Desktop {
         if let focused = FrontApp.current()?.focused, focused.string(kAXSubroleAttribute) == kAXSecureTextFieldSubrole {
             throw CommandError("a password field has the cursor; the user must fill it in")
         }
+    }
+
+    private func draw(_ mark: Mark, in snapshot: Snapshot) async throws {
+        func place(_ point: CGPoint) throws -> CGPoint {
+            guard snapshot.overview != nil else { throw CommandError("there was no picture this turn, so use an id, or look first") }
+            guard let found = snapshot.screenPoint(fromModel: point, space: coordinates) else { throw CommandError("that point is outside the image") }
+            return found
+        }
+        var request: InkRequest
+        switch mark {
+        case .line(let points, let isArrow, let label):
+            let spots = try points.map(place), xs = spots.map(\.x), ys = spots.map(\.y)
+            request = InkRequest(shape: .line(spots, isArrow: isArrow), rect: CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()! + 1, height: ys.max()! - ys.min()! + 1),
+                                 label: label, node: nil, processID: snapshot.processID)
+        case .around(let shape, let target, let label):
+            let kind: InkRequest.Shape = switch shape { case .point: .point; case .circle: .circle; case .box: .box }
+            request = InkRequest(shape: kind, rect: .zero, label: label, node: nil, processID: snapshot.processID)
+            switch target {
+            case .element(let id):
+                guard let element = snapshot.element(id) else { throw CommandError("\(id) is not on the current list") }
+                request.node = nodes[id]?.node
+                request.rect = request.node.flatMap(AccessibilityReader.frame) ?? element.frame
+                guard request.rect.width >= 4, request.rect.height >= 4 else { throw CommandError("\(id) is no longer on screen") }
+            case .point(let point, _):
+                let spot = try place(point)
+                request.rect = CGRect(x: spot.x - 18, y: spot.y - 18, width: 36, height: 36)
+                // Holding on to the control there keeps the drawing right when the window moves.
+                if let hit = AccessibilityReader.hit(at: spot), hit.element.frame.width < 500, hit.element.frame.height < 160, hit.element.frame.contains(spot) {
+                    request.node = hit.node
+                    request.rect = hit.element.frame
+                }
+            }
+            await hooks.makeRoom(CGPoint(x: request.rect.midX, y: request.rect.midY))
+        }
+        await hooks.draw(request)
     }
 
     private func open(_ name: String) async throws {
@@ -304,6 +344,7 @@ actor LiveDesktop: Desktop {
             point = element.source == .text ? try await locateText(element) : try await locateNode(id, element)
         }
 
+        await hooks.clearDrawings()
         await hooks.makeRoom(point)
         if let hit = AccessibilityReader.hit(at: point), hit.node.processID != snapshot.processID,
            let other = NSRunningApplication(processIdentifier: hit.node.processID), other.activationPolicy == .regular {

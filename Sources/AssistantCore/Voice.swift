@@ -15,6 +15,9 @@ public struct VoiceGate: Sendable {
     /// `pause` is how much quiet ends a phrase, in seconds.
     public init(pause: Double = 0.28) { self.pause = pause }
 
+    /// Anything quieter than this isn't speech.
+    public var quietLevel: Double { threshold * 0.6 }
+
     private var threshold: Double { min(max(floor * 3.5, 0.006), 0.05) }
 
     public mutating func hear(level: Double, seconds: Double) -> Event? {
@@ -69,10 +72,12 @@ public struct SpokenTurn: Sendable {
     }
 
     /// Extra time to wait after a pause. Phrases that stop on a joining word are almost certainly unfinished.
-    public var patience: Double {
+    public var patience: Double { Self.patience(for: text) }
+
+    static func patience(for text: String) -> Double {
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
         guard let last = words.last else { return 0 }
-        return Self.unfinished.contains(last) || text.hasSuffix(",") ? 1.3 : 0
+        return unfinished.contains(last) || text.hasSuffix(",") ? 1.3 : 0
     }
 
     private static let unfinished: Set<String> = [

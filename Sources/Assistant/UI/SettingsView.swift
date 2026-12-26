@@ -196,6 +196,44 @@ private struct VoicePage: View {
         .task { languages = await SpeechEngine.languages() }
 
         Section {
+            switch model.learner.state {
+            case .reading(let step, let progress, let again):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Read this aloud").font(.ui(13.5, .semibold))
+                        Spacer()
+                        Text("\(step + 1) of \(VoiceLearner.sentences.count)").foregroundStyle(.secondary)
+                    }
+                    Text("“\(VoiceLearner.sentences[step])”").font(.ui(17)).fixedSize(horizontal: false, vertical: true)
+                    ProgressView(value: progress).tint(Theme.accent)
+                    HStack {
+                        Note(progress >= 1 ? "Got it. Finish the sentence and pause." : again ? "Almost. Read it once more." : "Speak as you normally would.")
+                        Spacer()
+                        Button("Cancel") { model.learner.cancel() }
+                    }
+                }
+                .padding(.vertical, 4)
+            case .working:
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Learning your voice") }
+            default:
+                if model.voiceProfile != nil { Toggle("Only listen to me", isOn: $model.settings.voice.onlyMe).tint(Theme.track) }
+                LabeledContent {
+                    HStack {
+                        if model.voiceProfile != nil { Button("Forget") { model.forgetVoice() } }
+                        Button(model.voiceProfile == nil ? "Learn My Voice…" : "Learn Again…") { model.learnVoice() }
+                    }
+                } label: {
+                    Text("Your voice")
+                    if case .failed(let problem) = model.learner.state { Text(problem).font(.ui(12)).foregroundStyle(Theme.warning) }
+                    else { Note(model.voiceProfile == nil ? "Read three sentences, about 20 seconds." : "Learned \(model.voiceProfile!.created.formatted(date: .abbreviated, time: .omitted))") }
+                }
+            }
+        } header: { Text("Who to listen to").font(.ui(13, .semibold)) } footer: {
+            Note("Ignores other people, videos and music. “Stop” still works for anyone. In a noisy room, also turn on Voice Isolation: click the microphone in the menu bar while \(Brand.name) listens.")
+        }
+        .onDisappear { if case .reading = model.learner.state { model.learner.cancel() } }
+
+        Section {
             Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)
         } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
 
@@ -420,7 +458,7 @@ private struct PrivacyPage: View {
     var body: some View {
         Section {
             point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app, the names of your other open windows and your request go to \(destination).")
-            point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination).")
+            point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination). If you let it learn your voice, it keeps a set of numbers describing the voice, sealed on this Mac, and no recording.")
             point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are kept in a private file that only this Mac's security chip can open.")
             point("key", "Passwords", "\(Brand.name) never reads or types into password fields. Passwords shown as plain text on screen can still be seen.")
             point("checkmark.shield", "Asking first", "\(Brand.name) asks before it sends, buys, deletes, installs or shares. It recognises English button names for now, so watch closely in other languages.")

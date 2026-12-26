@@ -98,6 +98,15 @@ describe the window, after a failure, for visual requests, or when the model say
 - Release certificate: "Spaceleap" (login keychain, SHA-1 BF8951E4..., valid to 2046). Backup in ~/Spaceleap-signing-backup, never in the repository.
   Always sign releases with it. Migration code was removed before 0.1.0.
 
+## Phase 2 (2026-12-27)
+- Drawing: point, circle, box, arrow, draw, clear, watch. "Where is X" draws without the model. Drawings hold on to the real control, follow it, and go
+  once it is clicked. Drawings are cleared before every real click. For teaching, `watch` waits for the user's step, then the model sees the new screen.
+- Voice check: CAM++ (Apache 2.0, 14 MB) with the average voice removed, which halved the mistakes. Measured on 26 LibriSpeech speakers, separate
+  recordings: equal error 1.6% at 2 s, 4.0% at 1 s, 7.6% at 0.6 s; 4.5% at 2 s with others talking behind. Not yet tested on the user's voice.
+  The downloaded model takes exactly 500 frames (its page says any length). CPU only: the Neural Engine took 39 s to prepare.
+- "Stop" always works for anyone. Voice approval needs a sure match, so a short "Allow" isn't enough.
+- Do NOT sign test tools with Spaceleap's id and certificate to borrow its permissions (blocked 2026-12-27). Use the preview id and tests without access.
+
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.
 - Launcher buttons use LauncherButton/SendStyle, not system glass styles, which turn grey while another app is active.

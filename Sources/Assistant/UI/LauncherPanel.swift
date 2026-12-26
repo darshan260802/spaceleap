@@ -83,6 +83,12 @@ import SwiftUI
         }
     }
 
+    /// Where the pill is, with a top-left origin, or nil while it is hidden.
+    var screenRect: CGRect? {
+        guard isVisible, let main = NSScreen.screens.first else { return nil }
+        return CGRect(x: frame.minX, y: main.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
     /// `point` uses the top-left origin that events use.
     func makeRoom(for point: CGPoint) {
         guard isVisible, let main = NSScreen.screens.first else { return }

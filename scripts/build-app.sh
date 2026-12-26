@@ -14,6 +14,7 @@ cp "$BIN" "$APP/Contents/MacOS/$NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
+cp -R Resources/Voice "$APP/Contents/Resources/Voice"
 SIGN="${SIGN_ID:-}"
 if [ -z "$SIGN" ]; then
     SIGN="-"

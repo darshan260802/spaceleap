@@ -20,6 +20,12 @@ import Testing
         ("wait 90000", .wait(milliseconds: 5000)),
         ("expect gone \"Loading\"", .expect(.gone, "Loading")),
         ("done", .done("Done")),
+        ("point e4 \"This one\"", .mark(.around(.point, .element("e4"), "This one"))),
+        ("circle 10,20 \"logo\" \"Here\"", .mark(.around(.circle, .point(CGPoint(x: 10, y: 20), "logo"), "Here"))),
+        ("box e2", .mark(.around(.box, .element("e2"), ""))),
+        ("arrow 1,2 to 3,4 \"Drag\"", .mark(.line([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4)], isArrow: true, "Drag"))),
+        ("draw 1,2 3,4 5,6", .mark(.line([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4), CGPoint(x: 5, y: 6)], isArrow: false, ""))),
+        ("clear", .clearMarks), ("watch", .watch),
         ("url \"https://a.com\" \"Safari\" new", .url("https://a.com", browser: "Safari", newTab: true)),
         ("url \"https://a.com\" new", .url("https://a.com", browser: nil, newTab: true)),
     ])
@@ -27,7 +33,7 @@ import Testing
         #expect(try CommandParser.parse(line) == expected)
     }
 
-    @Test(arguments: ["click", "click 10,20", "click 10,20 \"\"", "click foo", "type hello", "type \"open", "key cmd+banana", "look 5,5,1,1", "dance e1", "click e1 e2"])
+    @Test(arguments: ["click", "click 10,20", "click 10,20 \"\"", "click foo", "type hello", "type \"open", "key cmd+banana", "look 5,5,1,1", "draw 1,2", "arrow e1 to e2", "point \"x\"", "dance e1", "click e1 e2"])
     func rejects(_ line: String) {
         #expect(throws: CommandError.self) { try CommandParser.parse(line) }
     }

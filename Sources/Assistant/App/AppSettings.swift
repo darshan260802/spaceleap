@@ -51,6 +51,19 @@ struct VoiceSettings: Codable, Equatable {
     var language = ""
     var approvesByVoice = false
     var speaksReplies = false
+    /// Listen only to the voice that was learned.
+    var onlyMe = false
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        startsListening = (try? saved.decode(Bool.self, forKey: .startsListening)) ?? true
+        language = (try? saved.decode(String.self, forKey: .language)) ?? ""
+        approvesByVoice = (try? saved.decode(Bool.self, forKey: .approvesByVoice)) ?? false
+        speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
+        onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
+    }
 
     var locale: Locale { language.isEmpty ? .current : Locale(identifier: language) }
 }

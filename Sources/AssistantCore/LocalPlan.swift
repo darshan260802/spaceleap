@@ -91,10 +91,23 @@ public enum Instant {
     private static let pressers = ["click on the ", "click on ", "click the ", "click ", "press on the ", "press on ", "press the ", "press ", "tap on the ", "tap on ", "tap the ", "tap ",
                                    "select the ", "choose the ", "hit the "]
 
+    private static let pointers = ["show me where is the ", "show me where the ", "show me where ", "where is the ", "where is ", "where's the ", "where's ", "point at the ", "point to the ", "point at ",
+                                   "point to ", "highlight the ", "highlight ", "circle the ", "circle ", "which one is the ", "which one is ", "which is the ", "show me the "]
+
     /// `app` returns an installed app's name when the words clearly mean that app.
     public static func plan(for request: String, app: (String) -> String?) -> LocalPlan? {
         let text = normal(request)
         if let match = phrases[text] { return LocalPlan(steps: [Step(match.line)], summary: match.summary) }
+        if ["clear", "clear the screen", "clear the drawing", "clear the drawings", "clear drawings", "erase", "erase that", "remove the arrow", "remove the arrows", "remove the drawing", "hide the arrow"].contains(text) {
+            return LocalPlan(steps: [Step("clear")], summary: "Cleared")
+        }
+        for pointer in pointers where text.hasPrefix(pointer) {
+            var name = String(text.dropFirst(pointer.count))
+            if name.hasSuffix(" is") { name.removeLast(3) }
+            guard isShort(name) else { break }
+            let shape = pointer.hasPrefix("circle") ? "circle" : pointer.hasPrefix("highlight") ? "box" : "point"
+            return LocalPlan(steps: [Step("\(shape) e0 \"This one\"", target: .named(name))], summary: "Here it is")
+        }
         for opener in openers where text.hasPrefix(opener) {
             var name = String(text.dropFirst(opener.count))
             if name.hasSuffix(" app") { name.removeLast(4) }

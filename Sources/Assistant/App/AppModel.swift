@@ -48,6 +48,8 @@ enum TestState: Equatable {
     let metrics = Metrics()
     let voice = VoiceSession()
     let learned = LearnedTasks()
+    let learner = VoiceLearner()
+    private(set) var voiceProfile: VoiceProfile?
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
     /// Something heard that wasn't a request.
@@ -63,6 +65,7 @@ enum TestState: Equatable {
 
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
+    @ObservationIgnored var clearDrawings: () -> Void = {}
     @ObservationIgnored var closeLauncher: () -> Void = {}
     @ObservationIgnored var closeWindows: () -> Void = {}
     @ObservationIgnored private let auth = ChatGPTAuth()
@@ -89,11 +92,12 @@ enum TestState: Equatable {
     init(hooks: DesktopHooks) {
         desktop = LiveDesktop(hooks: hooks)
         voice.onBegan = { [weak self] in self?.speechBegan() }
-        voice.onTurn = { [weak self] in self?.heard($0, since: $1) }
+        voice.onTurn = { [weak self] in self?.heard($0, since: $1, from: $2) }
     }
 
     func start() {
         registerShortcut()
+        voiceProfile = VoiceProfile.load()
         KeyMap.shared.reload()
         Task.detached(priority: .background) { TextReader.warmUp() }
         if settings.connection == .chatGPT { Task { await loadPlan() } }
@@ -174,6 +178,7 @@ enum TestState: Equatable {
             return
         }
         rest?.cancel()
+        clearDrawings()
         currentTask = task
         earlier.removeAll { $0.time < .now - 600 }
         closeWindows()
@@ -232,6 +237,7 @@ enum TestState: Equatable {
 
     func stop() {
         speaker.stop()
+        clearDrawings()
         pauseCheck?.cancel()
         guard phase.isRunning else { return }
         remember("stopped by the user")
@@ -312,7 +318,7 @@ enum TestState: Equatable {
         guard !isListening else { return }
         speaker.stop()
         hint = nil
-        voice.start(locale: settings.voice.locale, vocabulary: ["\(Brand.name)"] + AppIndex.names().prefix(150))
+        voice.start(locale: settings.voice.locale, vocabulary: ["\(Brand.name)"] + AppIndex.names().prefix(150), profile: settings.voice.onlyMe ? voiceProfile : nil)
         _ = watchInput()
         waitForSpeech()
     }
@@ -357,8 +363,11 @@ enum TestState: Equatable {
         if !phase.isRunning, blocker == nil { Task { await desktop.prepare() } }
     }
 
-    private func heard(_ text: String, since quiet: ContinuousClock.Instant) {
-        waitForSpeech()
+    private func heard(_ text: String, since quiet: ContinuousClock.Instant, from verdict: SpeakerCheck.Verdict) {
+        if verdict == .stranger {
+            // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
+            if !phase.isRunning { letPass("That wasn’t your voice") }
+        } else { waitForSpeech() }
         if !text.isEmpty { metrics.record(.voice, since: quiet) }
         let runner = runner
         defer {
@@ -381,7 +390,10 @@ enum TestState: Equatable {
         case .ignore: if !phase.isRunning, !text.isEmpty { letPass(text) }
         case .stop: if phase.isRunning { stop() } else { closeLauncher() }
         case .allow:
-            if settings.voice.approvesByVoice { decide(true) } else { hint = "Click Allow to continue" }
+            if !settings.voice.approvesByVoice { hint = "Click Allow to continue" }
+            // One short word isn't enough to be sure of a voice when something is about to be sent or deleted.
+            else if verdict != .sure { hint = "Say “Yes, go ahead” so I’m sure it’s you" }
+            else { decide(true) }
         case .deny: decide(false)
         case .say(let request):
             if case .confirming = phase {
@@ -411,6 +423,23 @@ enum TestState: Equatable {
             await runner?.release("pause")
         }
     }
+
+    func learnVoice() {
+        stopListening()
+        learner.start { [weak self] profile in
+            self?.voiceProfile = profile
+            self?.settings.voice.onlyMe = true
+        }
+    }
+
+    func forgetVoice() {
+        settings.voice.onlyMe = false
+        voiceProfile = nil
+        try? VoiceProfile.forget()
+    }
+
+    /// Reads a drawing's label aloud when replies are spoken.
+    func speak(_ label: String) { if !label.isEmpty { reply(label) } }
 
     private func reply(_ text: String) {
         if settings.voice.speaksReplies, isListening { speaker.say(text, locale: settings.voice.locale) }

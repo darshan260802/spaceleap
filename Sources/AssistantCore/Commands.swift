@@ -39,6 +39,11 @@ public enum Command: Sendable, Equatable {
     case look(CGRect?)
     case wait(milliseconds: Int)
     case expect(ExpectKind, String)
+    /// Draws on the screen for the user to see.
+    case mark(Mark)
+    case clearMarks
+    /// Waits for the user to do the step they were just shown.
+    case watch
     case say(String)
     case ask(String)
     /// Replies to a question about the screen, where nothing needs doing.
@@ -67,6 +72,9 @@ public enum Command: Sendable, Equatable {
         case .url(let url, _, _): "Opening \(URL(string: url)?.host() ?? "link")"
         case .look: "Looking closer"
         case .wait, .expect: "Waiting"
+        case .mark(let mark): mark.label.isEmpty ? "Showing you" : mark.label
+        case .clearMarks: "Clearing"
+        case .watch: "Your turn. I’ll watch."
         case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
         }
     }
@@ -119,6 +127,17 @@ public enum CommandParser {
             return .point(CGPoint(x: numbers[0], y: numbers[1]), label)
         }
 
+        /// Labels are optional and kept short, because they cover part of the screen.
+        func label() throws -> String {
+            guard case .text(let value)? = tokens.first else { return "" }
+            tokens.removeFirst()
+            return String(value.replacingOccurrences(of: "\n", with: " ").prefix(80))
+        }
+        func spot() throws -> CGPoint {
+            guard let place = numbers(try word()), place.count == 2 else { throw CommandError("\(name): use X,Y") }
+            return CGPoint(x: place[0], y: place[1])
+        }
+
         let command: Command
         switch name {
         case "click", "double", "right": command = .click(ClickKind(rawValue: name)!, try target())
@@ -163,6 +182,19 @@ public enum CommandParser {
         case "expect":
             guard let kind = ExpectKind(rawValue: try word().lowercased()) else { throw CommandError("expect: use window, text or gone") }
             command = .expect(kind, try text())
+        case "point", "circle", "box":
+            command = .mark(.around(Mark.Shape(rawValue: name)!, try target(), try label()))
+        case "arrow":
+            let from = try spot()
+            if tokens.first == .word("to") { tokens.removeFirst() }
+            command = .mark(.line([from, try spot()], isArrow: true, try label()))
+        case "draw":
+            var points: [CGPoint] = []
+            while case .word? = tokens.first, points.count < 60 { points.append(try spot()) }
+            guard points.count >= 2 else { throw CommandError("draw: needs at least two points") }
+            command = .mark(.line(points, isArrow: false, try label()))
+        case "clear": command = .clearMarks
+        case "watch": command = .watch
         case "say": command = .say(try text())
         case "ask": command = .ask(try text())
         case "answer": command = .answer(try text())
