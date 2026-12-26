@@ -91,6 +91,9 @@ public struct ProviderError: LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? { message }
 
+    /// The text arrived but nothing confirmed that it was all of it.
+    public static let unannouncedEnd = ProviderError("The model's reply ended early.", code: "unannounced_end", isRetryable: true)
+
     /// Whether another API or path could still work. A rejected key or a reached limit would fail everywhere.
     public var mayWorkElsewhere: Bool { status.map { [400, 404, 405, 422, 501].contains($0) } ?? false }
 
@@ -238,6 +241,9 @@ public struct SSEDecoder: Sendable {
         }
         return payloads
     }
+
+    /// Whatever is left once the connection has closed. Some servers leave out the last line break.
+    public mutating func finish() -> [String] { buffer.isEmpty ? [] : feed(Data([0x0A])) }
 }
 
 public enum StreamUpdate: Sendable, Equatable {
@@ -256,6 +262,7 @@ public struct StreamDecoder: Sendable {
         if type == "error" || (type == nil && json["error"] is [String: Any]) {
             throw Self.failure(json["error"] as? [String: Any] ?? json)
         }
+        if type == nil, let message = json["error"] as? String { throw ProviderError(message) }
 
         switch kind {
         case .responses, .chatGPT:
@@ -270,7 +277,7 @@ public struct StreamDecoder: Sendable {
 
         case .chatCompletions:
             guard let choice = (json["choices"] as? [[String: Any]])?.first else { return nil }
-            if let text = (choice["delta"] as? [String: Any])?["content"] as? String, !text.isEmpty { return .text(text) }
+            if let text = Self.text(in: choice["delta"]), !text.isEmpty { return .text(text) }
             switch choice["finish_reason"] as? String {
             case "length": throw Self.truncated
             case "content_filter": throw ProviderError("The model declined this request.")
@@ -294,11 +301,87 @@ public struct StreamDecoder: Sendable {
         }
     }
 
+    /// Compatible servers may put the last words and the end of the reply in the same message.
+    func updates(_ payload: String) throws -> [StreamUpdate] {
+        guard let update = try decode(payload) else { return [] }
+        guard kind == .chatCompletions, case .text = update,
+              let json = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
+              let reason = (json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String, !reason.isEmpty else { return [update] }
+        if reason == "length" { throw Self.truncated }
+        return [update, .completed]
+    }
+
+    /// The content of a message, given either as text or as a list of parts.
+    static func text(in message: Any?) -> String? {
+        let content = (message as? [String: Any])?["content"]
+        if let text = content as? String { return text }
+        return (content as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
+    }
+
     static let truncated = ProviderError("The model's reply was cut short.", isRetryable: true)
 
     private static func failure(_ error: [String: Any]) -> ProviderError {
         let code = error["code"] as? String ?? error["type"] as? String
         let retryable = ["overloaded_error", "api_error", "server_error"].contains(code)
         return ProviderError(error["message"] as? String ?? "The model stopped with an error.", code: code, isRetryable: retryable)
+    }
+}
+
+/// Reads a whole reply and decides whether it ended properly.
+public struct ReplyReader: Sendable {
+    private let decoder: StreamDecoder
+    private var events = SSEDecoder()
+    /// The start of the reply, for servers that don't stream and for explaining what went wrong.
+    private var opening = Data()
+    private var hasText = false
+    private var isComplete = false
+    private var lastLine = ""
+
+    public init(kind: ProviderKind) { decoder = StreamDecoder(kind: kind) }
+
+    public mutating func feed(_ data: Data) throws -> [String] {
+        if !hasText, opening.count < 1_000_000 { opening.append(data) }
+        return try read(events.feed(data))
+    }
+
+    /// Call when the connection has closed without an error. Throws if the reply can't be trusted to be whole.
+    public mutating func finish() throws -> [String] {
+        var texts = try read(events.finish())
+        if isComplete { return texts }
+        if !hasText, let json = try? JSONSerialization.jsonObject(with: opening) as? [String: Any] {
+            // The server ignored the request to stream and sent one ordinary reply.
+            if json["error"] != nil || json["message"] is String { throw ProviderError.from(status: 200, body: opening) }
+            if let choice = (json["choices"] as? [[String: Any]])?.first, let text = StreamDecoder.text(in: choice["message"]), !text.isEmpty {
+                if choice["finish_reason"] as? String == "length" { throw StreamDecoder.truncated }
+                texts.append(text)
+                return texts
+            }
+        }
+        if hasText {
+            // Chat Completions servers don't all announce the end, and a dropped connection looks just the same. The last
+            // line is trusted only if it can't be the start of a longer one: "click e1" may have been "click e12".
+            let end = lastLine.trimmingCharacters(in: .whitespaces)
+            if decoder.kind == .chatCompletions, end.isEmpty || end.hasSuffix("\"") || end.hasPrefix("```") { return texts }
+            throw ProviderError.unannouncedEnd
+        }
+        let start = String(decoding: opening.prefix(200), as: UTF8.self).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        throw ProviderError(start.isEmpty ? "The provider sent an empty reply." : "The provider sent a reply that couldn't be read: \(start)")
+    }
+
+    private mutating func read(_ payloads: [String]) throws -> [String] {
+        var texts: [String] = []
+        for payload in payloads {
+            for update in try decoder.updates(payload) {
+                switch update {
+                case .text(let text):
+                    hasText = true
+                    texts.append(text)
+                    lastLine += text
+                    if let end = lastLine.lastIndex(where: \.isNewline) { lastLine = String(lastLine[lastLine.index(after: end)...]) }
+                case .completed: isComplete = true
+                }
+            }
+        }
+        return texts
     }
 }

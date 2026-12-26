@@ -76,14 +76,12 @@ private final class RequestHandle: @unchecked Sendable {
 /// Called on the session's serial delegate queue.
 private final class StreamReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let continuation: AsyncThrowingStream<String, any Error>.Continuation
-    private let decoder: StreamDecoder
-    private var events = SSEDecoder()
+    private var reader: ReplyReader
     private var status = 200
     private var errorBody = Data()
-    private var isComplete = false
 
     init(kind: ProviderKind, continuation: AsyncThrowingStream<String, any Error>.Continuation) {
-        decoder = StreamDecoder(kind: kind)
+        reader = ReplyReader(kind: kind)
         self.continuation = continuation
     }
 
@@ -98,13 +96,7 @@ private final class StreamReceiver: NSObject, URLSessionDataDelegate, @unchecked
             return
         }
         do {
-            for payload in events.feed(data) {
-                switch try decoder.decode(payload) {
-                case .text(let text): continuation.yield(text)
-                case .completed: isComplete = true
-                case nil: break
-                }
-            }
+            for text in try reader.feed(data) { continuation.yield(text) }
         } catch {
             continuation.finish(throwing: error)
             dataTask.cancel()
@@ -114,13 +106,14 @@ private final class StreamReceiver: NSObject, URLSessionDataDelegate, @unchecked
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         if !(200..<300).contains(status) {
             continuation.finish(throwing: ProviderError.from(status: status, body: errorBody))
-        } else if isComplete {
-            continuation.finish()
         } else if let error = error as? URLError {
             let retryable: Set<URLError.Code> = [.networkConnectionLost, .timedOut, .cannotConnectToHost, .dnsLookupFailed]
             continuation.finish(throwing: ProviderError(error.localizedDescription, isRetryable: retryable.contains(error.code)))
         } else {
-            continuation.finish(throwing: ProviderError("The model's reply ended early.", isRetryable: true))
+            do {
+                for text in try reader.finish() { continuation.yield(text) }
+                continuation.finish()
+            } catch { continuation.finish(throwing: error) }
         }
     }
 

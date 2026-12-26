@@ -98,4 +98,39 @@ import Testing
         #expect(try detail("https://api.openai.com/v1") == "high")
         #expect(try detail("https://bedrock-mantle.ap-south-1.api.aws/v1") == nil)
     }
+
+    private func read(_ body: String, _ kind: ProviderKind = .chatCompletions) throws -> String {
+        var reader = ReplyReader(kind: kind)
+        var text = ""
+        for byte in body.utf8 { text += try reader.feed(Data([byte])).joined() }
+        return try text + reader.finish().joined()
+    }
+
+    @Test(arguments: [
+        "data: {\"choices\":[{\"delta\":{\"content\":\"green\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"green\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"green\"}]}}]}\n\ndata: [DONE]",
+        "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"green\"},\"finish_reason\":\"stop\"}]}",
+    ])
+    func compatibleServersEndRepliesDifferently(_ body: String) throws { #expect(try read(body) == "green") }
+
+    @Test func badRepliesSayWhy() {
+        #expect(throws: ProviderError("The provider sent an empty reply.")) { try read("") }
+        #expect(throws: ProviderError.self) { try read("<html>Gateway</html>") }
+        #expect(throws: ProviderError.from(status: 200, body: Data("{\"message\":\"No access\"}".utf8))) { try read("{\"message\":\"No access\"}") }
+        #expect(throws: ProviderError("Busy")) { try read("data: {\"error\":\"Busy\"}\n\n") }
+        #expect(throws: ProviderError.self) { try read("data: {\"choices\":[{\"delta\":{\"content\":\"gre\"},\"finish_reason\":\"length\"}]}\n") }
+        // These services always announce the end, so its absence means something was lost.
+        #expect(throws: ProviderError.self) { try read("data: {\"type\":\"response.output_text.delta\",\"delta\":\"gre\"}\n", .responses) }
+    }
+
+    @Test func withoutAProperEndOnlyWholeCommandsCount() throws {
+        func reply(_ text: String) throws -> String {
+            let line = String(decoding: try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": text]]]]), as: UTF8.self)
+            return try read("data: \(line)")
+        }
+        #expect(try reply("click e1\n") == "click e1\n")
+        #expect(try reply("click e1\ndone \"ok\"") == "click e1\ndone \"ok\"")
+        for cut in ["click e1", "click e4\ntype e2 \"hel", "key cmd+s"] { #expect(throws: ProviderError.unannouncedEnd) { try reply(cut) } }
+    }
 }

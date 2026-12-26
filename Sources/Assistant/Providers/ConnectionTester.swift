@@ -39,9 +39,13 @@ enum ConnectionTester {
         let start = ContinuousClock.now
         var first: Duration?
         var reply = ""
-        for try await text in HTTPModelClient(config: base, secret: secret).stream(question) {
-            if first == nil { first = start.duration(to: .now) }
-            reply += text
+        do {
+            for try await text in HTTPModelClient(config: base, secret: secret).stream(question) {
+                if first == nil { first = start.duration(to: .now) }
+                reply += text
+            }
+        } catch let error as ProviderError where error == .unannouncedEnd {
+            // Nothing is acted on here, so a one-word reply without a formal end is fine.
         }
         let accepted = await withTaskGroup(of: Thinking?.self) { group in
             for level in Thinking.allCases where level != .automatic {
@@ -52,7 +56,7 @@ enum ConnectionTester {
                     do {
                         for try await _ in client.stream(question) {}
                         return level
-                    } catch { return nil }
+                    } catch { return error as? ProviderError == .unannouncedEnd ? level : nil }
                 }
             }
             var found: Set<Thinking> = [.automatic]

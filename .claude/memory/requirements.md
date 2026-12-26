@@ -73,6 +73,9 @@ describe the window, after a failure, for visual requests, or when the model say
 - User also uses Amazon Bedrock's `bedrock-mantle` (ap-south-1) with `google.gemma-3-27b-it`: Chat Completions only, reads images, marked Legacy, ends 2027-03-30.
   OpenAI and Gemma 4 models there use the `/openai/v1` path, others `/v1`. Test Connection tries both APIs and both paths, then switches.
 
+- Compatible servers end replies differently (no [DONE], last word and end together, no final line break, not streamed). ReplyReader handles these.
+  URLSession reports no error when a chunked reply is cut off, so without an announced end an unfinished last command must never run.
+
 ## Voice findings
 - Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and ending the recogniser there gives about 0.35 s.
 - NEVER call `finalize(through:)` and keep using the same recogniser: every later phrase comes back as "..." or "-.". Use a new
