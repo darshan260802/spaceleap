@@ -17,6 +17,7 @@ actor LiveDesktop: Desktop {
     private var imageWidth = 1280
     /// Apps the user has blocked. Their window titles are not passed on either.
     private var hidden: Set<String> = []
+    private var pages = PageAccess()
     private var nodes: [String: AXItem] = [:]
 
     init(hooks: DesktopHooks) { self.hooks = hooks }
@@ -29,11 +30,14 @@ actor LiveDesktop: Desktop {
 
     /// Starts capture early, while the user is still typing the request.
     func prepare() async {
+        if AXIsProcessTrusted() { pages.announce() }
         guard CGPreflightScreenCaptureAccess() else { return }
         try? await capture.start(containing: windowCenter(FrontApp.current()))
     }
 
     func rest() async { await capture.stop() }
+
+    func withdrawFromBrowsers() { pages.withdraw() }
 
     // MARK: Reading
 
@@ -45,6 +49,7 @@ actor LiveDesktop: Desktop {
         guard let app = FrontApp.current() else { throw CommandError("no app is in front") }
         try await capture.start(containing: windowCenter(app))
         app.exposeContents()
+        pages.announce(to: app)
         let frame = try await capture.frame()
         // The image is prepared while the elements are being read.
         let width = imageWidth

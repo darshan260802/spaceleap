@@ -68,6 +68,13 @@ import Testing
         #expect(snapshot.modelPoint(fromScreen: CGPoint(x: 640, y: 416), space: .grid1000) == CGPoint(x: 500, y: 500))
     }
 
+    @Test func addressBarsAreUnderstood() {
+        #expect(Site.address(shown: "youtube.com/results?search_query=lofi").flatMap(Site.name) == "youtube.com")
+        #expect(Site.address(shown: "https://www.example.co.in/a").flatMap(Site.name) == "example.co.in")
+        #expect(Site.address(shown: "chrome://newtab/")?.absoluteString == "chrome://newtab/")
+        for words in ["", "lofi songs", "cats", "3.5"] { #expect(Site.address(shown: words) == nil, "\(words)") }
+    }
+
     @Test func passwordsNeverReachThePrompt() {
         var snapshot = Fixture.snapshot()
         snapshot.elements = [ScreenElement(id: "e1", role: "field", label: "Password", value: "hunter2", frame: .zero, isSecure: true)]

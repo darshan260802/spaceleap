@@ -383,6 +383,9 @@ enum TestState: Equatable {
             try? await Task.sleep(for: .seconds(20))
             guard !Task.isCancelled else { return }
             await desktop.rest()
+            try? await Task.sleep(for: .seconds(600))
+            guard !Task.isCancelled else { return }
+            await desktop.withdrawFromBrowsers()
         }
     }
 
@@ -505,6 +508,8 @@ enum TestState: Equatable {
             }
         }
     }
+
+    func leaveBrowsers() async { await desktop.withdrawFromBrowsers() }
 
     // MARK: Comparing speeds
 

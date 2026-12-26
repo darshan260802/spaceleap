@@ -34,7 +34,14 @@ import SwiftUI
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model.stopAll() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.stopAll()
+        Task {
+            await model.leaveBrowsers()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 
     // MARK: Windows
 

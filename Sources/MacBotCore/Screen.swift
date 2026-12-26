@@ -51,6 +51,16 @@ public enum Site {
         guard ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host()?.lowercased() else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
+
+    /// Reads what a browser's address bar shows, which usually leaves out "https://". Search words give nil.
+    public static func address(shown text: String) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
+        if text.contains("://") { return URL(string: text) }
+        let host = text.prefix { !"/?#:".contains($0) }
+        guard host == "localhost" || (host.contains(".") && host.split(separator: ".").last.map { $0.count >= 2 && $0.allSatisfy(\.isLetter) } == true) else { return nil }
+        return URL(string: "https://" + text)
+    }
 }
 
 public enum CoordinateSpace: String, Codable, Sendable, CaseIterable {

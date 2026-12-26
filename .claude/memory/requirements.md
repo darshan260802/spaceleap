@@ -46,6 +46,13 @@ The model is now nearly all of the wait. Settings > Model > Compare Speeds measu
 - The model is told about other open windows, because the user gives follow-ups ("play the first one") from a different app.
 - "search for X" may be learned per site (startSite), never globally.
 
+- Chromium browsers show only their toolbar (65 items in Brave) until AXEnhancedUserInterface is set on the app; about 2 s later the whole page
+  appears (351 items, ~100 ms). The setter returns error -25208 but works. PageAccess switches it on when MacBot opens, off after 10 idle minutes or on quit.
+  Quit MacBot normally when possible: a killed copy can't switch it off.
+- The address bar is readable at once and gives the site before the page is ready.
+- Never read MacBot's own windows through Accessibility: it runs SwiftUI off the main thread and crashes. AXNode refuses, FrontApp.current() skips to the app behind.
+- For checks against real apps, build a separate read-only checker with MacBot's bundle id and certificate, print structure only, and never act in the user's apps.
+
 ## Voice findings
 - Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and ending the recogniser there gives about 0.35 s.
 - NEVER call `finalize(through:)` and keep using the same recogniser: every later phrase comes back as "..." or "-.". Use a new

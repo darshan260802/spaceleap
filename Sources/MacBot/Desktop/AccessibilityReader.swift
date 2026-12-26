@@ -13,7 +13,11 @@ struct AXNode: @unchecked Sendable, Equatable {
         return pid
     }
 
+    /// Reading our own windows would run interface code on the wrong thread and crash, so it is refused here for every caller.
+    private var isOwn: Bool { processID == ProcessInfo.processInfo.processIdentifier }
+
     func value(_ name: String) -> CFTypeRef? {
+        guard !isOwn else { return nil }
         var result: CFTypeRef?
         return AXUIElementCopyAttributeValue(ref, name as CFString, &result) == .success ? result : nil
     }
@@ -28,6 +32,7 @@ struct AXNode: @unchecked Sendable, Equatable {
 
     /// Reads many attributes in one round trip to the other app.
     func values(_ names: [String]) -> [String: CFTypeRef]? {
+        guard !isOwn else { return nil }
         var result: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(ref, names as CFArray, AXCopyMultipleAttributeOptions(), &result) == .success,
               let list = result as? [CFTypeRef], list.count == names.count else { return nil }
@@ -47,7 +52,18 @@ struct FrontApp: Sendable {
     let node: AXNode
     let processID: pid_t
 
-    static func current() -> FrontApp? { NSWorkspace.shared.frontmostApplication.map(FrontApp.init) }
+    /// The app the user is working in. While one of MacBot's own windows is in front, that is the app behind it.
+    static func current() -> FrontApp? {
+        let own = ProcessInfo.processInfo.processIdentifier
+        if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != own { return FrontApp(app) }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        for window in windows where window[kCGWindowLayer] as? Int == 0 {
+            if let pid = window[kCGWindowOwnerPID] as? pid_t, pid != own, let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular {
+                return FrontApp(app)
+            }
+        }
+        return nil
+    }
 
     init(_ app: NSRunningApplication) {
         let node = AXNode(ref: AXUIElementCreateApplication(app.processIdentifier))
@@ -58,7 +74,7 @@ struct FrontApp: Sendable {
         processID = app.processIdentifier
     }
 
-    /// Asks Electron apps to expose their contents. Other apps ignore it.
+    /// Asks Electron apps to share their contents. Other apps ignore it.
     func exposeContents() {
         AXUIElementSetAttributeValue(node.ref, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
@@ -92,6 +108,7 @@ enum AccessibilityReader {
         kAXMenuBarItemRole: "menu", kAXStaticTextRole: "text", kAXImageRole: "image", kAXSliderRole: "slider", kAXDisclosureTriangleRole: "disclosure",
         kAXIncrementorRole: "stepper", kAXColorWellRole: "colorwell", "AXHeading": "heading",
     ]
+    private static let pressable: Set<String> = ["button", "link", "tab", "menuitem", "popup", "checkbox", "radio", "switch"]
     private static let leaves: Set<String> = [
         kAXCheckBoxRole, kAXRadioButtonRole, kAXTextFieldRole, kAXTextAreaRole, kAXStaticTextRole, kAXImageRole, kAXSliderRole,
         kAXDisclosureTriangleRole, kAXScrollBarRole, kAXValueIndicatorRole,
@@ -124,6 +141,9 @@ enum AccessibilityReader {
             }
         }
 
+        // Until a browser shares its page, the address bar still says where it is.
+        if page == nil, window != nil { page = items.lazy.compactMap { address($0.element) }.first }
+
         if let focused = app.focused {
             if let index = items.firstIndex(where: { $0.node == focused }) { items[index].element.isFocused = true }
             else if var item = describe(focused), item.element.role != "group" {
@@ -135,6 +155,11 @@ enum AccessibilityReader {
         return (items, page)
     }
 
+    private static func address(_ element: ScreenElement) -> URL? {
+        guard element.isTextInput, element.role != "textarea", !element.isSecure else { return nil }
+        return Site.address(shown: element.value)
+    }
+
     /// The address a browser window is showing, found without reading the page's contents.
     static func page(in window: AXNode) -> URL? {
         var queue = [window], seen = 0
@@ -143,6 +168,7 @@ enum AccessibilityReader {
             seen += 1
             let role = node.string(kAXRoleAttribute)
             if role == "AXWebArea" { return node.value("AXURL") as? URL }
+            if role == kAXTextFieldRole || role == kAXComboBoxRole, let found = describe(node).flatMap({ address($0.element) }) { return found }
             if !leaves.contains(role), role != kAXButtonRole { queue += node.nodes(kAXChildrenAttribute) }
         }
         return nil
@@ -237,7 +263,14 @@ enum AccessibilityReader {
             let inside = items[(start + 1)...]
             let text = inside.filter { ["text", "image", "heading"].contains($0.element.role) }.map(\.element.label).joined(separator: " ")
             items[start].element.label = String(text.prefix(120))
-            if inside.allSatisfy({ ["text", "image", "heading"].contains($0.element.role) }) { items.removeSubrange((start + 1)...) }
+        }
+        // Text already in a control's name would only make the list longer.
+        if isListed, pressable.contains(item.element.role), items.count > start + 1 {
+            let name = items[start].element.label
+            let isRepeat = items[(start + 1)...].allSatisfy {
+                ["text", "image", "heading"].contains($0.element.role) && (name.count >= 120 || name.localizedCaseInsensitiveContains($0.element.label))
+            }
+            if isRepeat { items.removeSubrange((start + 1)...) }
         }
     }
 
