@@ -124,6 +124,29 @@ public struct SpokenRequest: Sendable, Equatable {
     public mutating func acted() { hasActed = true }
 }
 
+/// Small talk answered on the spot, without the model.
+public enum Greeting {
+    private static let replies: [String: String] = [
+        "hi": "Hi! Where to?", "hello": "Hello! Where to?", "hey": "Hey! Where to?", "hi there": "Hi! Where to?", "hello there": "Hello! Where to?", "hey there": "Hey! Where to?",
+        "good morning": "Good morning! Where to?", "good afternoon": "Good afternoon! Where to?", "good evening": "Good evening! Where to?", "good night": "Good night!",
+        "how are you": "Doing great. Where to?", "how are you doing": "Doing great. Where to?", "thanks": "Any time.", "thank you": "Any time.", "thanks a lot": "Any time.",
+        "thank you so much": "Any time.", "bye": "See you soon!", "goodbye": "See you soon!", "bye bye": "See you soon!",
+        "who are you": "I'm \(Brand.name). Tell me what you need, and I do it in your apps.", "what's your name": "I'm \(Brand.name).",
+    ]
+
+    public static func reply(to text: String) -> String? {
+        let plain = Brand.joined(text.lowercased().replacingOccurrences(of: "’", with: "'").split { !$0.isLetter && $0 != "'" }.joined(separator: " "))
+        let words = plain.split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return nil }
+        let unnamed = words.filter { $0 != Brand.spoken }.joined(separator: " ")
+        // Just the name is a greeting too. "Hi, how are you" answers the second part.
+        if unnamed.isEmpty { return "Yes? Where to?" }
+        if let reply = replies[unnamed] { return reply }
+        for opening in ["hi ", "hello ", "hey "] where unnamed.hasPrefix(opening) { if let reply = replies[String(unnamed.dropFirst(opening.count))] { return reply } }
+        return nil
+    }
+}
+
 public enum VoiceIntent: Sendable, Equatable {
     public enum Situation: Sendable { case idle, working, confirming, asking }
 
@@ -154,6 +177,7 @@ public enum VoiceIntent: Sendable, Equatable {
             if allows.contains(plain) { return .allow }
             if denies.contains(plain) { return .deny }
             return fillers.contains(plain) ? .ignore : .say(text)
+        case .idle where Greeting.reply(to: text) != nil: return .say(text)
         case .idle, .working: return fillers.contains(plain) ? .ignore : .say(text)
         }
     }

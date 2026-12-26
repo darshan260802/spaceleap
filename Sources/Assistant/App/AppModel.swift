@@ -49,6 +49,8 @@ enum TestState: Equatable {
     let learned = LearnedTasks()
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
+    /// Something heard that wasn't a request.
+    private(set) var passing: String?
     /// Whether any part of the pill can be seen.
     var isOnScreen = false
     /// Goes up with every step taken, which makes the character leap.
@@ -136,6 +138,12 @@ enum TestState: Equatable {
     @discardableResult private func deliver(_ text: String) -> Bool {
         permissions.refresh()
         if case .asking = phase { answer(text); return true }
+        if !phase.isRunning, let greeting = Greeting.reply(to: text) {
+            leaps += 1
+            phase = .finished(greeting, succeeded: true)
+            reply(greeting)
+            return true
+        }
         guard phase.isRunning || blocker == nil else { return false }
         switch spoken.add(text, isRunning: phase.isRunning) {
         case .start(let request):
@@ -369,7 +377,7 @@ enum TestState: Equatable {
         if speaker.isSpeaking, intent != .stop { return }
 
         switch intent {
-        case .ignore: break
+        case .ignore: if !phase.isRunning, !text.isEmpty { letPass(text) }
         case .stop: if phase.isRunning { stop() } else { closeLauncher() }
         case .allow:
             if settings.voice.approvesByVoice { decide(true) } else { hint = "Click Allow to continue" }
@@ -381,6 +389,15 @@ enum TestState: Equatable {
                     decide(false)
                 }
             } else { deliver(request) }
+        }
+    }
+
+    /// Words that ask for nothing stay up for a moment, so it is clear they were heard.
+    private func letPass(_ text: String) {
+        passing = text
+        Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            if passing == text { passing = nil }
         }
     }
 

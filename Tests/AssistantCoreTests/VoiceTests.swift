@@ -79,4 +79,16 @@ import Testing
         #expect(request.add("Close it.", isRunning: false) == .start("Close it."))
         #expect(!request.hasActed)
     }
+
+    @Test(arguments: ["Hi.", "Hello!", "hey", "Hey, Space Leap.", "Hello Spaceleap", "Hi, how are you?", "Good morning.", "Thank you.", "Space leap"])
+    func greetingsGetAReply(_ words: String) {
+        #expect(Greeting.reply(to: words) != nil)
+        #expect(VoiceIntent.read(words, in: .idle) == .say(words))
+    }
+
+    @Test func greetingsStayOutOfTheWay() {
+        for words in ["Hi, open Notes", "say hello to Rahul", "Yeah.", "um", ""] { #expect(Greeting.reply(to: words) == nil, "\(words)") }
+        #expect(VoiceIntent.read("Hello.", in: .working) == .ignore)
+        #expect(VoiceIntent.read("Yeah.", in: .idle) == .ignore)
+    }
 }

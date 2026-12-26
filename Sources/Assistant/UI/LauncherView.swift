@@ -72,6 +72,7 @@ struct LauncherView: View {
         case _ where !words.isEmpty && !isConfirming:
             // Words from before the last pause stay visible, so it is clear they were heard.
             line(Text("\(Text(earlierWords).foregroundStyle(Theme.faint))\(Text(words))"), limit: 3, cut: .head)
+        case .idle where model.passing != nil: line(Text(model.passing ?? "").foregroundStyle(Theme.faint))
         case .idle: idle
         case .working(let step): line(Text(step).fontWeight(.medium), note: model.spoken.text)
         case .paused: line(Text("Your turn. I’ll wait.").fontWeight(.medium), note: model.spoken.text)
