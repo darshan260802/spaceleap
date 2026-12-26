@@ -1,0 +1,232 @@
+import AssistantCore
+import SwiftUI
+
+/// One pill for every state: the face, what is happening, and a few round buttons. Typing opens a field in the same line.
+struct LauncherView: View {
+    @Bindable var model: AppModel
+    var dismiss: () -> Void
+    var takeKeyboard: () -> Void
+    var giveBackKeyboard: () -> Void
+    var resized: (CGSize) -> Void
+    @FocusState private var isFocused: Bool
+    @LocalState private var isTyping: Bool
+
+    init(model: AppModel, isTyping: Bool = false, dismiss: @escaping () -> Void, takeKeyboard: @escaping () -> Void, giveBackKeyboard: @escaping () -> Void,
+         resized: @escaping (CGSize) -> Void) {
+        self.model = model
+        self.dismiss = dismiss
+        self.takeKeyboard = takeKeyboard
+        self.giveBackKeyboard = giveBackKeyboard
+        self.resized = resized
+        _isTyping = LocalState(initialValue: isTyping)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Face(mood: mood, level: model.voice.level, size: 46, isPaused: !model.isOnScreen)
+            ZStack(alignment: .leading) {
+                if isTyping { field.transition(.move(edge: .trailing).combined(with: .opacity)) }
+                else { message.transition(.opacity) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+            .clipped()
+            buttons
+        }
+        .padding(.leading, 10).padding(.trailing, 13).padding(.vertical, 8)
+        .frame(width: 520)
+        .frame(minHeight: 62)
+        .glassEffect(.regular, in: .rect(cornerRadius: 31))
+        .padding(14)
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self, of: \.size) { resized($0) }
+        .onReceive(NotificationCenter.default.publisher(for: .focusLauncher)) { _ in startTyping() }
+        .onChange(of: isFocused) { _, value in if !value, !hasDraft { stopTyping() } }
+        .onChange(of: model.phase) { _, _ in if !isFocused, !hasDraft { stopTyping() } }
+        .font(.ui(14))
+        .tint(Theme.accent)
+    }
+
+    // MARK: Face
+
+    private var mood: Mood {
+        if isTyping { return .typing }
+        if !model.voice.words.isEmpty { return .listening }
+        return switch model.phase {
+        case .idle: isListening ? .listening : .idle
+        case .working: model.isThinking ? .thinking : .working
+        case .paused: .paused
+        case .confirming, .asking: .asking
+        case .finished(_, let succeeded): succeeded ? .happy : .sad
+        }
+    }
+
+    // MARK: Message
+
+    @ViewBuilder private var message: some View {
+        let words = model.voice.words
+        switch model.phase {
+        case _ where !words.isEmpty && !isConfirming:
+            // Words from before the last pause stay visible, so it is clear they were heard.
+            line(Text("\(Text(earlierWords).foregroundStyle(.secondary))\(Text(words))"), limit: 3, cut: .head)
+        case .idle: idle
+        case .working(let step): line(Text(step).fontWeight(.medium), note: model.spoken.text)
+        case .paused: line(Text("Paused while you work").fontWeight(.medium), note: model.spoken.text)
+        case .confirming(let reason): line(Text("\(reason)?").fontWeight(.semibold), limit: 3, note: model.hint)
+        case .asking(let question): line(Text(question).fontWeight(.medium), limit: 4)
+        case .finished(let result, _): line(Text(result), limit: 8).textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private var idle: some View {
+        if let blocker = model.blocker { line(Text(blocker), limit: 2) }
+        else {
+            switch model.voice.state {
+            case .failed(let problem): line(Text(problem).foregroundStyle(.secondary), limit: 3)
+            case .downloading: line(Text("Getting your language ready…").foregroundStyle(.secondary))
+            case .starting, .on: line(Text("Say what you need").foregroundStyle(.secondary))
+            case .off: line(Text("Ready when you are").foregroundStyle(.secondary))
+            }
+        }
+    }
+
+    private func line(_ text: Text, limit: Int = 2, cut: Text.TruncationMode = .tail, note: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            text.font(.ui(16)).lineLimit(limit).truncationMode(cut).fixedSize(horizontal: false, vertical: true)
+            if let note, !note.isEmpty { Text(note).font(.ui(12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentTransition(.opacity)
+        .animation(.smooth(duration: 0.2), value: model.phase)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private var earlierWords: String {
+        guard case .working = model.phase, !model.spoken.text.isEmpty else { return "" }
+        return model.spoken.text + " "
+    }
+
+    // MARK: Typing
+
+    private var field: some View {
+        TextField(prompt, text: $model.draft, axis: .vertical)
+            .textFieldStyle(.plain).font(.ui(16)).lineLimit(1...5)
+            .focused($isFocused)
+            .onSubmit(submit)
+            .onExitCommand {
+                model.draft = ""
+                stopTyping()
+                giveBackKeyboard()
+            }
+    }
+
+    private var prompt: String {
+        switch model.phase {
+        case .idle: "What should I do?"
+        case .working, .paused, .confirming: "Add or change something"
+        case .asking: "Your answer"
+        case .finished: "What next?"
+        }
+    }
+
+    private func startTyping() {
+        takeKeyboard()
+        withAnimation(.snappy(duration: 0.28)) { isTyping = true }
+        // The field has to be on screen before it can take the cursor.
+        DispatchQueue.main.async { isFocused = true }
+    }
+
+    private func stopTyping() {
+        guard isTyping else { return }
+        withAnimation(.snappy(duration: 0.24)) { isTyping = false }
+    }
+
+    private func submit() {
+        guard hasDraft else { return }
+        model.submit()
+        guard !hasDraft else { return }
+        stopTyping()
+        // The app underneath needs the keyboard back before anything is typed into it.
+        giveBackKeyboard()
+    }
+
+    // MARK: Buttons
+
+    private var isListening: Bool { model.voice.state == .on }
+    private var hasDraft: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isConfirming: Bool { if case .confirming = model.phase { true } else { false } }
+
+    private var buttons: some View {
+        HStack(spacing: 7) {
+            if model.phase == .idle, model.blocker != nil {
+                Button("Set Up") { dismiss(); model.showSettings() }.buttonStyle(LauncherButton(isPrimary: true))
+            } else if isTyping {
+                Button("Send", systemImage: "arrow.up", action: submit).labelStyle(.iconOnly).buttonStyle(SendStyle()).disabled(!hasDraft)
+            } else {
+                if isConfirming {
+                    Button("Don’t Allow") { model.decide(false) }.buttonStyle(LauncherButton())
+                    Button("Allow") { model.decide(true) }.buttonStyle(LauncherButton(isPrimary: true))
+                } else {
+                    round("Type instead", "keyboard", action: startTyping)
+                }
+                micButton
+            }
+            if model.phase.isRunning { round("Stop (press Esc twice)", "stop.fill", size: 11) { model.stop() } }
+            else if case .finished = model.phase, !isTyping { round("Close", "xmark", size: 12, action: dismiss) }
+        }
+        .fixedSize()
+    }
+
+    private func round(_ title: String, _ icon: String, size: CGFloat = 14, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: size, weight: .medium)).frame(width: 32, height: 32)
+                .background(.primary.opacity(0.1), in: .circle).contentShape(.circle)
+        }
+        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+
+    private var micButton: some View {
+        Button { isListening ? model.stopListening() : model.startListening() } label: {
+            Group {
+                if isListening { Waveform(level: model.voice.level) }
+                else if model.voice.state.isActive { ProgressView().controlSize(.small) }
+                else { Image(systemName: "mic.fill").font(.system(size: 14)) }
+            }
+            .frame(width: 32, height: 32)
+            .background(.primary.opacity(0.1), in: .circle)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(isListening ? "Stop listening" : "Start listening")
+        .accessibilityLabel(isListening ? "Stop listening" : "Start listening")
+    }
+}
+
+private struct SendStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .frame(width: 32, height: 32)
+            .background(isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .circle)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(.circle)
+    }
+}
+
+/// Shows that Gravity hears the user. Bars move with the real microphone level.
+private struct Waveform: View {
+    let level: Float
+    private static let shape: [CGFloat] = [0.45, 0.8, 1, 0.7, 0.4]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.shape.indices, id: \.self) { index in
+                Capsule().fill(Theme.accent).frame(width: 2.5, height: 4 + 14 * CGFloat(level) * Self.shape[index])
+            }
+        }
+        .animation(.linear(duration: 0.08), value: level)
+    }
+}

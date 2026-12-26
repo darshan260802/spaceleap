@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacBot",
+    name: "Gravity",
     platforms: [.macOS(.v26)],
     targets: [
-        .target(name: "MacBotCore"),
-        .executableTarget(name: "MacBot", dependencies: ["MacBotCore"]),
-        .testTarget(name: "MacBotCoreTests", dependencies: ["MacBotCore"]),
+        .target(name: "AssistantCore"),
+        .executableTarget(name: "Assistant", dependencies: ["AssistantCore"]),
+        .testTarget(name: "AssistantCoreTests", dependencies: ["AssistantCore"]),
     ]
 )

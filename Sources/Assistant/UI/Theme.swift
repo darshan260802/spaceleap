@@ -1,0 +1,76 @@
+import AppKit
+import CoreText
+import SwiftUI
+
+typealias LocalState = LocalFaceState
+
+enum Theme {
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 1.0, green: 0.52, blue: 0.33, alpha: 1)
+            : NSColor(srgbRed: 0.85, green: 0.33, blue: 0.13, alpha: 1)
+    })
+
+    /// Dark enough for white text in both appearances.
+    static let fill = Color(red: 0.78, green: 0.28, blue: 0.08)
+
+    static func registerFonts() {
+        for name in ["Figtree", "GeistMono"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+}
+
+/// Launcher buttons keep their colour when Gravity is not the active app, which is most of the time it is working.
+struct LauncherButton: ButtonStyle {
+    var isPrimary = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.ui(13.5, .medium))
+            .foregroundStyle(isPrimary && isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 14).frame(minWidth: 32, minHeight: 32)
+            .background(isPrimary && isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .capsule)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .contentShape(.capsule)
+    }
+}
+
+extension Font {
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .custom("Figtree", size: size).weight(weight) }
+    static func code(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .custom("Geist Mono", size: size).weight(weight) }
+}
+
+/// The face as a single-colour shape for the menu bar.
+@MainActor enum MenuBarIcon {
+    static let image: NSImage = {
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
+            let centre = NSPoint(x: 10, y: 9)
+            NSColor.black.set()
+            NSBezierPath(ovalIn: NSRect(x: centre.x - 5.6, y: centre.y - 5.6, width: 11.2, height: 11.2)).fill()
+
+            let orbit = NSBezierPath(ovalIn: NSRect(x: -9, y: -2.7, width: 18, height: 5.4))
+            var turn = AffineTransform(translationByX: centre.x, byY: centre.y)
+            turn.rotate(byDegrees: 22)
+            orbit.transform(using: turn)
+            let context = NSGraphicsContext.current
+            context?.saveGraphicsState()
+            // The orbit shows only outside the face, so the eyes stay clear at this size.
+            let outside = NSBezierPath(rect: NSRect(x: 0, y: 0, width: 20, height: 18))
+            outside.append(NSBezierPath(ovalIn: NSRect(x: centre.x - 6.7, y: centre.y - 6.7, width: 13.4, height: 13.4)))
+            outside.windingRule = .evenOdd
+            outside.addClip()
+            orbit.lineWidth = 1.3
+            orbit.stroke()
+            context?.restoreGraphicsState()
+
+            context?.compositingOperation = .destinationOut
+            for x in [-2.1, 2.1] { NSBezierPath(roundedRect: NSRect(x: centre.x + x - 0.85, y: centre.y - 1.5, width: 1.7, height: 3.6), xRadius: 0.85, yRadius: 0.85).fill() }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}

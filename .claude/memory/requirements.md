@@ -4,7 +4,7 @@
 - Free, standalone Mac app with Skydive's features and responsiveness: double-click to start, optional launch at login.
 - Any OpenAI- or Anthropic-compatible API: base URL, model, API key, optional API key header name.
 - Login with ChatGPT to use the ChatGPT plan. Thinking level configurable, and off where the model allows it.
-- Own branding, no mascot. Native-looking, minimal, production-quality UI.
+- Own branding. The user first wanted no mascot, then asked (2026-12-26) for a character with a face only, matching the name. Native-looking, minimal, production-quality UI.
 - MacBooks with M-series chips first. Speed and accuracy are the top priority, down to small operations.
 - Universal engine (screenshots, not a live video service) chosen on 2026-12-26.
 
@@ -17,6 +17,15 @@
 
 ## Design doc
 docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, including the items marked (call).
+
+## Name and look (2026-12-26)
+- The app is now called Gravity (user's choice, open to suggestions). The name lives in `Brand.swift` and `Resources/Info.plist` only.
+  Known clashes: github.com/MaxMiksa/Gravity (open-source AI assistant) and Google Antigravity. Decide before publishing.
+- Code targets have neutral names, `Assistant` and `AssistantCore`. The hidden bundle id stays `app.macbot.MacBot`, because changing it would
+  drop the user's permissions, sign-in and settings. Change it once, before a public release.
+- Launcher is ONE line in every state: face, message, round buttons. The keyboard button opens a field in the same line. No second input row.
+- The face (Face.swift) also draws the app icon through scripts/make-icon.sh. It must stop animating when hidden (checked: 0% hidden, 6-9% visible).
+- `main` / `baseline-2` = last version the user confirmed.
 
 ## User preferences
 - Fonts: smooth, easy to read, not basic or default. Choice is ours; do not ask for font approval.
