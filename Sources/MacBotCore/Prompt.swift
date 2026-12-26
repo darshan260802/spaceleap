@@ -53,6 +53,7 @@ public struct PromptBuilder: Sendable {
         url "https://example.com"      add a browser name to choose one: url "https://example.com" "Safari"
                                       it reuses the tab when that site is already open there; add new at the end only if the user wants a new tab
         look 100,80,500,400           get a sharp close-up of that area of the first image next turn
+        look                          get a picture of the screen next turn, when none was attached and you need one
         wait 500                      milliseconds
         expect window "Save"          also: expect text "Saved", expect gone "Loading"
         say "short update"
@@ -112,6 +113,7 @@ public struct PromptBuilder: Sendable {
                 lines.append("Close-up image: starts at \(Int(origin.x)),\(Int(origin.y)) of the first image. Keep using first-image coordinates.")
             }
         }
+        if snapshot.overview == nil { lines.append("No picture this time; the list below describes what is visible. Use ids, not coordinates.") }
         lines.append("Elements:")
         lines += snapshot.elements.map { describe($0, in: snapshot) }
         if snapshot.elements.isEmpty { lines.append("(none readable; use the image)") }

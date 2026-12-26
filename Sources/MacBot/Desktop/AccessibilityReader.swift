@@ -100,7 +100,7 @@ enum AccessibilityReader {
 
     private static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute,
-        kAXSizeAttribute, kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute,
+        kAXSizeAttribute, kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute, "AXURL",
     ]
     private static let roles: [String: String] = [
         kAXButtonRole: "button", kAXPopUpButtonRole: "popup", kAXMenuButtonRole: "popup", kAXCheckBoxRole: "checkbox", kAXRadioButtonRole: "radio",
@@ -193,8 +193,9 @@ enum AccessibilityReader {
         var label = names.lazy.compactMap { found[$0] as? String }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
         if role == "text", label.isEmpty { label = value; value = "" }
 
-        let element = ScreenElement(id: "", role: role, label: label, value: value, frame: rect(found) ?? .zero,
+        var element = ScreenElement(id: "", role: role, label: label, value: value, frame: rect(found) ?? .zero,
                                     isEnabled: found[kAXEnabledAttribute] as? Bool ?? true, isSecure: isSecure)
+        if role == "link" { element.destination = found["AXURL"] as? URL }
         return AXItem(element: element, node: node, axRole: axRole)
     }
 
@@ -237,7 +238,9 @@ enum AccessibilityReader {
                              deadline: ContinuousClock.Instant, depth: Int = 0) {
         guard items.count < limit, depth < 60, ContinuousClock.now < deadline, var item = describe(node) else { return }
         let frame = item.element.frame
-        let isVisible = !frame.isEmpty && frame.intersects(clip)
+        // Browsers report items below the fold as slivers along the window's edge. They can't be seen or clicked.
+        let visible = frame.intersection(clip)
+        let isVisible = !visible.isNull && visible.width >= 4 && visible.height >= 4
         if !frame.isEmpty, !isVisible { return }
 
         // The outermost web area is the page itself. Those inside it are embedded frames.

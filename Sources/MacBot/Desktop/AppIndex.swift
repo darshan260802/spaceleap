@@ -35,6 +35,8 @@ enum AppIndex {
         return partial.count == 1 ? partial[0] : nil
     }
 
+    static func browsers() -> [URL] { NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!) }
+
     /// Names worth teaching the speech recogniser.
     static func names() -> [String] {
         let folders = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications", "/System/Applications/Utilities"]

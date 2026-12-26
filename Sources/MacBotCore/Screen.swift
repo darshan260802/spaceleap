@@ -14,6 +14,8 @@ public struct ScreenElement: Sendable, Equatable {
     public var isFocused: Bool
     public var isSecure: Bool
     public var source: Source
+    /// Where a link leads. Used locally to tell results from menus and never sent to the model.
+    public var destination: URL?
 
     public init(id: String, role: String, label: String, value: String = "", frame: CGRect,
                 isEnabled: Bool = true, isFocused: Bool = false, isSecure: Bool = false, source: Source = .accessibility) {
@@ -82,6 +84,15 @@ public struct Snapshot: Sendable {
     /// Other open windows, as "App: title", and running apps without a visible window.
     public var otherWindows: [String] = []
     public var otherApps: [String] = []
+
+    /// Whether the elements alone describe the window well enough to work without a picture.
+    public var isWellDescribed: Bool {
+        let controls = elements.filter { ["button", "link", "tab", "checkbox", "switch", "radio", "popup", "field", "search", "textarea", "menuitem"].contains($0.role) }
+        let named = controls.count { !$0.label.isEmpty }
+        // A browser that hasn't shared its page yet looks like a toolbar with nothing underneath.
+        return named >= 15 && named * 10 >= controls.count * 8 && (page == nil || elements.contains { ["link", "heading"].contains($0.role) })
+            && !elements.contains { $0.source == .text }
+    }
 
     public var site: String? { page.flatMap(Site.name) }
 

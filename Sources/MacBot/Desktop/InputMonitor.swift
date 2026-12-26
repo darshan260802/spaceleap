@@ -3,7 +3,8 @@ import Foundation
 
 /// Watches for the user taking over and for double-Esc. Events pass through untouched and are never stored.
 final class InputMonitor: @unchecked Sendable {
-    enum Signal: Sendable { case stop, userActive }
+    /// `touched` is false when only the pointer moved.
+    enum Signal: Sendable { case stop, userActive(touched: Bool) }
 
     private let onSignal: @Sendable (Signal) -> Void
     private let lock = NSLock()
@@ -12,6 +13,8 @@ final class InputMonitor: @unchecked Sendable {
     private var lastEscape: CGEventTimestamp = 0
     private var lastReport: CGEventTimestamp = 0
     private var ignoresKeyboard = false
+    private var travel: Int64 = 0
+    private var lastMove: CGEventTimestamp = 0
 
     init(onSignal: @escaping @Sendable (Signal) -> Void) { self.onSignal = onSignal }
 
@@ -72,11 +75,15 @@ final class InputMonitor: @unchecked Sendable {
             }
             if type == .mouseMoved {
                 let distance = abs(event.getIntegerValueField(.mouseEventDeltaX)) + abs(event.getIntegerValueField(.mouseEventDeltaY))
-                if distance < 3 { return nil }
+                // A bump of the desk is not taking over, so only a deliberate movement counts.
+                travel = now - lastMove > 300_000_000 ? distance : travel + distance
+                lastMove = now
+                if travel < 40 { return nil }
             }
-            guard now - lastReport > 100_000_000 else { return nil }
+            let touched = type != .mouseMoved
+            guard touched || now - lastReport > 100_000_000 else { return nil }
             lastReport = now
-            return .userActive
+            return .userActive(touched: touched)
         }
         if let signal { onSignal(signal) }
     }

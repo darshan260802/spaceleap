@@ -35,7 +35,8 @@ public enum Command: Sendable, Equatable {
     case open(String)
     /// A web address, and the browser to use if not the usual one. Stays in the current tab when it already shows that site.
     case url(String, browser: String?, newTab: Bool = false)
-    case look(CGRect)
+    /// A close-up of one area, or the whole screen when a turn came without a picture.
+    case look(CGRect?)
     case wait(milliseconds: Int)
     case expect(ExpectKind, String)
     case say(String)
@@ -152,6 +153,7 @@ public enum CommandParser {
             let isNew = tokens.first == .word("new")
             if isNew { tokens.removeFirst() }
             command = .url(address, browser: browser, newTab: isNew)
+        case "look" where tokens.isEmpty: command = .look(nil)
         case "look":
             guard let n = numbers(try word()), n.count == 4, n[2] > n[0], n[3] > n[1] else { throw CommandError("look: use X,Y,X2,Y2") }
             command = .look(CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1]))

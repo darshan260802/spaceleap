@@ -18,11 +18,13 @@ actor LiveDesktop: Desktop {
     /// Apps the user has blocked. Their window titles are not passed on either.
     private var hidden: Set<String> = []
     private var pages = PageAccess()
+    private var usualBrowser = ""
     private var nodes: [String: AXItem] = [:]
 
     init(hooks: DesktopHooks) { self.hooks = hooks }
 
-    func configure(imageWidth: Int, speed: PointerSpeed, hidden: Set<String>) async {
+    func configure(imageWidth: Int, speed: PointerSpeed, hidden: Set<String>, browser: String) async {
+        usualBrowser = browser
         self.hidden = hidden
         self.imageWidth = imageWidth
         await input.set(speed: speed)
@@ -43,7 +45,7 @@ actor LiveDesktop: Desktop {
 
     func settle() async throws { try await capture.settle() }
 
-    func snapshot(closeUp: CGRect?, withImage: Bool) async throws -> Snapshot {
+    func snapshot(closeUp: CGRect?, picture: PictureUse) async throws -> Snapshot {
         guard CGPreflightScreenCaptureAccess() else { throw ProviderError("MacBot needs Screen Recording permission. Turn it on in System Settings.") }
         guard AXIsProcessTrusted() else { throw ProviderError("MacBot needs Accessibility permission. Turn it on in System Settings.") }
         guard let app = FrontApp.current() else { throw CommandError("no app is in front") }
@@ -51,9 +53,9 @@ actor LiveDesktop: Desktop {
         app.exposeContents()
         pages.announce(to: app)
         let frame = try await capture.frame()
-        // The image is prepared while the elements are being read.
+        // The image is prepared while the elements are being read, in case it is needed.
         let width = imageWidth
-        let picture = withImage ? Task.detached(priority: .userInitiated) { [capture] in try capture.overview(frame, maxWidth: width) } : nil
+        let image = picture == .none ? nil : Task.detached(priority: .userInitiated) { [capture] in try capture.overview(frame, maxWidth: width) }
         let reading = AccessibilityReader.readPage(app)
         var items = reading.items
         var elements = items.map(\.element)
@@ -61,8 +63,8 @@ actor LiveDesktop: Desktop {
         let window = app.window
         let windowFrame = window.flatMap(AccessibilityReader.frame) ?? frame.region
         let readable = elements.filter { !["menu", "image"].contains($0.role) && windowFrame.intersects($0.frame) }
-        if readable.count < 8, let image = capture.crop(frame, area: windowFrame) {
-            let texts = TextReader.read(image, region: windowFrame.intersection(frame.region)).filter { text in
+        if readable.count < 8, let crop = capture.crop(frame, area: windowFrame) {
+            let texts = TextReader.read(crop, region: windowFrame.intersection(frame.region)).filter { text in
                 !readable.contains { $0.frame.intersects(text.frame) && $0.label.localizedCaseInsensitiveContains(text.label) }
             }
             for (offset, text) in texts.prefix(200).enumerated() {
@@ -75,9 +77,10 @@ actor LiveDesktop: Desktop {
         nodes = Dictionary(items.map { ($0.element.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result = Snapshot(appName: app.name, bundleID: app.bundleID, processID: app.processID, windowTitle: window?.string(kAXTitleAttribute) ?? "",
-                              defaultButton: app.defaultButton, elements: elements, overview: try await picture?.value)
+                              defaultButton: app.defaultButton, elements: elements)
         result.page = reading.page
-        if withImage { (result.otherWindows, result.otherApps) = otherWindows(besides: app) }
+        if picture == .always || (picture == .ifNeeded && !result.isWellDescribed) { result.overview = try await image?.value }
+        if picture != .none { (result.otherWindows, result.otherApps) = otherWindows(besides: app) }
         if let closeUp { result.details = [try capture.closeUp(frame, area: closeUp)] }
         return result
     }
@@ -227,6 +230,8 @@ actor LiveDesktop: Desktop {
         } else if let front = NSWorkspace.shared.frontmostApplication, let place = front.bundleURL, NSWorkspace.shared.urlsForApplications(toOpen: url).contains(place) {
             // Already in a browser, so stay in it.
             app = place
+        } else if !usualBrowser.isEmpty, let usual = AppIndex.find(usualBrowser) {
+            app = usual
         } else {
             guard let standard = NSWorkspace.shared.urlForApplication(toOpen: url) else { throw CommandError("no browser is set up") }
             app = standard
@@ -291,6 +296,7 @@ actor LiveDesktop: Desktop {
         let point: CGPoint
         switch target {
         case .point(let position, _):
+            guard snapshot.overview != nil else { throw CommandError("there was no picture this turn, so use an id, or look first") }
             guard let mapped = snapshot.screenPoint(fromModel: position, space: coordinates) else { throw CommandError("that point is outside the image") }
             point = mapped
         case .element(let id):

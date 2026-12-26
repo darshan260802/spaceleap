@@ -66,6 +66,9 @@ enum TestState: Equatable {
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
+    @ObservationIgnored private var pauseLength = Duration.milliseconds(550)
+    /// The browser MacBot last worked in, for requests like "play the first one" made from another app.
+    @ObservationIgnored private var lastBrowser: String?
     @ObservationIgnored private var launcherIsKey = false
     @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var takeover: Task<Void, Never>?
@@ -85,6 +88,8 @@ enum TestState: Equatable {
         KeyMap.shared.reload()
         Task.detached(priority: .background) { TextReader.warmUp() }
         Task { await loadPlan() }
+        // Earlier tasks already show which browser the user wants.
+        if settings.browser.isEmpty, let named = learned.browser, let name = AppIndex.exactName(named) { settings.browser = name }
     }
 
     private func registerShortcut() { shortcutIsTaken = !HotKey.shared.register(settings.shortcut) }
@@ -176,20 +181,27 @@ enum TestState: Equatable {
         self.runner = runner
         phase = .working(isListening ? "Listening" : "Looking at your screen")
 
-        var plans = settings.learnsTasks ? learned.plans(for: task) : []
+        var plans = Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
+        if settings.learnsTasks { plans += learned.plans(for: task) }
         if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
-        let speed = settings.pointerSpeed
+        let speed = settings.pointerSpeed, browser = settings.browser
         // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
         let waits = isListening && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
+        pauseLength = !plans.isEmpty && plans.allSatisfy { $0.isEasyToRedo || !$0.isOpenEnded } ? .milliseconds(250) : .milliseconds(550)
         run = Task {
             if waits {
                 await runner.hold("pause")
                 confirmPause()
             }
-            await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden)
+            await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden, browser: browser)
             await desktop.set(coordinates: config.coordinates)
             let outcome = await runner.run(task, plans: plans)
-            if case .done(let text) = outcome, id == runID, settings.learnsTasks, let lesson = await runner.lesson(for: task, summary: text) { learned.add(lesson) }
+            if case .done(let text) = outcome, id == runID, settings.learnsTasks {
+                if let lesson = await runner.lesson(for: task, summary: text) {
+                    learned.add(lesson)
+                    learned.note = nil
+                } else if let issue = await runner.trailIssue, issue != "it was already known" { learned.note = "“\(task)” wasn't learned: \(issue)." }
+            }
             finish(outcome, id)
         }
     }
@@ -250,7 +262,9 @@ enum TestState: Equatable {
 
     private func remember(_ outcome: String) {
         // Naming the app lets a later "play the first one" find its way back.
-        let place = NSWorkspace.shared.frontmostApplication?.localizedName.map { " [in \($0)]" } ?? ""
+        let front = NSWorkspace.shared.frontmostApplication
+        let place = front?.localizedName.map { " [in \($0)]" } ?? ""
+        if let front, let url = front.bundleURL, AppIndex.browsers().contains(url) { lastBrowser = url.deletingPathExtension().lastPathComponent }
         earlier.append((JournalEntry(currentTask, outcome + place), .now))
         if earlier.count > 12 { earlier.removeFirst() }
     }
@@ -367,7 +381,7 @@ enum TestState: Equatable {
     private func confirmPause() {
         pauseCheck?.cancel()
         pauseCheck = Task {
-            try? await Task.sleep(for: .milliseconds(550))
+            try? await Task.sleep(for: pauseLength)
             guard !Task.isCancelled else { return }
             await runner?.release("pause")
         }
@@ -394,14 +408,14 @@ enum TestState: Equatable {
     private func handle(_ signal: InputMonitor.Signal) {
         switch signal {
         case .stop: stopAll()
-        case .userActive:
+        case .userActive(let touched):
             // While MacBot waits for an answer there is nothing to pause.
             if case .confirming = phase { return }
             if case .asking = phase { return }
             guard let runner else { return }
             takeover?.cancel()
             takeover = Task {
-                await runner.pause("takeover")
+                await runner.pause("takeover", touched: touched)
                 try? await Task.sleep(for: .milliseconds(1500))
                 guard !Task.isCancelled else { return }
                 await runner.resume("takeover")
@@ -527,7 +541,7 @@ enum TestState: Equatable {
         let levels = thinkingChoices.filter { [.off, .low].contains($0) }
         Task {
             do {
-                let screen = try await desktop.snapshot(closeUp: nil, withImage: true)
+                let screen = try await desktop.snapshot(closeUp: nil, picture: .always)
                 try await SpeedComparison.run(config, levels: levels.isEmpty ? [config.thinking] : levels, screen: screen, secret: secret) { results in
                     await MainActor.run { self.speedResults = results }
                 }

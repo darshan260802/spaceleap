@@ -10,6 +10,12 @@ public struct LocalPlan: Sendable, Equatable {
     public var startSite: String?
     /// Part of the request is free text, so more of it may still be on the way.
     public var isOpenEnded = false
+    /// Doing it again with more words does no harm, so there is little need to wait for them.
+    public var isEasyToRedo = false
+    /// Success means the page in front changes.
+    public var opensPage = false
+    /// For starting outside a browser.
+    public var needsNoPage = false
     /// Which learned task this came from.
     public var lessonID: String?
     /// The app that should be in front afterwards. Anything else hands over to the model.
@@ -29,6 +35,8 @@ public struct Step: Codable, Sendable, Equatable {
         case known(role: String, label: String)
         /// Whatever best fits the user's own words.
         case named(String)
+        /// The result at this place in a list.
+        case position(Int)
     }
 
     /// A command line in which `e0` stands for the target.
@@ -46,6 +54,7 @@ public struct Step: Codable, Sendable, Equatable {
         let found: ScreenElement? = switch target {
         case .known(let role, let label): only(snapshot.elements.filter { $0.role == role && $0.label == label })
         case .named(let words): Reflex.pick(words, from: snapshot.elements)
+        case .position(let place): Ordinal.pick(place, from: snapshot.elements)
         }
         guard let found, let start = line.range(of: " e0") else { return nil }
         return line.replacingCharacters(in: start, with: " \(found.id)")

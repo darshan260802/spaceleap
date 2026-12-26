@@ -64,6 +64,7 @@ private struct Note: View {
 private struct GeneralPage: View {
     @Bindable var model: AppModel
     @LocalState private var launchesAtLogin = false
+    @LocalState private var browsers: [String] = []
 
     var body: some View {
         Section {
@@ -71,13 +72,20 @@ private struct GeneralPage: View {
                 ForEach(Shortcut.allCases) { Text($0.title).tag($0) }
             }
             if model.shortcutIsTaken { Text("Another app is using this shortcut. Choose a different one.").font(.ui(12)).foregroundStyle(.orange) }
+            Picker("Browser", selection: $model.settings.browser) {
+                Text("This Mac's default").tag("")
+                ForEach(browsers, id: \.self) { Text($0).tag($0) }
+            }
             Toggle("Open at login", isOn: $launchesAtLogin)
                 .onChange(of: launchesAtLogin) { _, value in
                     model.launchesAtLogin = value
                     launchesAtLogin = model.launchesAtLogin
                 }
         }
-        .onAppear { launchesAtLogin = model.launchesAtLogin }
+        .onAppear {
+            launchesAtLogin = model.launchesAtLogin
+            browsers = Set(AppIndex.browsers().map { $0.deletingPathExtension().lastPathComponent }).sorted()
+        }
 
         Section {
             TextField("Custom instructions", text: $model.settings.customInstructions, prompt: Text("For example: open links in Safari, keep replies short"), axis: .vertical)
@@ -88,6 +96,7 @@ private struct GeneralPage: View {
 
         Section {
             Toggle("Remember how tasks were done", isOn: $model.settings.learnsTasks)
+            if let note = model.learned.note { Note(note) }
             if !model.learned.lessons.isEmpty {
                 DisclosureGroup("\(model.learned.lessons.count) learned") {
                     ForEach(model.learned.lessons.reversed()) { lesson in

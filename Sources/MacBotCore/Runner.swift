@@ -1,11 +1,14 @@
 import CoreGraphics
 import Foundation
 
+public enum PictureUse: Sendable { case none, ifNeeded, always }
+
 public protocol Desktop: Sendable {
     /// Waits until the last action's effect has finished appearing.
     func settle() async throws
-    /// Reads the screen. `closeUp` adds a full-resolution crop of that area. Without an image only the elements are read.
-    func snapshot(closeUp: CGRect?, withImage: Bool) async throws -> Snapshot
+    /// Reads the screen. `closeUp` adds a full-resolution crop of that area. A picture costs the model about half a second,
+    /// so `.ifNeeded` leaves it out when the elements describe the window well.
+    func snapshot(closeUp: CGRect?, picture: PictureUse) async throws -> Snapshot
     /// Same elements, but with the app, focus and anything under a coordinate target read again right now.
     func refresh(_ snapshot: Snapshot, for command: Command) async -> Snapshot
     /// Checks the target is still where it was, then acts. Throws `CommandError` when it is not.
@@ -66,6 +69,8 @@ public actor TaskRunner {
     private let earlier: [JournalEntry]
     private var pauseCount = 0
     private var closeUp: CGRect?
+    /// The page in front when the last local click was made.
+    private var beforeClick: URL?
     // State of the current turn.
     private var snapshot = Snapshot(appName: "", bundleID: "")
     private var progressed = false
@@ -83,7 +88,10 @@ public actor TaskRunner {
     private var offers = 0
     // What was done, for learning. Emptied as soon as anything goes less than smoothly.
     private var trail: [TrailStep] = []
-    private var isTrailClean = true
+    /// Why this task can't be learned, in words for the user.
+    public private(set) var trailIssue: String?
+    private var hasUnmetCheck = false
+    private var wantsPicture = false
     private var startApp = ""
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
@@ -104,7 +112,7 @@ public actor TaskRunner {
     /// Takes effect at once: a reply still being written is dropped, since it was planned without this.
     public func steer(_ message: String) {
         steering.append(message)
-        isTrailClean = false
+        trailIssue = "you changed it along the way"
         relay?.finish()
     }
 
@@ -113,8 +121,12 @@ public actor TaskRunner {
 
     public func release(_ reason: String) { holds.remove(reason) }
 
-    public func pause(_ reason: String) {
-        if pauseReasons.insert(reason).inserted { pauseCount += 1; isTrailClean = false }
+    /// Moving the pointer only makes MacBot wait. Clicking or typing changes the screen, so the plan is made afresh.
+    public func pause(_ reason: String, touched: Bool = true) {
+        pauseReasons.insert(reason)
+        guard touched else { return }
+        pauseCount += 1
+        trailIssue = "you helped with it"
     }
 
     public func resume(_ reason: String) { pauseReasons.remove(reason) }
@@ -140,39 +152,66 @@ public actor TaskRunner {
 
     /// What this task taught, if it went smoothly from start to finish.
     public func lesson(for task: String, summary: String) async -> Lesson? {
-        guard isTrailClean, !trail.isEmpty else { return nil }
+        guard trailIssue == nil, !trail.isEmpty else { return nil }
         // The last step may have brought another app forward since the screen was read.
         let now = await desktop.refresh(snapshot, for: .wait(milliseconds: 1))
-        return Lesson.make(from: task, trail: trail, startApp: startApp, startSite: startSite, endApp: now.bundleID, summary: summary)
+        let lesson = Lesson.make(from: task, trail: trail, startApp: startApp, startSite: startSite, endApp: now.bundleID, summary: summary)
+        if lesson == nil { trailIssue = "its steps depended on what was on screen" }
+        return lesson
     }
 
     // MARK: Local plans
 
     private func follow(_ plans: [LocalPlan]) async throws -> Outcome? {
         try await waitWhilePaused()
-        let now = try await desktop.snapshot(closeUp: nil, withImage: false)
-        let suited = plans.first { ($0.startApp == nil || $0.startApp == now.bundleID) && ($0.startSite == nil || $0.startSite == now.site) }
+        let now = try await desktop.snapshot(closeUp: nil, picture: .none)
+        let suited = plans.first {
+            ($0.startApp == nil || $0.startApp == now.bundleID) && ($0.startSite == nil || $0.startSite == now.site)
+                && (!$0.opensPage || $0.needsNoPage == (now.page == nil))
+        }
         guard let suited else { return nil }
+        snapshot = now
         lessonID = suited.lessonID
         return try await follow(suited)
     }
 
     private func follow(_ plan: LocalPlan) async throws -> Outcome? {
-        isTrailClean = false
+        trailIssue = "it was already known"
         for (index, step) in plan.steps.enumerated() {
             try await waitWhilePaused()
             if index > 0 { try await desktop.settle() }
             guard let line = try await find(step, waits: index > 0) else { return nil }
             if index == 0 { turnPauseCount = pauseCount }
+            beforeClick = snapshot.page
             appMayChange = index > 0
             guard case .next = try await run(line, replyEnded: true) else { return nil }
         }
+        if plan.opensPage { return try await pageChanged() ? .done(plan.summary) : nil }
         if let app = plan.endApp {
             try await desktop.settle()
-            snapshot = try await desktop.snapshot(closeUp: nil, withImage: false)
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none)
             guard snapshot.bundleID == app else { return nil }
         }
         return steering.isEmpty ? .done(plan.summary) : nil
+    }
+
+    private func pageChanged() async throws -> Bool {
+        let deadline = ContinuousClock.now + .milliseconds(2500)
+        repeat {
+            let now = try await desktop.snapshot(closeUp: nil, picture: .none)
+            if let page = now.page, page != beforeClick {
+                snapshot = now
+                return true
+            }
+            try await Task.sleep(for: .milliseconds(80))
+        } while ContinuousClock.now < deadline
+        return false
+    }
+
+    private func picture(for task: String) -> PictureUse {
+        let visual: Set<String> = ["picture", "photo", "image", "colour", "color", "icon", "looks", "look", "see", "red", "green", "blue", "yellow", "draw", "chart", "graph", "map"]
+        let isVisual = !visual.isDisjoint(with: Instant.normal(task).split(separator: " ").map(String.init))
+        return wantsPicture || lastTurnFailed || closeUp != nil || isVisual ? .always : .ifNeeded
     }
 
     /// Reads the screen until the step's target is there. Later steps get a moment for their target to appear.
@@ -180,7 +219,7 @@ public actor TaskRunner {
         let deadline = ContinuousClock.now + (waits ? .milliseconds(1500) : .zero)
         repeat {
             let started = ContinuousClock.now
-            snapshot = try await desktop.snapshot(closeUp: nil, withImage: false)
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none)
             metrics.record(.snapshot, since: started)
             if let line = step.resolved(in: snapshot) {
                 var stream = CommandStream()
@@ -204,7 +243,7 @@ public actor TaskRunner {
             try await desktop.settle()
             metrics.record(.settle, since: settleStart)
             let readStart = ContinuousClock.now
-            snapshot = try await desktop.snapshot(closeUp: closeUp, withImage: true)
+            snapshot = try await desktop.snapshot(closeUp: closeUp, picture: picture(for: task))
             if startApp.isEmpty {
                 startApp = snapshot.bundleID
                 startSite = snapshot.site
@@ -306,8 +345,8 @@ public actor TaskRunner {
             // a second time it may be right, for example when the thing was already done.
             if actionCount == 0, emptyDones == 0 {
                 emptyDones += 1
+                trailIssue = "it needed a second try"
                 journal.append(JournalEntry(line.source, "REJECTED: you have not carried out any command yet. Do the task now, step by step. Only if the screen shows it is already done, reply done again"))
-                isTrailClean = false
                 return .replan
             }
             guard isProven else {
@@ -318,12 +357,17 @@ public actor TaskRunner {
         case .fail(let text):
             if actionCount == 0, !hasGivenUp {
                 hasGivenUp = true
-                isTrailClean = false
+                trailIssue = "it needed a second try"
                 journal.append(JournalEntry(line.source, "REJECTED: nothing has been tried yet. If what is needed is in another window or app, switch to it with open and carry on"))
                 return .replan
             }
             return .finish(.failed(text))
-        case .look(let area):
+        case .look(nil):
+            wantsPicture = true
+            journal.append(JournalEntry(line.source, "picture attached"))
+            progressed = true
+            return .replan
+        case .look(let area?):
             guard let from = snapshot.screenPoint(fromModel: area.origin, space: prompt.coordinates),
                   let to = snapshot.screenPoint(fromModel: CGPoint(x: area.maxX, y: area.maxY), space: prompt.coordinates) else {
                 return fail(line, "that area is outside the image")
@@ -338,7 +382,12 @@ public actor TaskRunner {
             return .next
         case .expect(let kind, let text):
             await hooks.event(.step(command.summary(in: snapshot)))
-            guard try await waitFor(kind, text) else { return fail(line, "did not happen") }
+            guard try await waitFor(kind, text) else {
+                // The steps may still have been right. Only doing more because of it shows they weren't.
+                hasUnmetCheck = true
+                journal.append(JournalEntry(line.source, "FAILED: did not happen. Later lines were skipped"))
+                return .replan
+            }
             journal.append(JournalEntry(line.source, "ok"))
             if kind != .gone { isProven = true }
             return .next
@@ -361,7 +410,7 @@ public actor TaskRunner {
             try Task.checkCancellation()
             guard allowed else {
                 journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
-                isTrailClean = false
+                trailIssue = "it needed a second try"
                 progressed = true
                 return .replan
             }
@@ -423,12 +472,13 @@ public actor TaskRunner {
 
     private func acceptOffer(_ text: String) -> Flow {
         offers += 1
-        isTrailClean = false
+        trailIssue = "it needed a second try"
         journal.append(JournalEntry("You asked: \(text)", "USER SAYS: Yes, do it now. Don't ask again"))
         return .replan
     }
 
     private func record(_ command: Command) {
+        if hasUnmetCheck { trailIssue = "it needed a second try" }
         var target: Step.Target?
         if let id = command.elementIDs.first, let element = snapshot.element(id), element.source == .accessibility, !element.label.isEmpty {
             target = .known(role: element.role, label: element.label)
@@ -438,7 +488,7 @@ public actor TaskRunner {
 
     private func fail(_ line: ParsedLine, _ reason: String) -> Flow {
         journal.append(JournalEntry(line.source, "FAILED: \(reason). Later lines were skipped"))
-        isTrailClean = false
+        trailIssue = "it needed a second try"
         return .replan
     }
 

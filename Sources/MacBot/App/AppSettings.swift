@@ -67,6 +67,8 @@ struct AppSettings: Codable, Equatable {
     var pointerSpeed = PointerSpeed.fast
     var customInstructions = ""
     var learnsTasks = true
+    /// The browser for new pages. Empty uses the Mac's default.
+    var browser = ""
     var hasFinishedWelcome = false
     var blockedApps = [
         BlockedApp(id: "com.apple.Passwords", name: "Passwords"),
@@ -92,6 +94,7 @@ struct AppSettings: Codable, Equatable {
         read(.pointerSpeed, into: &pointerSpeed)
         read(.customInstructions, into: &customInstructions)
         read(.learnsTasks, into: &learnsTasks)
+        read(.browser, into: &browser)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
         read(.blockedApps, into: &blockedApps)
     }

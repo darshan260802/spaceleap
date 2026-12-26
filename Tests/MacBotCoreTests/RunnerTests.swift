@@ -6,6 +6,7 @@ import Testing
 private actor FakeDesktop: Desktop {
     var performed: [Command] = []
     var released = 0
+    var pictures: [PictureUse] = []
     var current = Fixture.snapshot()
     var failing: Command?
     var onPerform: (@Sendable () async -> Void)?
@@ -15,7 +16,7 @@ private actor FakeDesktop: Desktop {
     func set(onPerform action: @escaping @Sendable () async -> Void) { onPerform = action }
 
     func settle() {}
-    func snapshot(closeUp: CGRect?, withImage: Bool) -> Snapshot { current }
+    func snapshot(closeUp: CGRect?, picture: PictureUse) -> Snapshot { pictures.append(picture); return current }
     func refresh(_ snapshot: Snapshot, for command: Command) -> Snapshot { current }
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         if command == failing { throw CommandError("moved") }
@@ -301,5 +302,37 @@ private actor Gate {
         let text = PromptBuilder().request(task: "t", journal: [], snapshot: here).text
         #expect(text.contains("Brave Browser: lofi - YouTube") && text.contains("Page: example.com/inbox"))
         #expect(!text.contains("secret"))
+    }
+
+    @Test func picturesAreSentOnlyWhenNeeded() async {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\n"], ["look\n"], ["done \"ok\"\n"]])
+        _ = await runner(desktop, model).run("press the thing")
+        #expect(await desktop.pictures.prefix(3) == [.ifNeeded, .ifNeeded, .always])
+        let other = FakeDesktop()
+        _ = await runner(other, FakeModel([["click e99\n"], ["click e1\n"], ["done \"ok\"\n"]])).run("press the thing")
+        #expect(await other.pictures.prefix(2) == [.ifNeeded, .always])
+        let visual = FakeDesktop()
+        _ = await runner(visual, FakeModel([["answer \"blue\"\n"]])).run("what colour is this")
+        #expect(await visual.pictures.first == .always)
+    }
+
+    @Test func movingThePointerDoesNotSpoilThePlanOrTheLesson() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        let runner = runner(desktop, model)
+        await desktop.set(onPerform: { await runner.pause("takeover", touched: false) })
+        let run = Task { await runner.run("make it bold") }
+        try await Task.sleep(for: .milliseconds(80))
+        await desktop.set(onPerform: {})
+        await runner.resume("takeover")
+        #expect(await run.value == .done("ok"))
+        #expect(model.requests.count == 1)
+        #expect(await runner.lesson(for: "make it bold", summary: "ok") != nil)
+    }
+
+    @Test func aWrongCheckAloneDoesNotSpoilTheLesson() async {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nexpect text \"no\"\n"], ["done \"ok\"\n"]])
+        let runner = runner(desktop, model)
+        _ = await runner.run("make it bold")
+        #expect(await runner.lesson(for: "make it bold", summary: "ok") != nil)
     }
 }

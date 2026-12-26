@@ -5,6 +5,17 @@ import Observation
 /// Requests MacBot can repeat without the model. Kept in one private file on this Mac.
 @MainActor @Observable final class LearnedTasks {
     private(set) var lessons: [Lesson] = []
+    /// Why the last task wasn't learned.
+    var note: String?
+
+    /// The browser named in the most recent learned task.
+    var browser: String? {
+        for step in lessons.reversed().flatMap(\.steps) {
+            if case .url(_, let name?, _)? = try? CommandParser.parse(step.line) { return name }
+        }
+        return nil
+    }
+
     @ObservationIgnored private let file: URL
 
     init() {

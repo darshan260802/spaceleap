@@ -41,7 +41,14 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
 Speech to request 340 ms, settle 0, read screen 56, first text 1,797 (p95 2,933), full reply 2,046, action 79, whole task 3,169.
 The model is now nearly all of the wait. Settings > Model > Compare Speeds measures thinking level and picture/no picture; decide from its numbers.
 
+User's Compare Speeds, GPT-6 Luna, median of 3, two runs (first words): Off+picture 1,589/1,795, Off 1,077/910, Low+picture 1,535/1,061, Low 989/1,150.
+Without a picture is about 0.5 s quicker in 3 of 4 pairs. Off vs Low: no clear difference. So a picture is sent only when the elements don't
+describe the window, after a failure, for visual requests, or when the model says `look`.
+
 ## Browser behaviour
+- Site searches, opening known sites (Web.swift) and "play the third one" (Ordinal) are built in, so they don't depend on learning.
+- Chromium reports off-screen items as slivers on the window edge. They are filtered out (about 320 items became 135 on YouTube).
+- Moving the pointer only pauses MacBot; clicking or typing makes it re-plan. Settings shows why a task wasn't learned.
 - `url` stays in the current tab when it shows the same site (user disliked a new tab per search). It uses the address bar, so no extra permission.
 - The model is told about other open windows, because the user gives follow-ups ("play the first one") from a different app.
 - "search for X" may be learned per site (startSite), never globally.
