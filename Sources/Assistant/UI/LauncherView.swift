@@ -212,7 +212,7 @@ private struct SendStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(Theme.onFill) : AnyShapeStyle(.secondary))
             .frame(width: 32, height: 32)
             .background(isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .circle)
             .opacity(configuration.isPressed ? 0.75 : 1)
@@ -231,6 +231,6 @@ private struct Waveform: View {
                 Capsule().fill(Theme.accent).frame(width: 2.5, height: 4 + 14 * CGFloat(level) * Self.shape[index])
             }
         }
-        .animation(.linear(duration: 0.08), value: level)
+        .animation(.linear(duration: 0.1), value: level)
     }
 }

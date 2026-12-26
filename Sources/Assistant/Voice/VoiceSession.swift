@@ -22,6 +22,7 @@ enum ListeningState: Equatable {
     @ObservationIgnored private var engine: SpeechEngine?
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var session = 0
+    @ObservationIgnored private var lastLevel = ContinuousClock.now
 
     func start(locale: Locale, vocabulary: [String]) {
         guard !state.isActive else { return }
@@ -77,8 +78,11 @@ enum ListeningState: Equatable {
 
     private func show(_ new: Float, _ id: Int) {
         guard id == session else { return }
+        // Sound arrives 50 times a second. The eye needs far fewer updates, and each one redraws the pill.
+        guard ContinuousClock.now - lastLevel > .milliseconds(66) else { return }
+        lastLevel = .now
         // Rise at once, fall gently.
-        level = new > level ? new : level * 0.8 + new * 0.2
+        level = new > level ? new : level * 0.5 + new * 0.5
     }
 
     private func receive(_ signal: SpeechSignal, _ id: Int) {

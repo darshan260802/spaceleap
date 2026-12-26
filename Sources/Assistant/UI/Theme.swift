@@ -4,21 +4,26 @@ import SwiftUI
 
 typealias LocalState = LocalFaceState
 
+/// Black, white and silver. Gold belongs to the character, and to warnings it needs the user to see.
 enum Theme {
-    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 1.0, green: 0.52, blue: 0.33, alpha: 1)
-            : NSColor(srgbRed: 0.85, green: 0.33, blue: 0.13, alpha: 1)
-    })
+    private static func shade(light: CGFloat, dark: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: dark, alpha: 1) : NSColor(white: light, alpha: 1) })
+    }
 
-    /// Dark enough for white text in both appearances.
-    static let fill = Color(red: 0.78, green: 0.28, blue: 0.08)
+    static let accent = shade(light: 0.16, dark: 0.9)
+    /// The main button, and the text on it.
+    static let fill = shade(light: 0.1, dark: 0.96), onFill = shade(light: 1, dark: 0.06)
+    /// Behind a switch's white knob, so it must never be close to white.
+    static let track = shade(light: 0.2, dark: 0.5)
+    static let warning = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 1, green: 0.8, blue: 0.36, alpha: 1) : NSColor(srgbRed: 0.58, green: 0.38, blue: 0, alpha: 1)
+    })
 
     /// Quieter text on the night sky. The system's secondary grey is too dim there.
     static let faint = Color.white.opacity(0.68)
 
-    /// The lit edge of the pill, from the character's warmth to the far sky.
-    static let horizon = LinearGradient(colors: [accent.opacity(0.75), Color(red: 0.6, green: 0.5, blue: 1).opacity(0.35), .white.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+    /// Starlight along the edge of the pill.
+    static let horizon = LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.1), .white.opacity(0.26)], startPoint: .topLeading, endPoint: .bottomTrailing)
 
     static func registerFonts() {
         for name in ["Figtree", "GeistMono"] {
@@ -36,7 +41,7 @@ struct LauncherButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.ui(13.5, .medium))
-            .foregroundStyle(isPrimary && isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(isPrimary && isEnabled ? AnyShapeStyle(Theme.onFill) : AnyShapeStyle(.primary))
             .padding(.horizontal, 14).frame(minWidth: 32, minHeight: 32)
             .background(isPrimary && isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)

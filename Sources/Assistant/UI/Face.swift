@@ -178,9 +178,9 @@ final class FaceAnimator {
 }
 
 enum FaceArtist {
-    private static let light = Color(red: 1, green: 0.76, blue: 0.52), body = Color(red: 0.96, green: 0.45, blue: 0.22)
-    private static let shade = Color(red: 0.55, green: 0.15, blue: 0.06), ink = Color(red: 0.13, green: 0.05, blue: 0.03)
-    private static let moon = Color(red: 1, green: 0.93, blue: 0.84)
+    private static let light = Color(red: 1, green: 0.93, blue: 0.7), body = Color(red: 0.93, green: 0.67, blue: 0.2)
+    private static let shade = Color(red: 0.55, green: 0.32, blue: 0.06), dusk = Color(red: 0.17, green: 0.09, blue: 0.03), ink = Color(red: 0.09, green: 0.05, blue: 0.01)
+    private static let moon = Color(white: 0.92), moonShade = Color(white: 0.5)
     private static let ringTilt = -22.0 * .pi / 180
 
     static func draw(_ pose: FacePose, in canvas: inout GraphicsContext, size: CGFloat) {
@@ -215,15 +215,27 @@ enum FaceArtist {
 
     private static func world(_ canvas: GraphicsContext, _ centre: CGPoint, _ radius: CGFloat) {
         let shape = circle(centre, radius)
-        let lit = CGPoint(x: centre.x - radius * 0.4, y: centre.y - radius * 0.5)
-        canvas.fill(shape, with: .radialGradient(Gradient(stops: [.init(color: light, location: 0), .init(color: body, location: 0.52), .init(color: shade, location: 1)]),
-                                                 center: lit, startRadius: 0, endRadius: radius * 1.75))
-        // Light catching the far edge.
-        var edge = canvas
-        edge.clip(to: shape)
-        edge.addFilter(.blur(radius: radius * 0.1))
-        edge.stroke(circle(CGPoint(x: centre.x - radius * 0.03, y: centre.y - radius * 0.04), radius), with: .color(light.opacity(0.5)), lineWidth: radius * 0.1)
-        edge.fill(Path(ellipseIn: CGRect(x: centre.x - radius * 0.72, y: centre.y - radius * 0.86, width: radius * 0.8, height: radius * 0.42)), with: .color(.white.opacity(0.5)))
+        let lit = CGPoint(x: centre.x - radius * 0.42, y: centre.y - radius * 0.48)
+        // Lit by one sun: bright on the near side, falling into night on the far one.
+        canvas.fill(shape, with: .radialGradient(Gradient(stops: [.init(color: light, location: 0), .init(color: body, location: 0.42), .init(color: shade, location: 0.78), .init(color: dusk, location: 1)]),
+                                                 center: lit, startRadius: 0, endRadius: radius * 1.72))
+        var surface = canvas
+        surface.clip(to: shape)
+        // Bands that follow the tilt of the orbit, as on a gas giant. They make it a world rather than a badge.
+        for (height, width, strength) in [(-0.62, 0.16, 0.2), (-0.3, 0.07, 0.14), (0.3, 0.2, 0.2), (0.68, 0.12, 0.24)] {
+            var band = Path()
+            func point(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: centre.x + radius * (x * cos(ringTilt) - y * sin(ringTilt)), y: centre.y + radius * (x * sin(ringTilt) + y * cos(ringTilt)))
+            }
+            band.move(to: point(-1.1, height - 0.06))
+            band.addQuadCurve(to: point(1.1, height - 0.06), control: point(0, height + 0.24))
+            surface.stroke(band, with: .color(shade.opacity(strength)), lineWidth: radius * width)
+        }
+        surface.addFilter(.blur(radius: radius * 0.12))
+        surface.fill(Path(ellipseIn: CGRect(x: centre.x - radius * 0.76, y: centre.y - radius * 0.84, width: radius * 0.72, height: radius * 0.4)), with: .color(.white.opacity(0.42)))
+        // A thin line of starlight on the dark edge keeps it apart from the black behind.
+        canvas.stroke(circle(centre, radius - radius * 0.02), with: .linearGradient(Gradient(colors: [.clear, light.opacity(0.4)]), startPoint: lit,
+                                                                                   endPoint: CGPoint(x: centre.x + radius * 0.75, y: centre.y + radius * 0.75)), lineWidth: radius * 0.04)
     }
 
     private static func eyes(_ pose: FacePose, _ canvas: GraphicsContext, _ radius: CGFloat) {
@@ -280,12 +292,12 @@ enum FaceArtist {
             var path = Path()
             path.move(to: point(from))
             path.addLine(to: point(to))
-            canvas.stroke(path, with: .color(body.opacity(0.85 * (1 - Double(index) / Double(pieces)))), style: StrokeStyle(lineWidth: size * 0.032))
+            canvas.stroke(path, with: .color(moon.opacity(0.7 * (1 - Double(index) / Double(pieces)))), style: StrokeStyle(lineWidth: size * 0.032))
         }
         guard (sin(pose.moonAngle) >= 0) == isFront else { return }
         // Slightly larger when nearer.
         let near = size * (0.055 + 0.012 * sin(pose.moonAngle)), place = point(pose.moonAngle)
-        canvas.fill(circle(place, near), with: .radialGradient(Gradient(colors: [.white, moon, body]), center: CGPoint(x: place.x - near * 0.4, y: place.y - near * 0.4),
+        canvas.fill(circle(place, near), with: .radialGradient(Gradient(colors: [.white, moon, moonShade]), center: CGPoint(x: place.x - near * 0.4, y: place.y - near * 0.4),
                                                                startRadius: 0, endRadius: near * 2.1))
     }
 }
@@ -336,27 +348,28 @@ final class Flight {
 }
 
 enum SkyArtist {
-    static let night = [Color(red: 0.16, green: 0.11, blue: 0.27), Color(red: 0.07, green: 0.06, blue: 0.15), Color(red: 0.04, green: 0.035, blue: 0.09)]
-    private static let violet = Color(red: 0.52, green: 0.38, blue: 0.95), ember = Color(red: 0.96, green: 0.45, blue: 0.22)
+    static let night = [Color(white: 0.115), Color(white: 0.05), Color(white: 0.02)]
+    private static let sunlight = Color(red: 0.98, green: 0.76, blue: 0.27)
 
     static func backdrop(in canvas: inout GraphicsContext, area: CGSize) {
         let whole = Path(CGRect(origin: .zero, size: area))
         canvas.fill(whole, with: .linearGradient(Gradient(colors: night), startPoint: .zero, endPoint: CGPoint(x: area.width, y: area.height)))
-        // Warm light from the character on one side, a distant nebula on the other.
-        canvas.fill(whole, with: .radialGradient(Gradient(colors: [ember.opacity(0.26), .clear]), center: CGPoint(x: 34, y: area.height / 2), startRadius: 0, endRadius: 130))
-        canvas.fill(whole, with: .radialGradient(Gradient(colors: [violet.opacity(0.24), .clear]), center: CGPoint(x: area.width * 0.86, y: 0), startRadius: 0, endRadius: area.width * 0.42))
+        // A little of the character's light, and a pale far-off glow.
+        canvas.fill(whole, with: .radialGradient(Gradient(colors: [sunlight.opacity(0.13), .clear]), center: CGPoint(x: 34, y: area.height / 2), startRadius: 0, endRadius: 130))
+        canvas.fill(whole, with: .radialGradient(Gradient(colors: [.white.opacity(0.07), .clear]), center: CGPoint(x: area.width * 0.86, y: 0), startRadius: 0, endRadius: area.width * 0.42))
     }
 
     static func stars(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double) {
         var random = Steady(seed: 7)
         let count = Int(min(90, max(30, area.width * area.height / 700)))
         for _ in 0..<count {
-            let x = random.next(), y = random.next(), depth = 0.25 + 0.75 * random.next() * random.next(), tone = random.next()
+            let x = random.next(), y = random.next(), depth = 0.25 + 0.75 * random.next() * random.next()
             let span = area.width + 60
             let place = CGPoint(x: (x * span - distance * depth).truncatingRemainder(dividingBy: span), y: y * area.height)
             let left = (place.x < 0 ? place.x + span : place.x) - 30
             let width = 0.6 + depth * 1.1, trail = min(46, speed * depth * 0.075)
-            let colour = (tone > 0.85 ? ember : tone > 0.7 ? violet : .white).opacity(0.22 + depth * 0.5)
+            // Streaks run behind the words, so they are fainter than resting stars.
+            let colour = Color.white.opacity((0.2 + depth * 0.55) * (trail < 1.5 ? 1 : 0.45))
             if trail < 1.5 {
                 canvas.fill(Path(ellipseIn: CGRect(x: left, y: place.y, width: width, height: width)), with: .color(colour))
             } else {
@@ -388,7 +401,7 @@ struct IconArt: View {
             let tile = CGRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
             let shape = Path(roundedRect: tile, cornerRadius: tile.width * 0.225, style: .continuous)
             canvas.clip(to: shape)
-            canvas.fill(shape, with: .linearGradient(Gradient(colors: [Color(red: 0.3, green: 0.18, blue: 0.45)] + SkyArtist.night.dropFirst()),
+            canvas.fill(shape, with: .linearGradient(Gradient(colors: [Color(white: 0.24)] + SkyArtist.night.dropFirst()),
                                                      startPoint: CGPoint(x: size * 0.8, y: 0), endPoint: CGPoint(x: size * 0.3, y: size)))
             for (x, y, r, alpha) in [(0.2, 0.24, 0.0055, 0.85), (0.34, 0.16, 0.0035, 0.5), (0.83, 0.19, 0.0045, 0.7), (0.86, 0.72, 0.004, 0.55), (0.17, 0.5, 0.004, 0.55), (0.74, 0.85, 0.005, 0.6),
                                      (0.5, 0.87, 0.0032, 0.45), (0.62, 0.14, 0.003, 0.4)] {
@@ -402,7 +415,7 @@ struct IconArt: View {
             for step in 0..<90 {
                 let t = Double(step) / 90, place = point(t), radius = size * (0.012 + 0.15 * t * t)
                 canvas.fill(Path(ellipseIn: CGRect(x: place.x - radius, y: place.y - radius, width: radius * 2, height: radius * 2)),
-                            with: .color(Color(red: 1, green: 0.42 + 0.2 * t, blue: 0.2 + 0.1 * t).opacity(0.012 + 0.05 * t)))
+                            with: .color(Color(red: 1, green: 0.72 + 0.12 * t, blue: 0.3 + 0.15 * t).opacity(0.012 + 0.05 * t)))
             }
             var pose = FaceAnimator.target(for: .idle)
             pose.moonAngle = 0.5

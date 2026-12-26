@@ -79,12 +79,12 @@ private struct GeneralPage: View {
             Picker("Open \(Brand.name)", selection: $model.settings.shortcut) {
                 ForEach(Shortcut.allCases) { Text($0.title).tag($0) }
             }
-            if model.shortcutIsTaken { Text("Another app is using this shortcut. Choose a different one.").font(.ui(12)).foregroundStyle(.orange) }
+            if model.shortcutIsTaken { Text("Another app is using this shortcut. Choose a different one.").font(.ui(12)).foregroundStyle(Theme.warning) }
             Picker("Browser", selection: $model.settings.browser) {
                 Text("This Mac's default").tag("")
                 ForEach(browsers, id: \.self) { Text($0).tag($0) }
             }
-            Toggle("Open at login", isOn: $launchesAtLogin)
+            Toggle("Open at login", isOn: $launchesAtLogin).tint(Theme.track)
                 .onChange(of: launchesAtLogin) { _, value in
                     model.launchesAtLogin = value
                     launchesAtLogin = model.launchesAtLogin
@@ -103,7 +103,7 @@ private struct GeneralPage: View {
         Section { PermissionRows(permissions: model.permissions) } header: { Text("Permissions").font(.ui(13, .semibold)) }
 
         Section {
-            Toggle("Remember how tasks were done", isOn: $model.settings.learnsTasks)
+            Toggle("Remember how tasks were done", isOn: $model.settings.learnsTasks).tint(Theme.track)
             if let note = model.learned.note { Note(note) }
             if !model.learned.lessons.isEmpty {
                 DisclosureGroup("\(model.learned.lessons.count) learned") {
@@ -134,7 +134,7 @@ struct PermissionRows: View {
 
     private func row(_ title: String, _ detail: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         LabeledContent {
-            if isOn { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.ui(13)) }
+            if isOn { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.ui(13)) }
             else { Button("Allow…", action: action) }
         } label: {
             Text(title)
@@ -186,17 +186,17 @@ private struct VoicePage: View {
 
     var body: some View {
         Section {
-            Toggle("Listen as soon as \(Brand.name) opens", isOn: $model.settings.voice.startsListening)
+            Toggle("Listen as soon as \(Brand.name) opens", isOn: $model.settings.voice.startsListening).tint(Theme.track)
             Picker("Language", selection: $model.settings.voice.language) {
                 Text("Same as this Mac").tag("")
                 ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }
             }
-            Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies)
+            Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies).tint(Theme.track)
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
 
         Section {
-            Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice)
+            Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)
         } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
 
         Section {
@@ -260,7 +260,7 @@ private struct ModelPage: View {
                         }
                     }
                 }
-                if let error = model.speedError { Text(error).font(.ui(12)).foregroundStyle(.orange) }
+                if let error = model.speedError { Text(error).font(.ui(12)).foregroundStyle(Theme.warning) }
             }
 
             Section {
@@ -310,11 +310,11 @@ private struct ModelPage: View {
             case .running: HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Testing") }
             case .passed(let report):
                 Label(report.seesImages ? "Ready" : "Connected, but it can't see images", systemImage: report.seesImages ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(report.seesImages ? .green : .orange)
+                    .foregroundStyle(report.seesImages ? Theme.accent : Theme.warning)
                 if let api = report.switchedTo { Note("Switched to \(api), which is what this model uses.") }
                 Note(report.seesImages ? "First words in \(report.firstTextMilliseconds) ms" : "\(Brand.name) needs a model that reads images.")
             case .failed(let message):
-                Label("Didn't connect", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label("Didn't connect", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                 Note(message)
             }
         }
@@ -351,14 +351,14 @@ private struct PlanSection: View {
                             Button("Cancel") { model.cancelSignIn() }
                         }
                     } else {
-                        Button("Continue with ChatGPT") { model.signInToPlan() }.buttonStyle(.borderedProminent)
+                        Button("Continue with ChatGPT") { model.signInToPlan() }.buttonStyle(LauncherButton(isPrimary: true))
                     }
                 } label: {
                     Text("Sign in")
                     Note(model.isSigningIn ? "Finish signing in using your browser." : "Uses the allowance in your Plus or Pro plan.")
                 }
             }
-            if let error = model.planError { Text(error).font(.ui(12)).foregroundStyle(.orange) }
+            if let error = model.planError { Text(error).font(.ui(12)).foregroundStyle(Theme.warning) }
         }
     }
 }

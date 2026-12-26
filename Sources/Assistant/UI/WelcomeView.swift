@@ -39,7 +39,7 @@ struct WelcomeView: View {
             HStack {
                 Text("Press \(model.settings.shortcut.title) any time to open \(Brand.name).").foregroundStyle(.secondary)
                 Spacer()
-                Button("Start", action: finish).buttonStyle(.glassProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                Button("Start", action: finish).buttonStyle(LauncherButton(isPrimary: true)).keyboardShortcut(.defaultAction)
                     .disabled(!isReady)
             }
             }
@@ -65,7 +65,7 @@ struct WelcomeView: View {
                 Text(detail).font(.ui(13)).foregroundStyle(.secondary)
             }
             Spacer()
-            if isDone { Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.green).accessibilityLabel("Done") }
+            if isDone { Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.accent).accessibilityLabel("Done") }
             else { Button(button, action: action) }
         }
         .frame(minHeight: 62)
