@@ -80,13 +80,23 @@ import SwiftUI
     /// which puts it in front and in the app switcher.
     private func present(_ window: NSWindow) {
         NSApp.setActivationPolicy(.regular)
+        // macOS may refuse to bring a background app forward, so the window floats until it has really been given focus.
+        window.level = .floating
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        // The change of policy takes effect on the next pass of the event loop.
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
+        Task {
+            for _ in 0..<10 where !NSApp.isActive {
+                NSApp.activate(ignoringOtherApps: true)
+                NSRunningApplication.current.activate(options: [.activateAllWindows])
+                window.makeKeyAndOrderFront(nil)
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            if NSApp.isActive { window.level = .normal }
         }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if NSApp.isActive { (notification.object as? NSWindow)?.level = .normal }
     }
 
     func windowWillClose(_ notification: Notification) {
