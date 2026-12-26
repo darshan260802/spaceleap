@@ -6,6 +6,12 @@ public struct LocalPlan: Sendable, Equatable {
     public var summary: String
     /// Set when the steps only make sense starting from a particular app.
     public var startApp: String?
+    /// Set when the steps only make sense on a particular site.
+    public var startSite: String?
+    /// Part of the request is free text, so more of it may still be on the way.
+    public var isOpenEnded = false
+    /// Which learned task this came from.
+    public var lessonID: String?
     /// The app that should be in front afterwards. Anything else hands over to the model.
     public var endApp: String?
 

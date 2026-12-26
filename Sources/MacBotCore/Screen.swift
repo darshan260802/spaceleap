@@ -45,6 +45,14 @@ public struct ScreenImage: Sendable {
     }
 }
 
+public enum Site {
+    /// The part of an address that identifies a site: its host without "www".
+    public static func name(_ url: URL) -> String? {
+        guard ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host()?.lowercased() else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+}
+
 public enum CoordinateSpace: String, Codable, Sendable, CaseIterable {
     case pixels
     case grid1000
@@ -59,6 +67,13 @@ public struct Snapshot: Sendable {
     public var elements: [ScreenElement]
     public var overview: ScreenImage?
     public var details: [ScreenImage]
+    /// The web page in front, when a browser is.
+    public var page: URL?
+    /// Other open windows, as "App: title", and running apps without a visible window.
+    public var otherWindows: [String] = []
+    public var otherApps: [String] = []
+
+    public var site: String? { page.flatMap(Site.name) }
 
     public init(appName: String, bundleID: String, processID: Int32 = 0, windowTitle: String = "", defaultButton: String = "",
                 elements: [ScreenElement] = [], overview: ScreenImage? = nil, details: [ScreenImage] = []) {

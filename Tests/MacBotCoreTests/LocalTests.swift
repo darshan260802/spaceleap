@@ -78,4 +78,13 @@ import Testing
         #expect(learns("start writing in text edit", .open("TextEdit")))
         #expect(learns("open gmail", .url("https://mail.google.com/", browser: nil)))
     }
+
+    @Test func aSearchLearnedOnASiteStaysOnThatSite() throws {
+        let search = TrailStep(command: .url("https://www.youtube.com/results?search_query=lofi+songs", browser: nil))
+        let lesson = try #require(Lesson.make(from: "search for lofi songs", trail: [search], startApp: "a", startSite: "youtube.com", endApp: "b", summary: "s"))
+        #expect(lesson.startSite == "youtube.com")
+        let plan = try #require(lesson.plan(for: "search for jazz"))
+        #expect(plan.startSite == "youtube.com" && plan.isOpenEnded && plan.steps[0].line.contains("search_query=jazz"))
+        #expect(Lesson.make(from: "search for lofi songs", trail: [search], startApp: "a", startSite: "google.com", endApp: "b", summary: "s") == nil)
+    }
 }

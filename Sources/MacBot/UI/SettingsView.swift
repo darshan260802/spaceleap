@@ -127,7 +127,10 @@ struct PermissionRows: View {
 }
 
 extension Lesson {
-    var title: String { pattern.replacingOccurrences(of: "⟦x⟧", with: "…").capitalized(with: .current) }
+    var title: String {
+        let request = pattern.replacingOccurrences(of: "⟦x⟧", with: "…")
+        return request.prefix(1).uppercased() + request.dropFirst() + (startSite.map { " (on \($0))" } ?? "")
+    }
 }
 
 private struct TimingRows: View {
@@ -214,6 +217,34 @@ private struct ModelPage: View {
                 }
                 testRow
             } footer: { Note("Automatic uses Low when a test shows the model accepts it, and thinks longer after a mistake. Testing sends a few very short requests.") }
+
+            Section {
+                LabeledContent {
+                    if model.isComparing { ProgressView().controlSize(.small) }
+                    else { Button("Compare Speeds") { model.compareSpeeds() }.disabled(model.settings.provider.model.isEmpty) }
+                } label: {
+                    Text("Find the quickest setup")
+                    Note("Times a few very short requests. They include a picture of your screen.")
+                }
+                if !model.speedResults.isEmpty {
+                    Grid(alignment: .trailing, horizontalSpacing: 24, verticalSpacing: 7) {
+                        GridRow {
+                            Text("Setup").frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
+                            Text("First words")
+                            Text("Full reply")
+                        }
+                        .font(.ui(12)).foregroundStyle(.secondary)
+                        ForEach(model.speedResults) { result in
+                            GridRow {
+                                Text(result.id)
+                                Text(SpeedResult.middle(result.firstText).map { "\($0) ms" } ?? "…").font(.code(12))
+                                Text(SpeedResult.middle(result.fullReply).map { "\($0) ms" } ?? "…").font(.code(12))
+                            }
+                        }
+                    }
+                }
+                if let error = model.speedError { Text(error).font(.ui(12)).foregroundStyle(.orange) }
+            }
 
             Section {
                 DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
@@ -370,7 +401,7 @@ private struct PrivacyPage: View {
 
     var body: some View {
         Section {
-            point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app and your request go to \(destination).")
+            point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app, the names of your other open windows and your request go to \(destination).")
             point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination).")
             point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are stored in your Keychain.")
             point("key", "Passwords", "MacBot never reads or types into password fields. Passwords shown as plain text on screen can still be seen.")

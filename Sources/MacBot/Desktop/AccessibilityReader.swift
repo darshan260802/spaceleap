@@ -47,11 +47,15 @@ struct FrontApp: Sendable {
     let node: AXNode
     let processID: pid_t
 
-    static func current() -> FrontApp? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+    static func current() -> FrontApp? { NSWorkspace.shared.frontmostApplication.map(FrontApp.init) }
+
+    init(_ app: NSRunningApplication) {
         let node = AXNode(ref: AXUIElementCreateApplication(app.processIdentifier))
         AXUIElementSetMessagingTimeout(node.ref, 0.25)
-        return FrontApp(name: app.localizedName ?? "Unknown", bundleID: app.bundleIdentifier ?? "", node: node, processID: app.processIdentifier)
+        self.node = node
+        name = app.localizedName ?? "Unknown"
+        bundleID = app.bundleIdentifier ?? ""
+        processID = app.processIdentifier
     }
 
     /// Asks Electron apps to expose their contents. Other apps ignore it.
@@ -94,16 +98,19 @@ enum AccessibilityReader {
     ]
 
     /// Visible items in the focused window, then the menu bar and any open menu.
-    static func read(_ app: FrontApp) -> [AXItem] {
+    static func read(_ app: FrontApp) -> [AXItem] { readPage(app).items }
+
+    static func readPage(_ app: FrontApp) -> (items: [AXItem], page: URL?) {
         let deadline = ContinuousClock.now + timeLimit
         var items: [AXItem] = []
+        var page: URL?
         let window = app.window
         if let window {
-            walk(window, clip: frame(of: window) ?? .infinite, into: &items, limit: maxElements - 60, deadline: deadline)
+            walk(window, clip: frame(of: window) ?? .infinite, into: &items, page: &page, limit: maxElements - 60, deadline: deadline)
         }
         // Context menus hang off the app rather than the window.
         for child in app.node.nodes(kAXChildrenAttribute) where child.string(kAXRoleAttribute) == kAXMenuRole {
-            walk(child, clip: .infinite, into: &items, limit: maxElements, deadline: deadline + .milliseconds(100))
+            walk(child, clip: .infinite, into: &items, page: &page, limit: maxElements, deadline: deadline + .milliseconds(100))
         }
         if let bar = app.node.node(kAXMenuBarAttribute) {
             for entry in bar.nodes(kAXChildrenAttribute) {
@@ -111,7 +118,7 @@ enum AccessibilityReader {
                 items.append(item)
                 if entry.value(kAXSelectedAttribute) as? Bool == true {
                     for menu in entry.nodes(kAXChildrenAttribute) {
-                        walk(menu, clip: .infinite, into: &items, limit: maxElements, deadline: deadline + .milliseconds(100))
+                        walk(menu, clip: .infinite, into: &items, page: &page, limit: maxElements, deadline: deadline + .milliseconds(100))
                     }
                 }
             }
@@ -125,7 +132,20 @@ enum AccessibilityReader {
             }
         }
         for index in items.indices { items[index].element.id = "e\(index + 1)" }
-        return items
+        return (items, page)
+    }
+
+    /// The address a browser window is showing, found without reading the page's contents.
+    static func page(in window: AXNode) -> URL? {
+        var queue = [window], seen = 0
+        while !queue.isEmpty, seen < 250 {
+            let node = queue.removeFirst()
+            seen += 1
+            let role = node.string(kAXRoleAttribute)
+            if role == "AXWebArea" { return node.value("AXURL") as? URL }
+            if !leaves.contains(role), role != kAXButtonRole { queue += node.nodes(kAXChildrenAttribute) }
+        }
+        return nil
     }
 
     static func describe(_ node: AXNode) -> AXItem? {
@@ -187,12 +207,15 @@ enum AccessibilityReader {
         return false
     }
 
-    private static func walk(_ node: AXNode, clip: CGRect, into items: inout [AXItem], limit: Int, deadline: ContinuousClock.Instant, depth: Int = 0) {
+    private static func walk(_ node: AXNode, clip: CGRect, into items: inout [AXItem], page: inout URL?, limit: Int,
+                             deadline: ContinuousClock.Instant, depth: Int = 0) {
         guard items.count < limit, depth < 60, ContinuousClock.now < deadline, var item = describe(node) else { return }
         let frame = item.element.frame
         let isVisible = !frame.isEmpty && frame.intersects(clip)
         if !frame.isEmpty, !isVisible { return }
 
+        // The outermost web area is the page itself. Those inside it are embedded frames.
+        if page == nil, item.axRole == "AXWebArea" { page = node.value("AXURL") as? URL }
         let start = items.count
         let isListed = isVisible && item.element.role != "group"
         if isListed {
@@ -206,7 +229,7 @@ enum AccessibilityReader {
 
         let inner = [kAXScrollAreaRole, "AXWebArea"].contains(item.axRole) && isVisible ? clip.intersection(frame) : clip
         for child in children(of: node, role: item.axRole) {
-            walk(child, clip: inner, into: &items, limit: limit, deadline: deadline, depth: depth + 1)
+            walk(child, clip: inner, into: &items, page: &page, limit: limit, deadline: deadline, depth: depth + 1)
         }
 
         // An unnamed button takes its name from the text inside it, which then need not be listed twice.

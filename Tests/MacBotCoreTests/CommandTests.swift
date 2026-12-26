@@ -20,6 +20,8 @@ import Testing
         ("wait 90000", .wait(milliseconds: 5000)),
         ("expect gone \"Loading\"", .expect(.gone, "Loading")),
         ("done", .done("Done")),
+        ("url \"https://a.com\" \"Safari\" new", .url("https://a.com", browser: "Safari", newTab: true)),
+        ("url \"https://a.com\" new", .url("https://a.com", browser: nil, newTab: true)),
     ])
     func parses(_ line: String, _ expected: Command) throws {
         #expect(try CommandParser.parse(line) == expected)

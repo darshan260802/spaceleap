@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel!
     private var panel: LauncherPanel!
     private var statusItem: NSStatusItem!
@@ -69,13 +69,30 @@ import SwiftUI
         window.title = title
         window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         window.isReleasedWhenClosed = false
+        window.delegate = self
+        // Open on the desktop the user is looking at, not the one it was last on.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.center()
         return window
     }
 
+    /// Menu bar apps are easily left behind other windows. While a window is open MacBot acts as a regular app,
+    /// which puts it in front and in the app switcher.
     private func present(_ window: NSWindow) {
-        NSApp.activate()
+        NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        // The change of policy takes effect on the next pass of the event loop.
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let closing = notification.object as? NSWindow
+        let isLast = ![settingsWindow, welcomeWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
+        if isLast { NSApp.setActivationPolicy(.accessory) }
     }
 
     // MARK: Menus

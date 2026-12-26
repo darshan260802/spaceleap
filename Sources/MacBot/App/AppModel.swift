@@ -65,8 +65,6 @@ enum TestState: Equatable {
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
-    /// The learned task being repeated. Stopping or correcting it means it was wrong, so it is forgotten.
-    @ObservationIgnored private var replaying: String?
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
     @ObservationIgnored private var launcherIsKey = false
     @ObservationIgnored private var silence: Task<Void, Never>?
@@ -163,6 +161,7 @@ enum TestState: Equatable {
 
         var blocked = Set(settings.blockedApps.map(\.id))
         blocked.insert(Bundle.main.bundleIdentifier ?? "app.macbot.MacBot")
+        let hidden = blocked
         let config = settings.provider
         runID += 1
         let id = runID
@@ -177,20 +176,19 @@ enum TestState: Equatable {
         self.runner = runner
         phase = .working(isListening ? "Listening" : "Looking at your screen")
 
-        let known = settings.learnsTasks ? learned.plan(for: task) : nil
-        let local: (plan: LocalPlan, id: String?)? = known.map { ($0.plan, $0.id) } ?? Instant.plan(for: task, app: AppIndex.exactName).map { ($0, nil) }
-        replaying = known?.id
+        var plans = settings.learnsTasks ? learned.plans(for: task) : []
+        if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
         let speed = settings.pointerSpeed
         // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
-        let waits = isListening && !(local != nil && known == nil)
+        let waits = isListening && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
         run = Task {
             if waits {
                 await runner.hold("pause")
                 confirmPause()
             }
-            await desktop.configure(imageWidth: config.imageWidth, speed: speed)
+            await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden)
             await desktop.set(coordinates: config.coordinates)
-            let outcome = await runner.run(task, plan: local?.plan)
+            let outcome = await runner.run(task, plans: plans)
             if case .done(let text) = outcome, id == runID, settings.learnsTasks, let lesson = await runner.lesson(for: task, summary: text) { learned.add(lesson) }
             finish(outcome, id)
         }
@@ -244,13 +242,16 @@ enum TestState: Equatable {
         stopWatchingIfIdle()
     }
 
+    /// Stopping or correcting a repeated task means the lesson was wrong.
     private func forgetReplay() {
-        if let replaying { learned.forget(replaying) }
-        replaying = nil
+        guard let runner else { return }
+        Task { if let id = await runner.lessonID { learned.forget(id) } }
     }
 
     private func remember(_ outcome: String) {
-        earlier.append((JournalEntry(currentTask, outcome), .now))
+        // Naming the app lets a later "play the first one" find its way back.
+        let place = NSWorkspace.shared.frontmostApplication?.localizedName.map { " [in \($0)]" } ?? ""
+        earlier.append((JournalEntry(currentTask, outcome + place), .now))
         if earlier.count > 12 { earlier.removeFirst() }
     }
 
@@ -502,6 +503,32 @@ enum TestState: Equatable {
                 guard settings.testKey == key else { return }
                 testState = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    // MARK: Comparing speeds
+
+    private(set) var speedResults: [SpeedResult] = []
+    private(set) var isComparing = false
+    private(set) var speedError: String?
+
+    /// Times the chosen model with a real picture of the screen, so choices rest on this account and connection.
+    func compareSpeeds() {
+        guard !isComparing else { return }
+        isComparing = true
+        speedError = nil
+        speedResults = []
+        let config = settings.provider, secret = secret(for: settings.connection)
+        let levels = thinkingChoices.filter { [.off, .low].contains($0) }
+        Task {
+            do {
+                let screen = try await desktop.snapshot(closeUp: nil, withImage: true)
+                try await SpeedComparison.run(config, levels: levels.isEmpty ? [config.thinking] : levels, screen: screen, secret: secret) { results in
+                    await MainActor.run { self.speedResults = results }
+                }
+            } catch { speedError = (error as? CommandError)?.description ?? error.localizedDescription }
+            isComparing = false
+            restSoon()
         }
     }
 

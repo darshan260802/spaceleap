@@ -13,14 +13,16 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
     public var steps: [Step]
     public var summary: String
     public var startApp: String?
+    /// Where the request was made, when it only makes sense there. "Search for cats" depends on the site in front.
+    public var startSite: String?
     public var endApp: String
-    public var id: String { pattern }
+    public var id: String { startSite.map { "\(pattern) @ \($0)" } ?? pattern }
 
     static let slot = "⟦x⟧"
     static let encodedSlot = "⟦x+⟧"
 
     /// Returns nil when repeating the steps blindly could be wrong, or when they contain text the user didn't say.
-    public static func make(from request: String, trail: [TrailStep], startApp: String, endApp: String, summary: String) -> Lesson? {
+    public static func make(from request: String, trail: [TrailStep], startApp: String, startSite: String? = nil, endApp: String, summary: String) -> Lesson? {
         guard !trail.isEmpty, trail.count <= 12 else { return nil }
         let words = Instant.normal(request)
         guard words.count <= 160 else { return nil }
@@ -29,7 +31,7 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
         let said = trail.compactMap { step -> String? in
             switch step.command {
             case .type(let text, _), .fill(let text, _): Instant.normal(text)
-            case .url(let address, _): query(of: address).map(Instant.normal)
+            case .url(let address, _, _): query(of: address).map(Instant.normal)
             default: nil
             }
         }
@@ -58,16 +60,18 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
             case .fill(let text, _):
                 guard let text = kept(text, value), let target = item.target else { return nil }
                 steps.append(Step("fill e0 \(Instant.quoted(text))", target: target))
-            case .url(let address, let browser):
+            case .url(let address, let browser, let isNew):
                 guard let address = keptAddress(address, value) else { return nil }
-                steps.append(Step("url \(Instant.quoted(address))" + (browser.map { " " + Instant.quoted($0) } ?? "")))
+                steps.append(Step("url \(Instant.quoted(address))" + (browser.map { " " + Instant.quoted($0) } ?? "") + (isNew ? " new" : "")))
             case .hover, .look, .wait, .expect, .say: continue
             default: return nil
             }
         }
         guard let first = steps.first else { return nil }
         let isAnywhere = first.line.hasPrefix("open ") || first.line.hasPrefix("url ")
-        let lesson = Lesson(pattern: pattern, steps: steps, summary: value == nil ? summary : "Done", startApp: isAnywhere ? nil : startApp, endApp: endApp)
+        var lesson = Lesson(pattern: pattern, steps: steps, summary: value == nil ? summary : "Done", startApp: isAnywhere ? nil : startApp, endApp: endApp)
+        if lesson.isSelfContained { return lesson }
+        lesson.startSite = startSite
         return lesson.isSelfContained ? lesson : nil
     }
 
@@ -80,8 +84,10 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
             switch command {
             case .open(let app):
                 return app.lowercased().split(separator: " ").contains { said.contains($0.filter { $0.isLetter || $0.isNumber }) }
-            case .url(let address, _):
-                let host = URLComponents(string: address.replacingOccurrences(of: Self.encodedSlot, with: "x"))?.host?.lowercased() ?? ""
+            case .url(let address, _, _):
+                let url = URL(string: address.replacingOccurrences(of: Self.encodedSlot, with: "x"))
+                if let startSite, url.flatMap(Site.name) == startSite { return true }
+                let host = url?.host()?.lowercased() ?? ""
                 return host.split(separator: ".").dropLast().contains { $0 != "www" && $0.count >= 3 && said.contains($0) }
             default: return true
             }
@@ -107,7 +113,11 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
                 .replacingOccurrences(of: Self.encodedSlot, with: Self.encoded(value))
             return step
         }
-        return LocalPlan(steps: steps, summary: summary, startApp: startApp, endApp: endApp)
+        var plan = LocalPlan(steps: steps, summary: summary, startApp: startApp, endApp: endApp)
+        plan.startSite = startSite
+        plan.isOpenEnded = parts.count == 2
+        plan.lessonID = id
+        return plan
     }
 
     private static func kept(_ text: String, _ value: String?) -> String? {

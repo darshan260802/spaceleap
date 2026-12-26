@@ -37,6 +37,15 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
 - User tested GPT-6 Luna: it asked "do you want me to search?", then said done without acting. The runner now accepts such offers itself,
   rejects a first "done" with no action taken, and has an `answer` command for real questions. Risky steps still ask the user.
 
+## Real timings from the user (GPT-6 Luna, ChatGPT plan, 2026-12-26)
+Speech to request 340 ms, settle 0, read screen 56, first text 1,797 (p95 2,933), full reply 2,046, action 79, whole task 3,169.
+The model is now nearly all of the wait. Settings > Model > Compare Speeds measures thinking level and picture/no picture; decide from its numbers.
+
+## Browser behaviour
+- `url` stays in the current tab when it shows the same site (user disliked a new tab per search). It uses the address bar, so no extra permission.
+- The model is told about other open windows, because the user gives follow-ups ("play the first one") from a different app.
+- "search for X" may be learned per site (startSite), never globally.
+
 ## Voice findings
 - Apple's recogniser alone settles about 1.5 s after speech. Detecting the pause locally (0.28 s) and ending the recogniser there gives about 0.35 s.
 - NEVER call `finalize(through:)` and keep using the same recogniser: every later phrase comes back as "..." or "-.". Use a new

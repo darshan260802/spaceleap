@@ -199,7 +199,7 @@ private actor Gate {
     @Test func localPlanSkipsTheModel() async {
         let desktop = FakeDesktop(), model = FakeModel([])
         let plan = LocalPlan(steps: [Step("click e0", target: .named("bold button"))], summary: "Clicked bold")
-        #expect(await runner(desktop, model).run("t", plan: plan) == .done("Clicked bold"))
+        #expect(await runner(desktop, model).run("t", plans: [plan]) == .done("Clicked bold"))
         #expect(await desktop.performed == [.click(.click, .element("e1"))])
         #expect(model.requests.isEmpty)
     }
@@ -207,16 +207,16 @@ private actor Gate {
     @Test func localPlanStillAsksBeforeSending() async {
         let desktop = FakeDesktop(), model = FakeModel([["done \"left it\"\n"]])
         let plan = LocalPlan(steps: [Step("click e0", target: .named("send"))], summary: "Sent")
-        #expect(await runner(desktop, model, allow: false).run("t", plan: plan) == .done("left it"))
+        #expect(await runner(desktop, model, allow: false).run("t", plans: [plan]) == .done("left it"))
         #expect(await desktop.performed.isEmpty)
     }
 
     @Test func planThatDoesNotFitGoesToTheModel() async {
         let desktop = FakeDesktop(), model = FakeModel([["done \"model\"\n"], ["done \"model\"\n"]])
         let missing = LocalPlan(steps: [Step("click e0", target: .named("export"))], summary: "x")
-        #expect(await runner(desktop, model).run("t", plan: missing) == .done("model"))
+        #expect(await runner(desktop, model).run("t", plans: [missing]) == .done("model"))
         let elsewhere = LocalPlan(steps: [Step("key cmd+t")], summary: "x", startApp: "com.example.other")
-        #expect(await runner(desktop, model).run("t", plan: elsewhere) == .done("model"))
+        #expect(await runner(desktop, model).run("t", plans: [elsewhere]) == .done("model"))
         #expect(await desktop.performed.isEmpty)
     }
 
@@ -269,5 +269,37 @@ private actor Gate {
         let desktop = FakeDesktop(), model = FakeModel([["ask \"\(question)\"\n"], ["done \"ok\"\n"]])
         _ = await runner(desktop, model).run("t")
         #expect(model.requests[1].text.contains("USER SAYS: blue"))
+    }
+
+    @Test func givingUpBeforeTryingIsRejectedOnce() async {
+        let desktop = FakeDesktop(), model = FakeModel([["fail \"YouTube is not on screen\"\n"], ["open \"Brave\"\nclick e1\nexpect text \"yes\"\ndone \"playing\"\n"]])
+        #expect(await runner(desktop, model).run("play the first one") == .done("playing"))
+        #expect(model.requests[1].text.contains("switch to it with open"))
+        let hopeless = FakeModel([["fail \"no\"\n"]])
+        #expect(await runner(desktop, hopeless).run("t") == .failed("no"))
+        #expect(hopeless.requests.count == 2)
+    }
+
+    @Test func aPlanForAnotherSiteIsSkipped() async {
+        let desktop = FakeDesktop(), model = FakeModel([])
+        var here = Fixture.snapshot()
+        here.page = URL(string: "https://www.youtube.com/watch")
+        await desktop.set(snapshot: here)
+        var elsewhere = LocalPlan(steps: [Step("key a")], summary: "wrong"), right = LocalPlan(steps: [Step("key b")], summary: "right")
+        elsewhere.startSite = "google.com"
+        right.startSite = "youtube.com"
+        right.lessonID = "x"
+        let runner = runner(desktop, model)
+        #expect(await runner.run("t", plans: [elsewhere, right]) == .done("right"))
+        #expect(await runner.lessonID == "x")
+    }
+
+    @Test func otherWindowsReachTheModel() {
+        var here = Fixture.snapshot()
+        here.otherWindows = ["Brave Browser: lofi - YouTube"]
+        here.page = URL(string: "https://example.com/inbox?token=secret")
+        let text = PromptBuilder().request(task: "t", journal: [], snapshot: here).text
+        #expect(text.contains("Brave Browser: lofi - YouTube") && text.contains("Page: example.com/inbox"))
+        #expect(!text.contains("secret"))
     }
 }

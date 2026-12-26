@@ -15,12 +15,9 @@ import Observation
         if lessons.count != saved.count { save() }
     }
 
-    /// Exact requests win over patterns with a changing part.
-    func plan(for request: String) -> (plan: LocalPlan, id: String)? {
-        for lesson in lessons.sorted(by: { $0.pattern.count > $1.pattern.count }) {
-            if let plan = lesson.plan(for: request) { return (plan, lesson.id) }
-        }
-        return nil
+    /// Every lesson that fits, most specific first. Which one suits the screen is decided when the task starts.
+    func plans(for request: String) -> [LocalPlan] {
+        lessons.sorted { ($0.startSite != nil ? 1 : 0, $0.pattern.count) > ($1.startSite != nil ? 1 : 0, $1.pattern.count) }.compactMap { $0.plan(for: request) }
     }
 
     func add(_ lesson: Lesson) {

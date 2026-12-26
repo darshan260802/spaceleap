@@ -76,6 +76,10 @@ public actor TaskRunner {
     private var lastTurnFailed = false
     private var actionCount = 0
     private var emptyDones = 0
+    private var hasGivenUp = false
+    private var startSite: String?
+    /// The learned task being repeated, so a correction can undo the lesson.
+    public private(set) var lessonID: String?
     private var offers = 0
     // What was done, for learning. Emptied as soon as anything goes less than smoothly.
     private var trail: [TrailStep] = []
@@ -115,12 +119,12 @@ public actor TaskRunner {
 
     public func resume(_ reason: String) { pauseReasons.remove(reason) }
 
-    /// `plan` is tried first. If any part of it doesn't fit the screen, the model takes over from there.
-    public func run(_ task: String, plan: LocalPlan? = nil) async -> Outcome {
+    /// The first plan that suits the current app and site is tried. If any part of it doesn't fit, the model takes over from there.
+    public func run(_ task: String, plans: [LocalPlan] = []) async -> Outcome {
         let outcome: Outcome
         let started = ContinuousClock.now
         do {
-            if let plan, let result = try await follow(plan) {
+            if !plans.isEmpty, let result = try await follow(plans) {
                 metrics.record(.local, since: started)
                 outcome = result
             } else {
@@ -139,10 +143,19 @@ public actor TaskRunner {
         guard isTrailClean, !trail.isEmpty else { return nil }
         // The last step may have brought another app forward since the screen was read.
         let now = await desktop.refresh(snapshot, for: .wait(milliseconds: 1))
-        return Lesson.make(from: task, trail: trail, startApp: startApp, endApp: now.bundleID, summary: summary)
+        return Lesson.make(from: task, trail: trail, startApp: startApp, startSite: startSite, endApp: now.bundleID, summary: summary)
     }
 
     // MARK: Local plans
+
+    private func follow(_ plans: [LocalPlan]) async throws -> Outcome? {
+        try await waitWhilePaused()
+        let now = try await desktop.snapshot(closeUp: nil, withImage: false)
+        let suited = plans.first { ($0.startApp == nil || $0.startApp == now.bundleID) && ($0.startSite == nil || $0.startSite == now.site) }
+        guard let suited else { return nil }
+        lessonID = suited.lessonID
+        return try await follow(suited)
+    }
 
     private func follow(_ plan: LocalPlan) async throws -> Outcome? {
         isTrailClean = false
@@ -150,10 +163,7 @@ public actor TaskRunner {
             try await waitWhilePaused()
             if index > 0 { try await desktop.settle() }
             guard let line = try await find(step, waits: index > 0) else { return nil }
-            if index == 0 {
-                if let app = plan.startApp, app != snapshot.bundleID { return nil }
-                turnPauseCount = pauseCount
-            }
+            if index == 0 { turnPauseCount = pauseCount }
             appMayChange = index > 0
             guard case .next = try await run(line, replyEnded: true) else { return nil }
         }
@@ -195,7 +205,10 @@ public actor TaskRunner {
             metrics.record(.settle, since: settleStart)
             let readStart = ContinuousClock.now
             snapshot = try await desktop.snapshot(closeUp: closeUp, withImage: true)
-            if startApp.isEmpty { startApp = snapshot.bundleID }
+            if startApp.isEmpty {
+                startApp = snapshot.bundleID
+                startSite = snapshot.site
+            }
             metrics.record(.snapshot, since: readStart)
             closeUp = nil
             progressed = false
@@ -302,7 +315,14 @@ public actor TaskRunner {
                 return .replan
             }
             return .finish(.done(text))
-        case .fail(let text): return .finish(.failed(text))
+        case .fail(let text):
+            if actionCount == 0, !hasGivenUp {
+                hasGivenUp = true
+                isTrailClean = false
+                journal.append(JournalEntry(line.source, "REJECTED: nothing has been tried yet. If what is needed is in another window or app, switch to it with open and carry on"))
+                return .replan
+            }
+            return .finish(.failed(text))
         case .look(let area):
             guard let from = snapshot.screenPoint(fromModel: area.origin, space: prompt.coordinates),
                   let to = snapshot.screenPoint(fromModel: CGPoint(x: area.maxX, y: area.maxY), space: prompt.coordinates) else {

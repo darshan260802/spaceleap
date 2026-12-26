@@ -15,11 +15,14 @@ actor LiveDesktop: Desktop {
     private let input = InputDriver()
     private let hooks: DesktopHooks
     private var imageWidth = 1280
+    /// Apps the user has blocked. Their window titles are not passed on either.
+    private var hidden: Set<String> = []
     private var nodes: [String: AXItem] = [:]
 
     init(hooks: DesktopHooks) { self.hooks = hooks }
 
-    func configure(imageWidth: Int, speed: PointerSpeed) async {
+    func configure(imageWidth: Int, speed: PointerSpeed, hidden: Set<String>) async {
+        self.hidden = hidden
         self.imageWidth = imageWidth
         await input.set(speed: speed)
     }
@@ -46,7 +49,8 @@ actor LiveDesktop: Desktop {
         // The image is prepared while the elements are being read.
         let width = imageWidth
         let picture = withImage ? Task.detached(priority: .userInitiated) { [capture] in try capture.overview(frame, maxWidth: width) } : nil
-        var items = AccessibilityReader.read(app)
+        let reading = AccessibilityReader.readPage(app)
+        var items = reading.items
         var elements = items.map(\.element)
 
         let window = app.window
@@ -67,6 +71,8 @@ actor LiveDesktop: Desktop {
 
         var result = Snapshot(appName: app.name, bundleID: app.bundleID, processID: app.processID, windowTitle: window?.string(kAXTitleAttribute) ?? "",
                               defaultButton: app.defaultButton, elements: elements, overview: try await picture?.value)
+        result.page = reading.page
+        if withImage { (result.otherWindows, result.otherApps) = otherWindows(besides: app) }
         if let closeUp { result.details = [try capture.closeUp(frame, area: closeUp)] }
         return result
     }
@@ -106,6 +112,25 @@ actor LiveDesktop: Desktop {
             result.elements.append(element)
         }
         return result
+    }
+
+    /// What else is open, so requests about another window can be understood.
+    private func otherWindows(besides front: FrontApp) -> (windows: [String], apps: [String]) {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !hidden.contains($0.bundleIdentifier ?? "")
+        }
+        let names = Dictionary(apps.map { ($0.processIdentifier, $0.localizedName ?? "") }, uniquingKeysWith: { first, _ in first })
+        var windows: [String] = [], shown: Set<pid_t> = [front.processID]
+        var isFrontWindow = true
+        for window in list where window[kCGWindowLayer] as? Int == 0 {
+            guard let pid = window[kCGWindowOwnerPID] as? pid_t, let name = names[pid], let title = window[kCGWindowName] as? String, !title.isEmpty else { continue }
+            // Windows are listed front to back, and the first of the front app is already described in full.
+            if pid == front.processID, isFrontWindow { isFrontWindow = false; continue }
+            shown.insert(pid)
+            if windows.count < 12 { windows.append("\(name): \(title)") }
+        }
+        return (windows, apps.filter { !shown.contains($0.processIdentifier) }.compactMap(\.localizedName).prefix(15).map { $0 })
     }
 
     func holds(_ kind: ExpectKind, _ text: String) async -> Bool {
@@ -161,7 +186,7 @@ actor LiveDesktop: Desktop {
             try await input.press(combo)
             try await Task.sleep(for: .milliseconds(40))
         case .open(let name): try await open(name)
-        case .url(let address, let browser): try await open(address: address, in: browser)
+        case .url(let address, let browser, let newTab): try await open(address: address, in: browser, newTab: newTab)
         default: break
         }
     }
@@ -188,16 +213,20 @@ actor LiveDesktop: Desktop {
         throw CommandError("\(name) did not come to the front")
     }
 
-    private func open(address: String, in browser: String?) async throws {
+    private func open(address: String, in browser: String?, newTab: Bool) async throws {
         guard let url = URL(string: address) else { throw CommandError("the link is not valid") }
         let app: URL
         if let browser {
             guard let found = AppIndex.find(browser) else { throw CommandError("no app named \(browser) was found") }
             app = found
+        } else if let front = NSWorkspace.shared.frontmostApplication, let place = front.bundleURL, NSWorkspace.shared.urlsForApplications(toOpen: url).contains(place) {
+            // Already in a browser, so stay in it.
+            app = place
         } else {
             guard let standard = NSWorkspace.shared.urlForApplication(toOpen: url) else { throw CommandError("no browser is set up") }
             app = standard
         }
+        if !newTab, try await navigate(to: url, in: app) { return }
         let settings = NSWorkspace.OpenConfiguration()
         settings.activates = true
         let running = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: settings)
@@ -206,6 +235,40 @@ actor LiveDesktop: Desktop {
             try await Task.sleep(for: .milliseconds(25))
         }
         throw CommandError("the browser did not come to the front")
+    }
+
+    /// Goes to an address in the current tab when that tab already shows the same site or is empty.
+    /// Returns false, having changed nothing, when a new tab is the right thing.
+    private func navigate(to url: URL, in browser: URL) async throws -> Bool {
+        let bundle = Bundle(url: browser)?.bundleIdentifier
+        guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundle && bundle != nil }) else { return false }
+        let app = FrontApp(running)
+        guard let window = app.window, let page = AccessibilityReader.page(in: window) else { return false }
+        let isEmpty = page.absoluteString == "about:blank" || page.absoluteString.contains("newtab") || page.absoluteString.contains("new-tab")
+        guard isEmpty || (Site.name(page) != nil && Site.name(page) == Site.name(url)) else { return false }
+
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier {
+            let settings = NSWorkspace.OpenConfiguration()
+            settings.activates = true
+            _ = try await NSWorkspace.shared.openApplication(at: browser, configuration: settings)
+            for _ in 0..<60 where NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        try await checkKeyboard()
+        try await input.press(KeyCombo(key: "l", command: true))
+        // Type only once the address bar really has the cursor.
+        var isReady = false
+        for _ in 0..<20 where !isReady {
+            try await Task.sleep(for: .milliseconds(15))
+            if let focused = FrontApp.current(), focused.processID == running.processIdentifier {
+                isReady = focused.focused?.string(kAXRoleAttribute) == kAXTextFieldRole
+            }
+        }
+        guard isReady else { return false }
+        try await input.type(url.absoluteString)
+        // Browsers add a suggested ending while typing. Remove it so the address stays exact.
+        try await input.press(KeyCombo(key: "forwarddelete"))
+        try await input.press(KeyCombo(key: "return"))
+        return true
     }
 
     private func focus(_ id: String, in snapshot: Snapshot) async throws {
