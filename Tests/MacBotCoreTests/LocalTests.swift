@@ -66,4 +66,16 @@ import Testing
         let line = try #require(lesson.plan(for: "add bob's 5+5 to my list")).steps[0].line
         #expect(try CommandParser.parse(line.replacingOccurrences(of: "e0", with: "e1")) == .fill("bob's 5+5", into: "e1"))
     }
+
+    @Test func learnsOnlyRequestsThatNameTheirDestination() {
+        func learns(_ request: String, _ command: Command) -> Bool {
+            Lesson.make(from: request, trail: [TrailStep(command: command)], startApp: "a", endApp: "b", summary: "s") != nil
+        }
+        let search = Command.url("https://www.youtube.com/results?search_query=cats", browser: "Brave")
+        #expect(!learns("search for cats", search))
+        #expect(learns("search youtube for cats", search))
+        #expect(!learns("notepad", .open("TextEdit")))
+        #expect(learns("start writing in text edit", .open("TextEdit")))
+        #expect(learns("open gmail", .url("https://mail.google.com/", browser: nil)))
+    }
 }

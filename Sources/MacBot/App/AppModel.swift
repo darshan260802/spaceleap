@@ -49,6 +49,8 @@ enum TestState: Equatable {
     let learned = LearnedTasks()
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
+    /// The request being worked on, kept on screen until it is finished.
+    private(set) var spoken = SpokenRequest()
 
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
@@ -65,6 +67,7 @@ enum TestState: Equatable {
     @ObservationIgnored private var currentTask = ""
     /// The learned task being repeated. Stopping or correcting it means it was wrong, so it is forgotten.
     @ObservationIgnored private var replaying: String?
+    @ObservationIgnored private var pauseCheck: Task<Void, Never>?
     @ObservationIgnored private var launcherIsKey = false
     @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var takeover: Task<Void, Never>?
@@ -123,14 +126,28 @@ enum TestState: Equatable {
     /// Routes typed or spoken words to whatever needs them now.
     @discardableResult private func deliver(_ text: String) -> Bool {
         permissions.refresh()
-        if case .asking = phase { answer(text) }
-        else if phase.isRunning {
+        if case .asking = phase { answer(text); return true }
+        guard phase.isRunning || blocker == nil else { return false }
+        switch spoken.add(text, isRunning: phase.isRunning) {
+        case .start(let request):
+            if phase.isRunning { abandonRun() }
+            begin(request)
+        case .steer(let change):
             let runner = runner
             forgetReplay()
-            Task { await runner?.steer(text) }
-        } else if blocker == nil { begin(text) }
-        else { return false }
+            Task { await runner?.steer(change) }
+        }
         return true
+    }
+
+    /// Drops a run that hasn't done anything yet, because the user is still adding to the request.
+    private func abandonRun() {
+        run?.cancel()
+        settleQuestions()
+        takeover?.cancel()
+        runner = nil
+        run = nil
+        runID += 1
     }
 
     private func begin(_ task: String) {
@@ -158,13 +175,19 @@ enum TestState: Equatable {
                                 rules: RiskRules(blockedApps: blocked, coordinates: config.coordinates), hooks: hooks,
                                 earlier: earlier.suffix(6).map(\.entry), metrics: metrics)
         self.runner = runner
-        phase = .working("Looking at your screen")
+        phase = .working(isListening ? "Listening" : "Looking at your screen")
 
         let known = settings.learnsTasks ? learned.plan(for: task) : nil
         let local: (plan: LocalPlan, id: String?)? = known.map { ($0.plan, $0.id) } ?? Instant.plan(for: task, app: AppIndex.exactName).map { ($0, nil) }
         replaying = known?.id
         let speed = settings.pointerSpeed
+        // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
+        let waits = isListening && !(local != nil && known == nil)
         run = Task {
+            if waits {
+                await runner.hold("pause")
+                confirmPause()
+            }
             await desktop.configure(imageWidth: config.imageWidth, speed: speed)
             await desktop.set(coordinates: config.coordinates)
             let outcome = await runner.run(task, plan: local?.plan)
@@ -183,6 +206,7 @@ enum TestState: Equatable {
 
     func stop() {
         speaker.stop()
+        pauseCheck?.cancel()
         guard phase.isRunning else { return }
         remember("stopped by the user")
         forgetReplay()
@@ -266,7 +290,11 @@ enum TestState: Equatable {
         silence?.cancel()
         voice.stop()
         let runner = runner
-        Task { await runner?.release("speaking") }
+        pauseCheck?.cancel()
+        Task {
+            await runner?.release("speaking")
+            await runner?.release("pause")
+        }
         stopWatchingIfIdle()
     }
 
@@ -283,13 +311,16 @@ enum TestState: Equatable {
 
     private func speechBegan() {
         waitForSpeech()
+        pauseCheck?.cancel()
         guard !speaker.isSpeaking else { return }
         let runner = runner
         Task {
             await runner?.hold("speaking")
             // Noise that produces no words must not keep MacBot waiting.
             try? await Task.sleep(for: .milliseconds(1500))
-            if voice.words.isEmpty { await runner?.release("speaking") }
+            guard voice.words.isEmpty else { return }
+            await runner?.release("speaking")
+            await runner?.release("pause")
         }
         // By the time the sentence ends, the screen and the connection are ready.
         if !phase.isRunning, blocker == nil { Task { await desktop.prepare() } }
@@ -299,8 +330,13 @@ enum TestState: Equatable {
         waitForSpeech()
         if !text.isEmpty { metrics.record(.voice, since: quiet) }
         let runner = runner
-        defer { Task { await runner?.release("speaking") } }
+        defer {
+            Task { await runner?.release("speaking") }
+            confirmPause()
+        }
         let situation: VoiceIntent.Situation = switch phase {
+        // After a question, even a bare "yes" is an answer.
+        case .finished(let result, _) where result.contains("?"): .asking
         case .idle, .finished: .idle
         case .working, .paused: .working
         case .confirming: .confirming
@@ -323,6 +359,16 @@ enum TestState: Equatable {
                     decide(false)
                 }
             } else { deliver(request) }
+        }
+    }
+
+    /// The first pause is only a guess that the user has finished. Another half second of quiet settles it.
+    private func confirmPause() {
+        pauseCheck?.cancel()
+        pauseCheck = Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled else { return }
+            await runner?.release("pause")
         }
     }
 
@@ -372,7 +418,10 @@ enum TestState: Equatable {
         guard id == runID, phase.isRunning else { return }
         switch event {
         case .thinking: phase = .working("Thinking")
-        case .step(let text), .note(let text): phase = .working(text)
+        case .step(let text):
+            spoken.acted()
+            phase = .working(text)
+        case .note(let text): phase = .working(text)
         case .paused(let value): phase = value ? .paused : .working("Looking at your screen")
         }
     }

@@ -67,7 +67,25 @@ public struct Lesson: Codable, Sendable, Equatable, Identifiable {
         }
         guard let first = steps.first else { return nil }
         let isAnywhere = first.line.hasPrefix("open ") || first.line.hasPrefix("url ")
-        return Lesson(pattern: pattern, steps: steps, summary: value == nil ? summary : "Done", startApp: isAnywhere ? nil : startApp, endApp: endApp)
+        let lesson = Lesson(pattern: pattern, steps: steps, summary: value == nil ? summary : "Done", startApp: isAnywhere ? nil : startApp, endApp: endApp)
+        return lesson.isSelfContained ? lesson : nil
+    }
+
+    /// Whether the request itself names every app and site it leads to. "Search for cats" may have meant YouTube once
+    /// because of what came before, but it must not mean YouTube for ever.
+    public var isSelfContained: Bool {
+        let said = pattern.replacingOccurrences(of: Self.slot, with: " ").filter { $0.isLetter || $0.isNumber }
+        return steps.allSatisfy { step in
+            guard let command = try? CommandParser.parse(step.line) else { return !step.line.hasPrefix("open ") && !step.line.hasPrefix("url ") }
+            switch command {
+            case .open(let app):
+                return app.lowercased().split(separator: " ").contains { said.contains($0.filter { $0.isLetter || $0.isNumber }) }
+            case .url(let address, _):
+                let host = URLComponents(string: address.replacingOccurrences(of: Self.encodedSlot, with: "x"))?.host?.lowercased() ?? ""
+                return host.split(separator: ".").dropLast().contains { $0 != "www" && $0.count >= 3 && said.contains($0) }
+            default: return true
+            }
+        }
     }
 
     /// The steps for a new request, if it fits the pattern.

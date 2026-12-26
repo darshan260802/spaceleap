@@ -5,6 +5,7 @@ struct LauncherView: View {
     var dismiss: () -> Void
     var resized: (CGSize) -> Void
     @FocusState private var isFocused: Bool
+    @LocalState private var isTyping = false
 
     var body: some View {
         content
@@ -14,6 +15,7 @@ struct LauncherView: View {
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: \.size) { resized($0) }
             .onReceive(NotificationCenter.default.publisher(for: .focusLauncher)) { _ in isFocused = true }
+            .onChange(of: isFocused) { _, value in if !value { isTyping = false } }
             .font(.ui(14))
             .tint(Theme.accent)
     }
@@ -140,9 +142,14 @@ struct LauncherView: View {
 
     /// Shows live words while someone speaks, and otherwise a field to type in.
     @ViewBuilder private func entry(_ prompt: String, size: CGFloat) -> some View {
-        if !model.voice.words.isEmpty {
-            Text(model.voice.words).font(.ui(size)).lineLimit(4).truncationMode(.head)
+        if !transcript.isEmpty, !isTyping, model.draft.isEmpty {
+            Text("\(Text(settledWords).foregroundStyle(.secondary))\(Text(model.voice.words))")
+                .font(.ui(size)).lineLimit(4).truncationMode(.head)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture { isTyping = true; isFocused = true }
+                .accessibilityHint("Click to type instead")
         } else {
             switch model.voice.state {
             case .failed(let message) where model.draft.isEmpty && !isFocused:
@@ -152,6 +159,14 @@ struct LauncherView: View {
             }
         }
     }
+
+    /// Words from before the last pause stay visible, so it is clear MacBot still has them.
+    private var settledWords: String {
+        guard case .working = model.phase, !model.spoken.text.isEmpty else { return "" }
+        return model.spoken.text + (model.voice.words.isEmpty ? "" : " ")
+    }
+
+    private var transcript: String { settledWords + model.voice.words }
 
     private var micButton: some View {
         Button { isListening ? model.stopListening() : model.startListening() } label: {

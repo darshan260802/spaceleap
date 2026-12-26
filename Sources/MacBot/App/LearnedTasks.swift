@@ -10,7 +10,9 @@ import Observation
     init() {
         let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "app.macbot.MacBot")
         file = folder.appending(path: "learned.json")
-        lessons = (try? JSONDecoder().decode([Lesson].self, from: Data(contentsOf: file))) ?? []
+        let saved = (try? JSONDecoder().decode([Lesson].self, from: Data(contentsOf: file))) ?? []
+        lessons = saved.filter(\.isSelfContained)
+        if lessons.count != saved.count { save() }
     }
 
     /// Exact requests win over patterns with a changing part.

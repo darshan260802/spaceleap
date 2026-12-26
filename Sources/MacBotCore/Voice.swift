@@ -80,9 +80,48 @@ public struct SpokenTurn: Sendable {
         "that", "my", "is", "at", "by", "about", "um", "uh", "so", "because", "if", "when", "like", "please", "can", "you", "i", "want", "also", "his", "her", "their",
     ]
 
-    private static func join(_ a: String, _ b: String) -> String {
-        a.isEmpty ? b : b.isEmpty ? a : a + " " + b
+    private static let joining: Set<String> = [
+        "and", "then", "but", "or", "for", "to", "on", "in", "with", "from", "at", "by", "about", "called", "of", "the", "a", "is", "that",
+    ]
+
+    /// The recogniser ends every phrase like a sentence. Where the speaker clearly carried on, the join reads as one.
+    static func join(_ first: String, _ second: String) -> String {
+        if first.isEmpty || second.isEmpty { return first + second }
+        func word(_ part: Substring?) -> String { (part ?? "").lowercased().filter { $0.isLetter || $0 == "'" } }
+        let carriesOn = joining.contains(word(second.split(separator: " ").first))
+        var first = first
+        if carriesOn || unfinished.contains(word(first.split(separator: " ").last)) {
+            while let last = first.last, ".,?!".contains(last) { first.removeLast() }
+        }
+        return first + " " + (carriesOn ? second.prefix(1).lowercased() + second.dropFirst() : second)
     }
+}
+
+/// What the user has asked for so far. People pause mid-sentence, so speech after a pause belongs to the same request
+/// until MacBot has acted on it. After that it is a correction or an addition.
+public struct SpokenRequest: Sendable, Equatable {
+    public enum Next: Sendable, Equatable {
+        /// Start, or start again, with the whole request.
+        case start(String)
+        case steer(String)
+    }
+
+    public private(set) var text = ""
+    public private(set) var hasActed = false
+
+    public init() {}
+
+    public mutating func add(_ words: String, isRunning: Bool) -> Next {
+        guard isRunning, !text.isEmpty else {
+            text = words
+            hasActed = false
+            return .start(words)
+        }
+        text = SpokenTurn.join(text, words)
+        return hasActed ? .steer(words) : .start(text)
+    }
+
+    public mutating func acted() { hasActed = true }
 }
 
 public enum VoiceIntent: Sendable, Equatable {

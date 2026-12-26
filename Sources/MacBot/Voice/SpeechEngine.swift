@@ -12,10 +12,55 @@ enum SpeechSignal: Sendable {
     case failed(String)
 }
 
-/// Turns audio into requests using Apple's on-device recogniser.
+/// One recogniser, used for one phrase.
 ///
-/// Left alone the recogniser delivers words in one-second batches and settles about 1.5 seconds after speech ends.
-/// Here the pause is detected locally and the recogniser is told to finish at once, which takes about 0.1 seconds.
+/// Telling a recogniser to finish early gives the words within about 0.05 seconds instead of 1.5, but after that it
+/// hears later speech as "...". So each phrase gets a new one.
+private final class PhraseRecogniser: Sendable {
+    private let analyzer: SpeechAnalyzer
+    private let input: AsyncStream<AnalyzerInput>.Continuation
+    private let reader: Task<Void, any Error>
+
+    init(locale: Locale, format: AVAudioFormat, context: AnalysisContext, onWords: @escaping @Sendable (String, Bool) async -> Void) async throws {
+        let transcriber = Self.transcriber(locale)
+        // Keeping the model loaded makes a new recogniser almost free.
+        analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        input = continuation
+        reader = Task {
+            for try await result in transcriber.results { await onWords(String(result.text.characters), result.isFinal) }
+        }
+        try await analyzer.setContext(context)
+        try await analyzer.prepareToAnalyze(in: format)
+        try await analyzer.start(inputSequence: stream)
+    }
+
+    static func transcriber(_ locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+    }
+
+    func send(_ samples: [Int16], _ format: AVAudioFormat) {
+        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { buffer.int16ChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        input.yield(AnalyzerInput(buffer: buffer))
+    }
+
+    /// Returns once every word has been passed to `onWords`.
+    func finish() async throws {
+        input.finish()
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        try await reader.value
+    }
+
+    func cancel() {
+        input.finish()
+        reader.cancel()
+        Task { await analyzer.cancelAndFinishNow() }
+    }
+}
+
+/// Turns audio into requests using Apple's on-device recogniser.
 actor SpeechEngine {
     private static let frame = 0.02
     private static let pause = 0.28
@@ -24,17 +69,16 @@ actor SpeechEngine {
     private let vocabulary: [String]
     private let onSignal: @Sendable (SpeechSignal) -> Void
 
-    private var analyzer: SpeechAnalyzer?
-    private var format: AVAudioFormat?
-    private var input: AsyncStream<AnalyzerInput>.Continuation?
-    private var reader: Task<Void, Never>?
+    private var setup: (locale: Locale, format: AVAudioFormat, context: AnalysisContext)?
     private var gate = VoiceGate(pause: SpeechEngine.pause)
     private var turn = SpokenTurn()
     private var pending: [Int16] = []
     /// The start of a word is quieter than the gate's threshold, so a little earlier audio is kept.
     private var lead: [Int16] = []
-    private var sent = 0
-    private var ending: Task<Void, Never>?
+    private var current: PhraseRecogniser?
+    /// Prepared ahead of time, so the first word of a phrase never waits.
+    private var spare: Task<PhraseRecogniser, any Error>?
+    private var phrase = 0
 
     init(locale: Locale, vocabulary: [String], onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
@@ -55,112 +99,100 @@ actor SpeechEngine {
         guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
             throw CommandError("This Mac can't recognise that language. Choose another in Settings.")
         }
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+        let sample = PhraseRecogniser.transcriber(locale)
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [sample]) {
             await onDownload()
             try await request.downloadAndInstall()
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]), format.commonFormat == .pcmFormatInt16 else {
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [sample]), format.commonFormat == .pcmFormatInt16 else {
             throw CommandError("Speech recognition isn't ready on this Mac.")
         }
-        // Keeping the model loaded makes the next start immediate.
-        let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         let context = AnalysisContext()
         context.contextualStrings[.general] = vocabulary
-        try await analyzer.setContext(context)
-        try await analyzer.prepareToAnalyze(in: format)
-
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-        input = continuation
-        self.analyzer = analyzer
-        self.format = format
-        reader = Task { [weak self] in
-            do {
-                for try await result in transcriber.results {
-                    await self?.heard(String(result.text.characters), isFinal: result.isFinal)
-                }
-            } catch is CancellationError {
-            } catch { await self?.fail(error) }
-        }
-        try await analyzer.start(inputSequence: stream)
+        setup = (locale, format, context)
+        prepareSpare()
+        _ = try await spare?.value
         return format.sampleRate
     }
 
-    func stop() async {
-        ending?.cancel()
-        input?.finish()
-        input = nil
-        await analyzer?.cancelAndFinishNow()
-        reader?.cancel()
-        analyzer = nil
+    func stop() {
+        setup = nil
+        phrase += 1
+        current?.cancel()
+        current = nil
+        let unused = spare
+        spare = nil
+        Task { try? await unused?.value.cancel() }
+    }
+
+    private func prepareSpare() {
+        guard let setup else { return }
+        let id = phrase + 1
+        let onWords: @Sendable (String, Bool) async -> Void = { [weak self] words, isFinal in
+            await self?.heard(words, isFinal: isFinal, phrase: id)
+        }
+        spare = Task { try await PhraseRecogniser(locale: setup.locale, format: setup.format, context: setup.context, onWords: onWords) }
     }
 
     // MARK: Audio in
 
-    func feed(_ samples: [Int16]) {
-        guard let format, input != nil else { return }
+    func feed(_ samples: [Int16]) async {
+        guard let format = setup?.format else { return }
         pending += samples
         let size = Int(format.sampleRate * Self.frame)
-        var start = 0
-        while pending.count - start >= size {
-            step(Array(pending[start..<(start + size)]), format)
-            start += size
+        // Waiting for a recogniser lets more audio in, so always work from the front of what is pending.
+        while pending.count >= size, setup != nil {
+            let next = Array(pending.prefix(size))
+            pending.removeFirst(size)
+            await step(next, format)
         }
-        pending.removeFirst(start)
     }
 
-    private func step(_ samples: [Int16], _ format: AVAudioFormat) {
+    private func step(_ samples: [Int16], _ format: AVAudioFormat) async {
         let energy = samples.reduce(0.0) { $0 + pow(Double($1) / 32768, 2) } / Double(samples.count)
         let event = gate.hear(level: energy.squareRoot(), seconds: Self.frame)
         if event == .began {
-            ending?.cancel()
-            send(lead, format)
-            lead = []
+            let ready = spare
+            phrase += 1
+            prepareSpare()
             onSignal(.began)
+            do { current = try await ready?.value }
+            catch { onSignal(.failed(error.localizedDescription)) }
+            current?.send(lead, format)
+            lead = []
         }
         if gate.isOpen || event == .ended {
-            send(samples, format)
+            current?.send(samples, format)
         } else {
             lead += samples
             let keep = Int(format.sampleRate * 0.3)
             if lead.count > keep { lead.removeFirst(lead.count - keep) }
         }
-        if event == .ended { finishPhrase(format) }
-    }
-
-    private func send(_ samples: [Int16], _ format: AVAudioFormat) {
-        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        samples.withUnsafeBufferPointer { buffer.int16ChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        input?.yield(AnalyzerInput(buffer: buffer))
-        sent += samples.count
+        if event == .ended { finishPhrase() }
     }
 
     // MARK: Words out
 
-    private func heard(_ words: String, isFinal: Bool) {
+    private func heard(_ words: String, isFinal: Bool, phrase id: Int) {
+        guard setup != nil else { return }
+        // A late result from the last phrase must not overwrite what is being said now.
+        guard isFinal || id == phrase else { return }
         turn.update(words, isFinal: isFinal)
         onSignal(.words(turn.text))
     }
 
-    private func finishPhrase(_ format: AVAudioFormat) {
-        let end = CMTime(value: CMTimeValue(sent), timescale: CMTimeScale(format.sampleRate))
-        // The recogniser only finishes once it has audio from beyond the end point.
-        send([Int16](repeating: 0, count: Int(format.sampleRate * 0.1)), format)
-        let quietSince = ContinuousClock.now - .seconds(Self.pause)
-        ending?.cancel()
-        ending = Task {
-            try? await analyzer?.finalize(through: end)
-            // Results arrive on their own stream, so give the last ones a moment to land.
-            for _ in 0..<15 where turn.hasLiveWords && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
-            guard !Task.isCancelled else { return }
+    private func finishPhrase() {
+        guard let finished = current else { return }
+        current = nil
+        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause)
+        Task {
+            try? await finished.finish()
+            // Speech that resumed in the meantime joins the same request.
+            guard id == phrase, setup != nil else { return }
             let patience = turn.patience
             if patience > 0 { try? await Task.sleep(for: .seconds(patience)) }
-            // Speech that resumed in the meantime cancels this and joins the same request.
-            guard !Task.isCancelled else { return }
+            guard id == phrase, setup != nil else { return }
             onSignal(.turn(turn.take(), quietSince))
         }
     }
-
-    private func fail(_ error: any Error) { onSignal(.failed(error.localizedDescription)) }
 }

@@ -41,12 +41,12 @@ import Testing
         turn.update("Open the", isFinal: false)
         turn.update("Open the Notes app.", isFinal: true)
         turn.update("and cre", isFinal: false)
-        #expect(turn.text == "Open the Notes app. and cre")
+        #expect(turn.text == "Open the Notes app and cre")
         turn.update("And create a note called", isFinal: true)
         #expect(turn.patience > 1)
         turn.update("shopping.", isFinal: true)
         #expect(turn.patience == 0)
-        #expect(turn.take() == "Open the Notes app. And create a note called shopping.")
+        #expect(turn.take() == "Open the Notes app and create a note called shopping.")
         #expect(turn.text.isEmpty)
     }
 
@@ -60,5 +60,23 @@ import Testing
         #expect(VoiceIntent.read("Don’t allow!", in: .confirming) == .deny)
         #expect(VoiceIntent.read("Go ahead.", in: .idle) == .say("Go ahead."))
         #expect(VoiceIntent.read(" … ", in: .asking) == .ignore)
+    }
+
+    @Test func pausesDoNotLeaveStrayPunctuation() {
+        #expect(SpokenTurn.join("Open YouTube", "And search for.") == "Open YouTube and search for.")
+        #expect(SpokenTurn.join("Search for.", "Lofi music.") == "Search for Lofi music.")
+        #expect(SpokenTurn.join("Send it to Rahul.", "Tell him yes.") == "Send it to Rahul. Tell him yes.")
+    }
+
+    @Test func wordsAfterAPauseJoinTheRequest() {
+        var request = SpokenRequest()
+        #expect(request.add("Open YouTube.", isRunning: false) == .start("Open YouTube."))
+        #expect(request.add("And search for", isRunning: true) == .start("Open YouTube and search for"))
+        #expect(request.add("lofi music.", isRunning: true) == .start("Open YouTube and search for lofi music."))
+        request.acted()
+        #expect(request.add("No, jazz.", isRunning: true) == .steer("No, jazz."))
+        #expect(request.text == "Open YouTube and search for lofi music. No, jazz.")
+        #expect(request.add("Close it.", isRunning: false) == .start("Close it."))
+        #expect(!request.hasActed)
     }
 }
