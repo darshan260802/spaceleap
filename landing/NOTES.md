@@ -17,13 +17,13 @@ Asked for on 2026-12-27. All landing page files, including this memory, stay in 
 - To teach the bar a request, add a line to `tasks` in `js/page.js`. The first match wins.
 
 ## Hosting
-Vercel, deployed from this folder with the command line (`vercel deploy --prod` inside `landing/`). `.vercelignore` keeps these notes and `designs/` off the site.
+Address: https://spaceleap.darshanpatel.app/ (also spaceleap.vercel.app). Vercel, deployed from this folder with the command line (`vercel deploy --prod` inside `landing/`). `.vercelignore` keeps these notes and `designs/` off the site.
 
 ## On each release
 Update the version, link and size under Install, and the checksum and file name in the FAQ.
 
 ## Checked 2026-12-27
 - Bedrock's `bedrock-mantle` addresses and `x-api-key` header (AWS docs), 9router's address and combos (its README), OpenRouter's, Gemini's and Ollama's addresses.
-- NOT tried with the app itself: 9router, OpenRouter, Gemini, Ollama, LM Studio, and Claude on Bedrock.
+- The user has tried 9router and many other providers with the app (told on 2026-12-27).
 - Chromium and WebKit, 390 to 1440 wide. Not a real iPhone.
-- Before publishing: add the final address to a canonical link and an og:image.
+- `assets/preview.png` (1200 by 630) is the picture shown when the link is shared.
