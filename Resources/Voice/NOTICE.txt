@@ -9,6 +9,10 @@ CommonVoice.f32
 SileroVAD.gguf
   Silero VAD v6.2 (Silero Team), MIT License, converted by the transcribe.cpp authors. See LICENSE-Speech.txt.
 
+SmartTurn.gguf
+  Smart Turn v3.2 (Daily, Pipecat), BSD 2-Clause License, converted by the transcribe.cpp authors:
+  huggingface.co/handy-computer/smart-turn-v3.2-gguf, revision c298dfe77553dc2f15a2b2ffee6d256abf96e82a. See LICENSE-SmartTurn.txt.
+
 Frameworks/CTranscribe.framework
   transcribe.cpp 0.6.0 (handy-computer/transcribe.cpp), MIT License, with ggml and miniz (MIT). See LICENSE-Speech.txt.
 

@@ -11,6 +11,10 @@ struct SpokenWords: Sendable {
     /// The moment the speaker went quiet.
     var quietSince: ContinuousClock.Instant
     var verdict: SpeakerCheck.Verdict
+    /// How much the speaker sounded finished rather than thinking, 0 to 1. Nil when it couldn't be told.
+    var finished: Double?
+    /// Only a thinking sound such as "umm", so more is probably on its way.
+    var isHesitation = false
 }
 
 enum SpeechSignal: Sendable {
@@ -75,15 +79,19 @@ actor SpeechEngine {
     private var carriedSecond = ""
     /// Seconds of actual speech in the current phrase.
     private var spokenFor = 0.0
+    /// The last seconds of the request, for hearing from the tone whether it is over.
+    private var tone: [Float] = []
+    private let turns: TurnDetector?
 
     /// `continues` tells whether words said now would still belong to the request before them.
-    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, usesModel: Bool = false, second: Locale? = nil,
+    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, turns: TurnDetector? = nil, usesModel: Bool = false, second: Locale? = nil,
          mix: @escaping @Sendable (String, String) async -> String = { first, _ in first },
          continues: @escaping @Sendable () async -> Bool = { false }, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
         self.vocabulary = vocabulary
         self.voice = voice
         self.dropsStrangers = dropsStrangers
+        self.turns = turns
         self.usesModel = usesModel
         self.second = second
         self.mix = mix
@@ -153,6 +161,7 @@ actor SpeechEngine {
         carried = []
         carriesAll = false
         carriedSecond = ""
+        tone = []
         certainty = .sure
         isFlushed = false
     }
@@ -212,6 +221,10 @@ actor SpeechEngine {
             isFlushed = false
             phrase += 1
             onSignal(.began)
+            if turns != nil {
+                if !(await continues()) { tone = [] }
+                tone += ModelPhrase.sound(lead)
+            }
             do { current = try await reader(for: phrase) }
             catch { onSignal(.failed(error.localizedDescription)) }
             await secondReader?.begin(phrase)
@@ -230,6 +243,10 @@ actor SpeechEngine {
         }
         if isOpen {
             if isSpeech { spokenFor += seconds }
+            if turns != nil {
+                tone += heard
+                if tone.count > TurnDetector.span + 16_000 { tone.removeFirst(tone.count - TurnDetector.span) }
+            }
             await current?.send(samples, isSpeech: quietFor == 0)
             await secondReader?.send(samples)
             if quietFor >= Self.settling { await current?.settle() }
@@ -279,6 +296,9 @@ actor SpeechEngine {
         // A click or a cough. Small models make up words for those.
         let isTooShort = detector != nil && spokenFor < 0.12
         sound = []
+        let isHesitation = spokenFor > 0.15 && !isFlushed
+        // On its own, next to the reading of the words, so it adds no wait.
+        let sounded = Task.detached(priority: .userInitiated) { [turns, tone] in turns?.finished(tone) }
         unfinished += 1
         Task {
             defer { unfinished -= 1 }
@@ -306,7 +326,8 @@ actor SpeechEngine {
             var text = Self.presentable(turn.take())
             if !joins, let whole { text = whole }
             onSignal(.turn(SpokenWords(text: text, whole: joins ? whole : nil, quietSince: quietSince,
-                                       verdict: text.isEmpty && verdict == .stranger ? .stranger : certainty)))
+                                       verdict: text.isEmpty && verdict == .stranger ? .stranger : certainty,
+                                       finished: await sounded.value, isHesitation: text.isEmpty && isHesitation && verdict != .stranger)))
             certainty = .sure
         }
     }

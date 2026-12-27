@@ -106,7 +106,10 @@ enum TestState: Equatable {
     /// False once a part of the request was typed.
     @ObservationIgnored private var isAllSpoken = false
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
-    @ObservationIgnored private var pauseLength = Duration.milliseconds(550)
+    /// When the user has been quiet for long enough that they are probably done.
+    @ObservationIgnored private var actsAt = ContinuousClock.now
+    /// What the last pause sounded like, and when it began.
+    @ObservationIgnored private var lastPause: (finished: Double?, since: ContinuousClock.Instant) = (nil, .now)
     /// The browser Spaceleap last worked in, for requests like "play the first one" made from another app.
     @ObservationIgnored private var lastBrowser: String?
     @ObservationIgnored private var launcherIsKey = false
@@ -271,10 +274,10 @@ enum TestState: Equatable {
         let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
         let corrected = meant.map { (task: $0, plans: self.plans(for: $0)) }
         let speed = settings.pointerSpeed, browser = settings.browser, ownPointer = settings.usesOwnPointer
-        // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
-        // Letting go of the talk key says it as well.
-        let waits = isListening && talk != .closing && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
-        pauseLength = !plans.isEmpty && plans.allSatisfy { $0.isEasyToRedo || !$0.isOpenEnded } ? .milliseconds(250) : .milliseconds(550)
+        // Thinking starts now, but acting waits until the user has clearly finished. Letting go of the talk key says it at once.
+        let waits = isAllSpoken && talk != .closing
+        let isKnown = !plans.isEmpty && plans.allSatisfy { $0.isEasyToRedo || !$0.isOpenEnded }
+        actsAt = lastPause.since + .seconds(settings.voice.pace.wait(after: task, finished: lastPause.finished, isKnown: isKnown))
         run = Task {
             if waits {
                 await runner.hold("pause")
@@ -621,6 +624,9 @@ enum TestState: Equatable {
     /// `isDirect` when the words can only have been meant for Spaceleap.
     private func heard(_ words: SpokenWords, isDirect: Bool = false) {
         let isDirect = isDirect || talk != .none
+        // Whatever these words lead to, the wait counts from here. Anyone who says "umm" is still thinking.
+        if words.isHesitation { actsAt = max(actsAt, .now + .seconds(1.5)) }
+        else if !words.text.isEmpty { lastPause = (words.finished, words.quietSince) }
         let text = words.text, verdict = words.verdict
         if verdict == .stranger {
             // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
@@ -729,7 +735,7 @@ enum TestState: Equatable {
         // While the key is held there is more to come, however long the pause.
         guard talk != .held else { return }
         pauseCheck = Task {
-            try? await Task.sleep(for: pauseLength)
+            try? await Task.sleep(until: actsAt)
             guard !Task.isCancelled else { return }
             await runner?.release("pause")
         }

@@ -386,6 +386,14 @@ private struct VoicePage: View {
                 ForEach(TalkKeyChoice.allCases.filter { $0 != .off || model.settings.voice.opening != .waitsForKey }) { Text($0.title).tag($0) }
             }
             Note(talkNote)
+            Picker(selection: $model.settings.voice.pace) {
+                Text("Quick").tag(Patience.quick)
+                Text("Natural").tag(Patience.natural)
+                Text("Patient").tag(Patience.patient)
+            } label: {
+                Text("Time to think")
+                Note("\(Brand.name) hears from your words and your tone whether you have finished, and waits longer when you haven’t.")
+            }
             Picker("Language", selection: $model.settings.voice.language) {
                 Text("Same as this Mac").tag("")
                 ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }

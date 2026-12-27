@@ -28,7 +28,7 @@ import Observation
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return end(id) }
             do {
                 let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile, strictness: strictness, device: { "background" }) }.value
-                let engine = SpeechEngine(locale: locale, vocabulary: phrases, voice: voice, dropsStrangers: false) { [weak self] signal in
+                let engine = SpeechEngine(locale: locale, vocabulary: phrases, voice: voice, dropsStrangers: false, turns: TurnDetector.shared) { [weak self] signal in
                     Task { @MainActor in self?.receive(signal, phrases, id) }
                 }
                 let rate = try await engine.start {}

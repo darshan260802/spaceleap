@@ -128,7 +128,7 @@ enum ListeningState: Equatable {
     private func make(_ setup: Setup, onDownload: @escaping @Sendable () async -> Void) async throws -> (engine: SpeechEngine, rate: Double) {
         let voice = setup.profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: setup.profile, strictness: setup.strictness) }.value
         let source = SignalSource()
-        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, usesModel: setup.usesModel, second: setup.second,
+        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, second: setup.second,
                                   mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, from: source.engine) }
         }

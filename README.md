@@ -27,6 +27,7 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
 - **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore other people.
 - **Opens hands-free.** Choose a phrase such as "Hey buddy", or hold right ⌘ to talk from any app.
+- **Gives you time to think.** It hears from your words and your tone whether you have finished a sentence.
 - **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
 - **Has a pointer of its own**, and puts yours back after every click.
 - **Knows its own settings.** Say "Switch to push to talk" or "Open your settings".
@@ -101,6 +102,7 @@ Choose these under **Settings > Voice**:
 | **Push to talk only** | Keeps the microphone off until you hold the key. |
 | **Hands-free** | Type or record a phrase, such as "Hey buddy". You can go on in the same breath: "Hey buddy, open my calendar." |
 
+- **Time to think** sets how long Spaceleap waits when you pause: Quick, Natural or Patient. It waits longest when a sentence is clearly unfinished.
 - **Hands-free keeps the microphone on** while Spaceleap waits, so macOS shows its orange dot. Nothing heard is kept or leaves your Mac. It is off at first.
 - **Holding the key leaves your music alone.** It uses the Mac's own microphone when your headphones are on Bluetooth.
 - **Only listen to me** learns your voice from three sentences. Do this once for each microphone you use, such as your headphones and your Mac:
@@ -242,5 +244,5 @@ Bug reports and ideas are welcome in [Issues](https://github.com/darshan260802/s
 Spaceleap is available under the [MIT licence](LICENSE).
 
 It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`), the CAM++ voice model from 3D-Speaker
-(Apache License 2.0), Silero VAD and transcribe.cpp (MIT, all in `Resources/Voice`). The optional speech model is Cohere Transcribe 2
+(Apache License 2.0), Silero VAD and transcribe.cpp (MIT), Smart Turn (BSD 2-Clause, all in `Resources/Voice`). The optional speech model is Cohere Transcribe 2
 (Apache License 2.0), downloaded from Hugging Face. Spaceleap is not affiliated with Apple, OpenAI, Anthropic or Cohere.

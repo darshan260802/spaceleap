@@ -11,6 +11,7 @@ extension AppModel {
         var list: [OwnSettings.Setting] = [
             .init("opening", "What happens when it opens: listen is live voice, push-to-talk keeps the microphone off until the talk key is held", voice.opening.word, VoiceSettings.Opening.allCases.map(\.word)),
             .init("talk-key", "Key held to talk", voice.talkKey.word, TalkKeyChoice.allCases.map(\.word)),
+            .init("pace", "How long it waits for the user to go on after a pause", voice.pace.rawValue, Patience.allCases.map(\.rawValue)),
             onOff("wake", "Open when the wake phrase is said", voice.wakes),
             .init("wake-phrase", "Wake phrase", voice.wakePhrase, []),
             onOff("speak-replies", "Read replies aloud", voice.speaksReplies),
@@ -45,6 +46,7 @@ extension AppModel {
                 let key = TalkKeyChoice.allCases.first { $0.word == value } ?? new.voice.talkKey
                 if key == .off, new.voice.opening == .waitsForKey { return "push-to-talk needs a key. Change opening first" }
                 new.voice.talkKey = key
+            case "pace": new.voice.pace = Patience(rawValue: value) ?? new.voice.pace
             case "wake": new.voice.wakes = isOn
             case "wake-phrase":
                 if let problem = WakePhrase.problem(with: value) { return problem }

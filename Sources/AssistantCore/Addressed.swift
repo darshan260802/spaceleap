@@ -12,7 +12,7 @@ public enum Addressed {
         "add", "create", "make", "use", "try", "download", "save", "undo", "redo", "zoom", "turn", "set", "change", "rename", "move", "skip", "highlight", "circle", "point", "draw", "clear", "refresh", "reload", "book", "email",
     ]
     /// These begin a correction of what is being done.
-    private static let corrections = ["no the ", "no not ", "not that", "not this", "the other one", "wrong one", "instead", "actually ", "wait not ", "no use ", "no open ", "no click ", "no go ", "also ", "and then ", "then ", "after that ", "and also "]
+    private static let corrections = ["no the ", "no not ", "not that", "not this", "the other one", "wrong one", "instead", "actually ", "wait not ", "no use ", "no open ", "no click ", "no go ", "also ", "and ", "but ", "and then ", "then ", "after that ", "and also "]
     /// Said to or about people, hardly ever to a computer.
     private static let personal: Set<String> = [
         "he", "she", "him", "her", "his", "they", "them", "we", "us", "our", "bro", "bhai", "yaar", "dude", "man", "mom", "dad", "sir", "guys", "haha", "lol", "yesterday", "lunch", "dinner", "told", "said", "says", "went", "came",

@@ -80,3 +80,11 @@
 - **Updates from 1.2.0 and 1.3.0 hang at "Installing"** although the new version is already in place: `NSApp.terminate` was called from a main actor task, and
   `applicationShouldTerminate` waits for another one. Fixed after 1.3.0 by quitting from the run loop. Users of those two have to force quit once.
   The throwaway update test needs a delegate that answers `.terminateLater`, or it doesn't see this.
+
+## Time to think (2026-12-28)
+- The user: it doesn't let me finish my sentence. It acted 0.83 s after the last sound, and at once for known commands such as "open Notes".
+- Now `Patience` (Core) decides from three clues: the words (ends on "and", "to", a bare "search for": 3 s), the tone (Smart Turn v3.2, 10.7 MB, in the
+  engine we already ship, 36 ms on the processor) and whether it is a known command. "Umm" adds 1.5 s. Setting: Time to think.
+- The model starts at the first pause and takes about 1.8 s, so waiting up to that costs nothing.
+- Measured on 8 of the user's Handy recordings in real time: too early 9 times before, 2 now. At 44 of 53 thinking pauses Smart Turn gave under 0.3, but it also
+  doubts some finished sentences, so it only makes the wait longer, never endless. Handy cuts silences to about 0.95 s, so real pauses are longer.

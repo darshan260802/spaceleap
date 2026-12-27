@@ -64,6 +64,8 @@ struct VoiceSettings: Codable, Equatable {
     var onlyMe = false
     /// How closely a voice has to match the learned one.
     var strictness = SpeakerCheck.Strictness.balanced
+    /// How long to wait after the user goes quiet.
+    var pace = Patience.natural
     var recogniser = Recogniser.apple
 
     /// Another language to listen for names in. Empty for none.
@@ -114,6 +116,7 @@ struct VoiceSettings: Codable, Equatable {
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
         strictness = (try? saved.decode(SpeakerCheck.Strictness.self, forKey: .strictness)) ?? .balanced
+        pace = (try? saved.decode(Patience.self, forKey: .pace)) ?? .natural
         recogniser = (try? saved.decode(Recogniser.self, forKey: .recogniser)) ?? .apple
         namesLanguage = (try? saved.decode(String.self, forKey: .namesLanguage)) ?? SpeechModel.usualSecond()
     }
