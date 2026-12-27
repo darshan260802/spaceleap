@@ -55,10 +55,33 @@ struct VoiceSettings: Codable, Equatable {
     var onlyMe = false
     var recogniser = Recogniser.apple
 
-    enum Recogniser: String, Codable { case apple, cohere }
+    enum Recogniser: Hashable, RawRepresentable, Codable {
+        case apple, cohere, nano
+        /// A model another app downloaded, by its path.
+        case found(String)
 
-    /// The downloaded model knows English only. Other languages stay with Apple's recogniser.
-    var usesCohere: Bool { recogniser == .cohere && SpeechModel.knows(locale) }
+        var rawValue: String {
+            switch self {
+            case .apple: "apple"
+            case .cohere: "cohere"
+            case .nano: "nano"
+            case .found(let path): "found:" + path
+            }
+        }
+
+        init?(rawValue: String) {
+            switch rawValue {
+            case "apple": self = .apple
+            case "cohere": self = .cohere
+            case "nano": self = .nano
+            case _ where rawValue.hasPrefix("found:"): self = .found(String(rawValue.dropFirst(6)))
+            default: return nil
+            }
+        }
+    }
+
+    /// The models are used for English only. Other languages stay with Apple's recogniser.
+    var usesModel: Bool { recogniser != .apple && SpeechModel.knows(locale) }
 
     init() {}
 

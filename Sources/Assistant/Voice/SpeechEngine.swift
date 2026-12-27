@@ -30,7 +30,7 @@ actor SpeechEngine {
 
     private let locale: Locale
     private let vocabulary: [String]
-    private let usesCohere: Bool
+    private let usesModel: Bool
     private let continues: @Sendable () async -> Bool
     private let onSignal: @Sendable (SpeechSignal) -> Void
 
@@ -58,14 +58,16 @@ actor SpeechEngine {
     /// Prepared ahead of time, so the first word of a phrase never waits.
     private var spare: Task<ApplePhrase, any Error>?
     private var phrase = 0
+    /// Seconds of actual speech in the current phrase.
+    private var spokenFor = 0.0
 
     /// `continues` tells whether words said now would still belong to the request before them.
-    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, usesCohere: Bool = false,
+    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, usesModel: Bool = false,
          continues: @escaping @Sendable () async -> Bool = { false }, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
         self.vocabulary = vocabulary
         self.voice = voice
-        self.usesCohere = usesCohere
+        self.usesModel = usesModel
         self.continues = continues
         self.onSignal = onSignal
     }
@@ -80,20 +82,11 @@ actor SpeechEngine {
 
     /// Returns the sample rate audio must arrive in. `onDownload` runs if the language has to be fetched first.
     func start(onDownload: @Sendable () async -> Void) async throws -> Double {
-        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+        guard let setup = try await ApplePhrase.setup(for: locale, names: vocabulary, onDownload: onDownload) else {
             throw CommandError("This Mac can't recognise that language. Choose another in Settings.")
         }
-        let sample = ApplePhrase.transcriber(locale)
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [sample]) {
-            await onDownload()
-            try await request.downloadAndInstall()
-        }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [sample]), format.commonFormat == .pcmFormatInt16 else {
-            throw CommandError("Speech recognition isn't ready on this Mac.")
-        }
-        let context = AnalysisContext()
-        context.contextualStrings[.general] = vocabulary
-        setup = ApplePhrase.Setup(locale: locale, format: format, context: context)
+        self.setup = setup
+        let format = setup.format
         if format.sampleRate == SpeechDetector.rate { detector = SpeechDetector() }
         prepareSpare()
         _ = try await spare?.value
@@ -123,7 +116,7 @@ actor SpeechEngine {
 
     /// The downloaded model for this phrase, or Apple's recogniser while that isn't ready.
     private func reader(for id: Int) async throws -> (any PhraseReader)? {
-        if usesCohere, setup?.format.sampleRate == 16_000, await Transcriber.shared.isReady { return CoherePhrase(phrase: id, onWords: onWords) }
+        if usesModel, setup?.format.sampleRate == 16_000, await Transcriber.shared.isReady { return ModelPhrase(phrase: id, onWords: onWords) }
         let ready = spare
         prepareSpare()
         let apple = try await ready?.value
@@ -147,7 +140,7 @@ actor SpeechEngine {
     }
 
     private func step(_ samples: [Int16], _ rate: Double) async {
-        let heard = CoherePhrase.sound(samples), seconds = Double(samples.count) / rate
+        let heard = ModelPhrase.sound(samples), seconds = Double(samples.count) / rate
         let (event, isSpeech, quietFor) = judge(heard, seconds)
         if event == .began {
             isOpen = true
@@ -158,6 +151,8 @@ actor SpeechEngine {
             await current?.send(lead, isSpeech: true)
             lead = []
             sound = []
+            // The gate opened on the two frames before this one counted.
+            spokenFor = 0.03
         }
         if voice != nil, isOpen, isSpeech, sound.count < 80_000 {
             let early = 22_400, before = sound.count
@@ -166,6 +161,7 @@ actor SpeechEngine {
             if before < early, sound.count >= early, voice?.judge(sound) == .stranger { muted = phrase }
         }
         if isOpen {
+            if isSpeech { spokenFor += seconds }
             await current?.send(samples, isSpeech: quietFor == 0)
             if quietFor >= Self.settling { await current?.settle() }
         } else {
@@ -211,9 +207,12 @@ actor SpeechEngine {
         guard let finished = current else { return }
         current = nil
         let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), spoken = sound
+        // A click or a cough. Small models make up words for those.
+        let isTooShort = detector != nil && spokenFor < 0.12
         sound = []
         Task {
             await finish(finished, id)
+            if isTooShort { turn.remove(id) }
             let verdict = voice?.judge(spoken) ?? .sure
             let isStop = VoiceIntent.read(turn.words(of: id), in: .working) == .stop
             // "Stop" works for anyone. Somebody else may be the one who sees that it is needed.
@@ -237,7 +236,7 @@ actor SpeechEngine {
     /// If the downloaded model fails, Apple's recogniser hears the same audio, so nothing said is lost.
     private func finish(_ reader: any PhraseReader, _ id: Int) async {
         do { try await reader.finish() } catch {
-            guard let cohere = reader as? CoherePhrase, let setup, let apple = try? await ApplePhrase(setup, onWords: onWords) else { return }
+            guard let cohere = reader as? ModelPhrase, let setup, let apple = try? await ApplePhrase(setup, onWords: onWords) else { return }
             apple.phrase.withLock { $0 = id }
             apple.send(await cohere.samples, isSpeech: true)
             try? await apple.finish()
@@ -249,7 +248,7 @@ actor SpeechEngine {
         let words = turn.words(of: id)
         // Nothing of it belongs to the request: noise, or somebody else.
         guard !words.isEmpty else { return nil }
-        guard let cohere = reader as? CoherePhrase else {
+        guard let cohere = reader as? ModelPhrase else {
             carried = []
             carriesAll = false
             return nil
@@ -261,6 +260,6 @@ actor SpeechEngine {
         } else if carried.isEmpty { carriesAll = false }
         carried += audio
         guard !startsRequest, carriesAll, carried.count <= Transcriber.longest else { return nil }
-        return try? await Transcriber.shared.request(CoherePhrase.sound(carried))
+        return try? await Transcriber.shared.request(ModelPhrase.sound(carried))
     }
 }

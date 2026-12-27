@@ -49,7 +49,7 @@ enum TestState: Equatable {
     let voice = VoiceSession()
     let learned = LearnedTasks()
     let learner = VoiceLearner()
-    let speechModel = ModelStore()
+    let speechModels = SpeechLibrary()
     private(set) var voiceProfile: VoiceProfile?
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
@@ -105,7 +105,7 @@ enum TestState: Equatable {
             guard let self else { return false }
             return phase.isRunning && spoken.isOpen && isAllSpoken
         }
-        speechModel.onReady = { [weak self] in
+        speechModels.onReady = { [weak self] in
             if self?.isListening == true { self?.prepareSpeechModel() }
         }
     }
@@ -349,17 +349,20 @@ enum TestState: Equatable {
         guard !isListening else { return }
         speaker.stop()
         hint = nil
+        let names = [Brand.name] + AppIndex.names()
+        speechModels.refresh()
         prepareSpeechModel()
-        voice.start(locale: settings.voice.locale, vocabulary: ["\(Brand.name)"] + AppIndex.names().prefix(150), profile: settings.voice.onlyMe ? voiceProfile : nil,
-                    usesCohere: settings.voice.usesCohere)
+        voice.start(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe ? voiceProfile : nil,
+                    usesModel: settings.voice.usesModel)
         _ = watchInput()
         waitForSpeech()
     }
 
     /// Loads the downloaded model if it is chosen and there. Apple's recogniser listens until it is ready.
     private func prepareSpeechModel() {
-        guard settings.voice.usesCohere, let file = speechModel.file else { return }
-        Task { await Transcriber.shared.prepare(file) }
+        guard settings.voice.usesModel, let file = speechModels.file(for: settings.voice.recogniser) else { return }
+        let names = Array(([Brand.name] + AppIndex.names() + SoundAlike.sites).prefix(250))
+        Task { await Transcriber.shared.prepare(file, names: names) }
     }
 
     func stopListening() {

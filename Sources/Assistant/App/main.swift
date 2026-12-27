@@ -6,6 +6,7 @@ import SwiftUI
 if CommandLine.arguments.dropFirst().first == DrawingProcess.argument { DrawingProcess.serve() }
 // Another one that only holds the speech model.
 if CommandLine.arguments.dropFirst().first == TranscriberProcess.argument { TranscriberProcess.serve() }
+if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument { TranscriberProcess.serveNames() }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel!

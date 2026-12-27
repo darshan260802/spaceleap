@@ -54,9 +54,9 @@ import Testing
     }
 
     @Test func theModelFitsTheMac() {
-        #expect(SpeechModel.recommended(memory: 17_179_869_184) == .full)
-        #expect(SpeechModel.recommended(memory: 8 << 30) == .small)
-        #expect(SpeechModel.recommended(memory: 64 << 30) == .full)
+        #expect(SpeechModel.fitting(memory: 17_179_869_184) == [.full, .small])
+        #expect(SpeechModel.fitting(memory: 8 << 30) == [.small])
+        #expect(SpeechModel.fitting(memory: 64 << 30).first == .full)
     }
 
     @Test func aRequestReadAgainReplacesItsPieces() {

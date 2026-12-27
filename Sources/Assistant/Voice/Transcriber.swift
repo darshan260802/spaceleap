@@ -11,16 +11,19 @@ actor Transcriber {
     private var helper: Helper?
     private(set) var isReady = false
     private var model: URL?
+    private var names: [String] = []
     private var failures = 0
     private var idle: Task<Void, Never>?
 
     /// Starts loading the model unless it is already there. Speech goes to Apple's recogniser until `isReady`.
-    func prepare(_ file: URL) {
+    /// `names` are apps and sites to listen for, which some models can use.
+    func prepare(_ file: URL, names: [String] = []) {
         idle?.cancel()
         failures = 0
         if helper != nil, model == file { return }
         unload()
         model = file
+        self.names = names
         load()
     }
 
@@ -58,7 +61,7 @@ actor Transcriber {
     }
 
     private func load() {
-        guard let model, let new = try? Helper(model: model) else { return }
+        guard let model, let new = try? Helper(model: model, names: names) else { return }
         helper = new
         Task {
             do {
@@ -86,11 +89,11 @@ private final class Helper: Sendable {
     /// One question at a time, in the order they were asked.
     private let line = DispatchQueue(label: "transcriber", qos: .userInitiated)
 
-    init(model: URL) throws {
+    init(model: URL, names: [String]) throws {
         guard let app = Bundle.main.executableURL else { throw CommandError("The speech model can't be started.") }
         let process = Process(), asked = Pipe(), answered = Pipe()
         process.executableURL = app
-        process.arguments = [TranscriberProcess.argument, model.path]
+        process.arguments = [TranscriberProcess.argument, model.path] + names
         process.environment = [:]
         process.standardInput = asked
         process.standardOutput = answered

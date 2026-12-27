@@ -26,15 +26,15 @@ enum ListeningState: Equatable {
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var lastLevel = ContinuousClock.now
 
-    /// With a profile, only that voice is listened to. With `usesCohere`, the downloaded model is used once it is ready.
-    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesCohere: Bool) {
+    /// With a profile, only that voice is listened to. With `usesModel`, the downloaded model is used once it is ready.
+    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool) {
         guard !state.isActive else { return }
         session += 1
         let id = session
         state = .starting
         words = ""
         starting = Task {
-            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, usesCohere: usesCohere) }
+            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, usesModel: usesModel) }
             catch {
                 guard id == session else { return }
                 stop()
@@ -55,14 +55,14 @@ enum ListeningState: Equatable {
         level = 0
     }
 
-    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesCohere: Bool) async throws {
+    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
         }
         guard id == session else { return }
         let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile) }.value
         guard id == session else { return }
-        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesCohere: usesCohere, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
+        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesModel: usesModel, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, id) }
         }
         self.engine = engine

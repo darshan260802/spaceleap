@@ -32,6 +32,22 @@ final class ApplePhrase: PhraseReader {
     /// A recogniser is prepared before it is known which phrase it will hear.
     let phrase = OSAllocatedUnfairLock(initialState: 0)
 
+    /// What is needed to listen in a language, fetched from Apple first if it isn't on this Mac. Nil when it isn't available.
+    static func setup(for locale: Locale, names: [String] = [], onDownload: @Sendable () async -> Void = {}) async throws -> Setup? {
+        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+        let sample = transcriber(locale)
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [sample]) {
+            await onDownload()
+            try await request.downloadAndInstall()
+        }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [sample]), format.commonFormat == .pcmFormatInt16 else {
+            throw CommandError("Speech recognition isn't ready on this Mac.")
+        }
+        let context = AnalysisContext()
+        context.contextualStrings[.general] = names
+        return Setup(locale: locale, format: format, context: context)
+    }
+
     init(_ setup: Setup, onWords: @escaping OnWords) async throws {
         let transcriber = Self.transcriber(setup.locale), phrase = phrase
         // Keeping the model loaded makes a new recogniser almost free.
@@ -74,7 +90,7 @@ final class ApplePhrase: PhraseReader {
 }
 
 /// The downloaded model. It can't listen as a stream, but it is quick enough to read the phrase again while it is being spoken.
-actor CoherePhrase: PhraseReader {
+actor ModelPhrase: PhraseReader {
     private(set) var samples: [Int16] = []
     private let phrase: Int
     private let onWords: OnWords

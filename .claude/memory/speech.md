@@ -20,6 +20,10 @@ Design: docs/superpowers/specs/2026-12-27-cohere-voice-design.md. Branch: `coher
 - Not built: short names. "Warp" is still heard as "WAP", and SoundAlike's limit of three sounds and 0.79 doesn't catch it.
 - To check again without the app: symlink Sources/Assistant/Voice, Secrets.swift and AssistantCore into a scratch package with a main.swift that serves `--transcribe`.
 
+- Second step, same day: shared Hugging Face folder, Nano, "Found on this Mac" (SharedModels.swift). VoiceStudio.app had put Cohere 2 Q8 and Parakeet v3
+  there; Handy only found them. Whisper and Qwen3-ASR there are MLX files, which the engine can't read.
+- User (2026-12-27): "working very, very good". Commit stable work before trying something new, and never break what works.
+
 ## Facts about the engine
 - Quitting with a Metal model loaded trips a GGML_ASSERT in the exit handlers. Free the model, then leave with `_exit`.
 - 14 languages, no Hindi or Gujarati.

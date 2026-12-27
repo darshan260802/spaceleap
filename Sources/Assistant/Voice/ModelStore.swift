@@ -3,8 +3,8 @@ import CryptoKit
 import Foundation
 import Observation
 
-/// Downloads the recognition model that suits this Mac, and keeps it. A download that was cut off goes on where it stopped,
-/// also after a restart.
+/// One recognition model, in the size that suits this Mac. A copy another app downloaded is used where it is. Otherwise it can be
+/// downloaded, and a download that was cut off goes on where it stopped, also after a restart.
 @MainActor @Observable final class ModelStore {
     enum State: Equatable {
         case missing
@@ -15,22 +15,39 @@ import Observation
     }
 
     private(set) var state = State.missing
-    let model: SpeechModel
+    private(set) var model: SpeechModel
+    /// Set when the file belongs to another app. It is then never removed from here.
+    private(set) var shared: URL?
+    @ObservationIgnored private let sizes: [SpeechModel]
     @ObservationIgnored var onReady: () -> Void = {}
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    init(model: SpeechModel = .recommended(), folder: URL? = nil) {
-        self.model = model
+    /// The sizes that suit this Mac, the preferred one first.
+    init(_ sizes: [SpeechModel], folder: URL? = nil) {
+        self.sizes = sizes
+        model = sizes[0]
         self.folder = folder ?? URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "app.spaceleap.Spaceleap").appending(path: "Models")
+        refresh()
+    }
+
+    /// Looks at what is on this Mac now. Any fitting size that is already here is better than another download.
+    func refresh() {
+        guard work == nil else { return }
+        let own = sizes.first { Self.bytes(of: place(of: $0)) == $0.bytes }
+        let copy = own == nil ? sizes.lazy.compactMap { size in SharedModels.copy(of: size).map { (size, $0) } }.first : nil
+        shared = copy?.1
+        model = own ?? copy?.0 ?? sizes.first { Self.bytes(of: place(of: $0).appendingPathExtension("partial")) > 0 } ?? sizes[0]
+        if case .failed = state, own == nil, copy == nil { return }
         state = resting
     }
 
-    private var whole: URL { folder.appending(path: model.file) }
+    private func place(of model: SpeechModel) -> URL { folder.appending(path: model.file) }
+    private var whole: URL { place(of: model) }
     private var partial: URL { whole.appendingPathExtension("partial") }
 
     /// The model, once it is complete and checked.
-    var file: URL? { state == .ready ? whole : nil }
+    var file: URL? { state == .ready ? shared ?? whole : nil }
     var size: String { model.bytes.formatted(.byteCount(style: .file)) }
 
     private static func bytes(of file: URL) -> Int64 {
@@ -38,7 +55,7 @@ import Observation
     }
 
     private var resting: State {
-        if Self.bytes(of: whole) == model.bytes { return .ready }
+        if shared != nil || Self.bytes(of: whole) == model.bytes { return .ready }
         let part = Self.bytes(of: partial)
         return part > 0 ? .paused(Double(part) / Double(model.bytes)) : .missing
     }
@@ -68,14 +85,18 @@ import Observation
 
     func pause() { work?.cancel() }
 
+    /// Removes what was downloaded here.
     func remove() {
         work?.cancel()
         let running = work
         Task {
             await running?.value
             await Transcriber.shared.unload()
-            try? FileManager.default.removeItem(at: folder)
-            state = resting
+            for size in sizes {
+                try? FileManager.default.removeItem(at: place(of: size))
+                try? FileManager.default.removeItem(at: place(of: size).appendingPathExtension("partial"))
+            }
+            refresh()
         }
     }
 

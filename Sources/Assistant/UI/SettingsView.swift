@@ -182,24 +182,58 @@ private struct TimingRows: View {
 
 private struct RecognitionSection: View {
     @Bindable var model: AppModel
-    let store: ModelStore
+
+    private typealias Recogniser = VoiceSettings.Recogniser
+    private var library: SpeechLibrary { model.speechModels }
+    private var choice: Recogniser { model.settings.voice.recogniser }
 
     var body: some View {
         Section {
             Picker("Understand speech with", selection: $model.settings.voice.recogniser) {
-                Text("Apple").tag(VoiceSettings.Recogniser.apple)
-                Text("Cohere Transcribe 2").tag(VoiceSettings.Recogniser.cohere)
+                Text("Apple").tag(Recogniser.apple)
+                Text(label("Cohere Transcribe 2", library.cohere)).tag(Recogniser.cohere)
+                Text(label("Cohere 2 Nano", library.nano)).tag(Recogniser.nano)
+                if !others.isEmpty {
+                    Section("Found on this Mac") { ForEach(others, id: \.path) { Text($0.name).tag(Recogniser.found($0.path)) } }
+                }
             }
-            // Stays visible while there is something to remove.
-            if model.settings.voice.recogniser == .cohere || store.state != .missing { download }
+            if let store = library.store(for: choice) { DownloadRow(store: store) }
+            if case .found(let path) = choice { found(path) }
         } header: { Text("Recognition").font(.ui(13, .semibold)) } footer: {
-            if model.settings.voice.recogniser == .apple { Note("Works without a download. Cohere Transcribe 2 is better with names and accents.") }
-            else if !model.settings.voice.usesCohere { Text("Cohere Transcribe 2 is used for English only. Your language is understood with Apple.").font(.ui(12)).foregroundStyle(Theme.warning) }
-            else { Note("Runs on this Mac, and uses about \(store.size) of memory while listening. Until it is ready, Apple is used.") }
+            if choice == .apple { Note("Apple works without a download. The others are better with names and accents.") }
+            else if !model.settings.voice.usesModel { Text("This model is used for English only. Your language is understood with Apple.").font(.ui(12)).foregroundStyle(Theme.warning) }
+            else { Note("Runs on this Mac. Until the model is ready, Apple is used.") }
         }
+        .task { await library.scan() }
     }
 
-    private var download: some View {
+    /// The chosen file stays in the list even when it is gone, so it is clear what was chosen.
+    private var others: [(name: String, path: String)] {
+        var list = library.found.map { (name: $0.name, path: $0.file.path) }
+        if case .found(let path) = choice, !list.contains(where: { $0.path == path }) {
+            list.append((name: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, path: path))
+        }
+        return list
+    }
+
+    private func label(_ name: String, _ store: ModelStore) -> String { store.state == .ready ? name : "\(name) (\(store.size))" }
+
+    @ViewBuilder private func found(_ path: String) -> some View {
+        let file = URL(fileURLWithPath: path), size = SharedModels.size(of: file.resolvingSymlinksInPath())
+        LabeledContent {
+            if size > 0 { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+        } label: {
+            Text("Speech model")
+            if size > 0 { Note("Ready, \(size.formatted(.byteCount(style: .file))), downloaded by another app") }
+            else { Text("This model is no longer on this Mac. Apple is used.").font(.ui(12)).foregroundStyle(Theme.warning) }
+        }
+    }
+}
+
+private struct DownloadRow: View {
+    let store: ModelStore
+
+    var body: some View {
         LabeledContent {
             HStack {
                 switch store.state {
@@ -209,20 +243,22 @@ private struct RecognitionSection: View {
                     Button("Remove") { store.remove() }
                     Button("Resume") { store.download() }
                 case .checking: ProgressView().controlSize(.small)
-                case .ready: Button("Remove") { store.remove() }
+                case .ready:
+                    if let file = store.shared { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+                    else { Button("Remove") { store.remove() } }
                 case .failed: Button("Try Again") { store.download() }
                 }
             }
         } label: {
             Text("Speech model")
             switch store.state {
-            case .missing: Note("\(store.size), chosen for this Mac's memory")
+            case .missing: Note("\(store.size) download")
             case .downloading(let share):
                 ProgressView(value: share).tint(Theme.accent).frame(maxWidth: 260)
                 Note(progress(share)).monospacedDigit()
             case .paused(let share): Note("Paused at \(progress(share))").monospacedDigit()
             case .checking: Note("Checking the download")
-            case .ready: Note("Ready, \(store.size)")
+            case .ready: Note(store.shared == nil ? "Ready, \(store.size)" : "Ready, \(store.size), already on this Mac")
             case .failed(let problem): Text(problem).font(.ui(12)).foregroundStyle(Theme.warning)
             }
         }
@@ -248,7 +284,7 @@ private struct VoicePage: View {
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
 
-        RecognitionSection(model: model, store: model.speechModel)
+        RecognitionSection(model: model)
 
         Section {
             switch model.learner.state {

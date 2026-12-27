@@ -33,8 +33,16 @@ Nano invented a sentence from silence. No Cohere model takes a list of names, an
 - Cohere is used for English only. Other languages keep Apple.
 - The model is unloaded after 5 idle minutes (call).
 
+## Models already on the Mac (approved 2026-12-27)
+- Apps share the Hugging Face folder (`~/.cache/huggingface/hub`, or `HF_HOME`). An exact copy of Cohere 2 or Nano there is used in place. Finished files are
+  named after their checksum, so checking is instant. Any size that fits the Mac's memory is better than a download.
+- Other models there that the engine can run and that know English are listed under "Found on this Mac". Each file's description is read in a helper process.
+- Files of other apps are never changed or removed. If one disappears, Apple takes over.
+- Cohere 2 Nano (528 MB) is the smaller download. Phrases with less than 0.12 s of speech are dropped, because small models make up words for them.
+- Models that take a list of names, such as Parakeet, get the names of apps and sites.
+
 ## Not in this work
-Hindi and Gujarati, which Cohere 2 doesn't know. Reusing Handy's own copy of the model.
+Hindi and Gujarati, which Cohere 2 doesn't know. They follow separately.
 
 ## Still to check with the user
 Accuracy on the user's real voice through our microphone, whose echo cancellation may cost some accuracy, and Q4 against Q8.

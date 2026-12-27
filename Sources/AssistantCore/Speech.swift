@@ -83,27 +83,35 @@ public enum SpokenTidy {
     private static func isRepeatable(_ word: String) -> Bool { word.count > 1 && !numbers.contains(word) && !word.contains(where: \.isNumber) }
 }
 
-/// The recognition model offered for download.
+/// A recognition model that can be downloaded.
 public struct SpeechModel: Sendable, Equatable {
+    /// The owner and name of the place it comes from on Hugging Face.
+    public let source: String
+    public let revision: String
     public let file: String
     public let bytes: Int64
     public let sha256: String
 
-    public init(file: String, bytes: Int64, sha256: String) {
+    public init(source: String, revision: String, file: String, bytes: Int64, sha256: String) {
+        self.source = source
+        self.revision = revision
         self.file = file
         self.bytes = bytes
         self.sha256 = sha256
     }
 
-    public var address: URL {
-        URL(string: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/\(file)")!
-    }
+    public var address: URL { URL(string: "https://huggingface.co/\(source)/resolve/\(revision)/\(file)")! }
 
-    public static let full = SpeechModel(file: "cohere-transcribe-2.0-Q8_0.gguf", bytes: 2_352_361_856, sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")
-    public static let small = SpeechModel(file: "cohere-transcribe-2.0-Q4_K_M.gguf", bytes: 1_404_711_296, sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890")
+    private static let cohere = "handy-computer/cohere-transcribe-2.0-gguf", cohereRevision = "c5ee570b152bafdede71a08da15a10526d889209"
+    public static let full = SpeechModel(source: cohere, revision: cohereRevision, file: "cohere-transcribe-2.0-Q8_0.gguf",
+                                         bytes: 2_352_361_856, sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")
+    public static let small = SpeechModel(source: cohere, revision: cohereRevision, file: "cohere-transcribe-2.0-Q4_K_M.gguf",
+                                          bytes: 1_404_711_296, sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890")
+    public static let nano = SpeechModel(source: "handy-computer/cohere-transcribe-2.0-nano-gguf", revision: "e964315c3683c5c767418452ccce0819f455ac11",
+                                         file: "cohere-transcribe-2.0-nano-Q8_0.gguf", bytes: 527_797_280, sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89")
 
-    /// The larger one needs over 2 GB while listening, too much for a Mac with 8 GB.
-    public static func recommended(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> SpeechModel { memory >= 16 << 30 ? full : small }
+    /// The sizes that suit this Mac, the better one first. The larger needs over 2 GB while listening, too much for a Mac with 8 GB.
+    public static func fitting(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> [SpeechModel] { memory >= 16 << 30 ? [full, small] : [small] }
 
     public static func knows(_ locale: Locale) -> Bool { locale.language.languageCode?.identifier == "en" }
 }
