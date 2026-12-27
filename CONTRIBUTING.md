@@ -37,6 +37,9 @@ Xcode is not required. Its macros aren't available without it, so views use `@Lo
 A request goes like this: simple ones are answered by a `LocalPlan`. Otherwise `TaskRunner` reads the screen, asks the model, and
 carries out its commands one by one as they arrive. `RiskRules` checks every step first.
 
+Speech goes through `SpeechEngine`. Silero (`SpeechDetector`) finds the phrases, and a `PhraseReader` turns each one into words: Apple's
+recogniser, or the optional Cohere model, which runs in a second copy of the app (`Transcriber`) so that a fault there can't close it.
+
 ## Before you open a pull request
 
 - Run `./scripts/test.sh`, and add a test for what you changed in the core.

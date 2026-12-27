@@ -4,6 +4,8 @@ import SwiftUI
 
 // A second copy of the app that only runs one drawing program and leaves.
 if CommandLine.arguments.dropFirst().first == DrawingProcess.argument { DrawingProcess.serve() }
+// Another one that only holds the speech model.
+if CommandLine.arguments.dropFirst().first == TranscriberProcess.argument { TranscriberProcess.serve() }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel!

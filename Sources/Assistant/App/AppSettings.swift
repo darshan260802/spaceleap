@@ -53,6 +53,12 @@ struct VoiceSettings: Codable, Equatable {
     var speaksReplies = false
     /// Listen only to the voice that was learned.
     var onlyMe = false
+    var recogniser = Recogniser.apple
+
+    enum Recogniser: String, Codable { case apple, cohere }
+
+    /// The downloaded model knows English only. Other languages stay with Apple's recogniser.
+    var usesCohere: Bool { recogniser == .cohere && SpeechModel.knows(locale) }
 
     init() {}
 
@@ -63,6 +69,7 @@ struct VoiceSettings: Codable, Equatable {
         approvesByVoice = (try? saved.decode(Bool.self, forKey: .approvesByVoice)) ?? false
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
+        recogniser = (try? saved.decode(Recogniser.self, forKey: .recogniser)) ?? .apple
     }
 
     var locale: Locale { language.isEmpty ? .current : Locale(identifier: language) }

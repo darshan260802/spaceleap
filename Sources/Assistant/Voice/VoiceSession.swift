@@ -17,22 +17,24 @@ enum ListeningState: Equatable {
     private(set) var level: Float = 0
 
     @ObservationIgnored var onBegan: () -> Void = {}
-    @ObservationIgnored var onTurn: (String, ContinuousClock.Instant, SpeakerCheck.Verdict) -> Void = { _, _, _ in }
+    @ObservationIgnored var onTurn: (SpokenWords) -> Void = { _ in }
+    /// Whether words said now would still belong to the request before them.
+    @ObservationIgnored var continues: () -> Bool = { false }
     @ObservationIgnored private let microphone = Microphone()
     @ObservationIgnored private var engine: SpeechEngine?
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var lastLevel = ContinuousClock.now
 
-    /// With a profile, only that voice is listened to.
-    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?) {
+    /// With a profile, only that voice is listened to. With `usesCohere`, the downloaded model is used once it is ready.
+    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesCohere: Bool) {
         guard !state.isActive else { return }
         session += 1
         let id = session
         state = .starting
         words = ""
         starting = Task {
-            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile) }
+            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, usesCohere: usesCohere) }
             catch {
                 guard id == session else { return }
                 stop()
@@ -53,14 +55,14 @@ enum ListeningState: Equatable {
         level = 0
     }
 
-    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?) async throws {
+    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesCohere: Bool) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
         }
         guard id == session else { return }
         let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile) }.value
         guard id == session else { return }
-        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice) { [weak self] signal in
+        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesCohere: usesCohere, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, id) }
         }
         self.engine = engine
@@ -93,9 +95,9 @@ enum ListeningState: Equatable {
         switch signal {
         case .began: onBegan()
         case .words(let text): words = text
-        case .turn(let text, let quietSince, let verdict):
+        case .turn(let spoken):
             words = ""
-            onTurn(text, quietSince, verdict)
+            onTurn(spoken)
         case .failed(let message):
             stop()
             state = .failed(message)

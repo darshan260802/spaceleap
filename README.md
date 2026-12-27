@@ -135,9 +135,10 @@ Or [build it yourself](#build-from-source).
 ### I allowed a permission, but Spaceleap says it's missing
 Quit and reopen Spaceleap. If that doesn't help, remove it from the list in System Settings > Privacy & Security, then add it again.
 
-### It gets a name wrong
-Spaceleap compares unusual words with the names of your apps and popular sites by their sound, but it can still miss some. Choose your own
-kind of English, or another language, under **Settings > Voice**, or type the request.
+### It mishears me
+Under **Settings > Voice**, choose your own kind of English or another language. For English you can also switch Recognition to **Cohere
+Transcribe 2**, which copes better with names and accents. It is an extra download of 1.4 or 2.35 GB, depending on your Mac's memory, and
+runs on your Mac. Spaceleap also compares unusual words with the names of your apps and popular sites by their sound.
 
 ### It points at the wrong thing
 That is usually the model. Press **Test Connection** to see whether yours points accurately, or try a stronger one.
@@ -155,7 +156,8 @@ defaults delete app.spaceleap.Spaceleap
 
 ## Build from source
 
-Needs Apple's Command Line Tools (`xcode-select --install`). Xcode is not required, and there are no other dependencies.
+Needs Apple's Command Line Tools (`xcode-select --install`). Xcode is not required. The first build downloads
+the speech engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and checks it.
 
 ```sh
 git clone https://github.com/darshan260802/spaceleap.git
@@ -176,5 +178,6 @@ Bug reports and ideas are welcome in [Issues](https://github.com/darshan260802/s
 
 Spaceleap is available under the [MIT licence](LICENSE).
 
-It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`) and the CAM++ voice model from
-3D-Speaker (Apache License 2.0, in `Resources/Voice`). Spaceleap is not affiliated with Apple, OpenAI or Anthropic.
+It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`), the CAM++ voice model from 3D-Speaker
+(Apache License 2.0), Silero VAD and transcribe.cpp (MIT, all in `Resources/Voice`). The optional speech model is Cohere Transcribe 2
+(Apache License 2.0), downloaded from Hugging Face. Spaceleap is not affiliated with Apple, OpenAI, Anthropic or Cohere.

@@ -180,6 +180,59 @@ private struct TimingRows: View {
 
 // MARK: Voice
 
+private struct RecognitionSection: View {
+    @Bindable var model: AppModel
+    let store: ModelStore
+
+    var body: some View {
+        Section {
+            Picker("Understand speech with", selection: $model.settings.voice.recogniser) {
+                Text("Apple").tag(VoiceSettings.Recogniser.apple)
+                Text("Cohere Transcribe 2").tag(VoiceSettings.Recogniser.cohere)
+            }
+            // Stays visible while there is something to remove.
+            if model.settings.voice.recogniser == .cohere || store.state != .missing { download }
+        } header: { Text("Recognition").font(.ui(13, .semibold)) } footer: {
+            if model.settings.voice.recogniser == .apple { Note("Works without a download. Cohere Transcribe 2 is better with names and accents.") }
+            else if !model.settings.voice.usesCohere { Text("Cohere Transcribe 2 is used for English only. Your language is understood with Apple.").font(.ui(12)).foregroundStyle(Theme.warning) }
+            else { Note("Runs on this Mac, and uses about \(store.size) of memory while listening. Until it is ready, Apple is used.") }
+        }
+    }
+
+    private var download: some View {
+        LabeledContent {
+            HStack {
+                switch store.state {
+                case .missing: Button("Download") { store.download() }
+                case .downloading: Button("Pause") { store.pause() }
+                case .paused:
+                    Button("Remove") { store.remove() }
+                    Button("Resume") { store.download() }
+                case .checking: ProgressView().controlSize(.small)
+                case .ready: Button("Remove") { store.remove() }
+                case .failed: Button("Try Again") { store.download() }
+                }
+            }
+        } label: {
+            Text("Speech model")
+            switch store.state {
+            case .missing: Note("\(store.size), chosen for this Mac's memory")
+            case .downloading(let share):
+                ProgressView(value: share).tint(Theme.accent).frame(maxWidth: 260)
+                Note(progress(share)).monospacedDigit()
+            case .paused(let share): Note("Paused at \(progress(share))").monospacedDigit()
+            case .checking: Note("Checking the download")
+            case .ready: Note("Ready, \(store.size)")
+            case .failed(let problem): Text(problem).font(.ui(12)).foregroundStyle(Theme.warning)
+            }
+        }
+    }
+
+    private func progress(_ share: Double) -> String {
+        "\(Int64(Double(store.model.bytes) * share).formatted(.byteCount(style: .file))) of \(store.size)"
+    }
+}
+
 private struct VoicePage: View {
     @Bindable var model: AppModel
     @LocalState private var languages: [Locale] = []
@@ -194,6 +247,8 @@ private struct VoicePage: View {
             Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies).tint(Theme.track)
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
+
+        RecognitionSection(model: model, store: model.speechModel)
 
         Section {
             switch model.learner.state {

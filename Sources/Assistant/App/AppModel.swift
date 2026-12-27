@@ -49,6 +49,7 @@ enum TestState: Equatable {
     let voice = VoiceSession()
     let learned = LearnedTasks()
     let learner = VoiceLearner()
+    let speechModel = ModelStore()
     private(set) var voiceProfile: VoiceProfile?
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
@@ -80,6 +81,8 @@ enum TestState: Equatable {
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
+    /// False once a part of the request was typed.
+    @ObservationIgnored private var isAllSpoken = false
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
     @ObservationIgnored private var pauseLength = Duration.milliseconds(550)
     /// The browser Spaceleap last worked in, for requests like "play the first one" made from another app.
@@ -97,7 +100,14 @@ enum TestState: Equatable {
     init(hooks: DesktopHooks) {
         desktop = LiveDesktop(hooks: hooks)
         voice.onBegan = { [weak self] in self?.speechBegan() }
-        voice.onTurn = { [weak self] in self?.heard($0, since: $1, from: $2) }
+        voice.onTurn = { [weak self] in self?.heard($0) }
+        voice.continues = { [weak self] in
+            guard let self else { return false }
+            return phase.isRunning && spoken.isOpen && isAllSpoken
+        }
+        speechModel.onReady = { [weak self] in
+            if self?.isListening == true { self?.prepareSpeechModel() }
+        }
     }
 
     func start() {
@@ -151,7 +161,7 @@ enum TestState: Equatable {
     }
 
     /// Routes typed or spoken words to whatever needs them now.
-    @discardableResult private func deliver(_ text: String) -> Bool {
+    @discardableResult private func deliver(_ text: String, isSpoken: Bool = false, whole: String? = nil) -> Bool {
         permissions.refresh()
         if case .asking = phase { answer(text); return true }
         if !phase.isRunning, let greeting = Greeting.reply(to: text) {
@@ -161,7 +171,8 @@ enum TestState: Equatable {
             return true
         }
         guard phase.isRunning || blocker == nil else { return false }
-        switch spoken.add(text, isRunning: phase.isRunning) {
+        isAllSpoken = isSpoken && (isAllSpoken || !phase.isRunning)
+        switch spoken.add(text, whole: isAllSpoken ? whole : nil, isRunning: phase.isRunning) {
         case .start(let request):
             if phase.isRunning { abandonRun() }
             begin(request)
@@ -338,14 +349,23 @@ enum TestState: Equatable {
         guard !isListening else { return }
         speaker.stop()
         hint = nil
-        voice.start(locale: settings.voice.locale, vocabulary: ["\(Brand.name)"] + AppIndex.names().prefix(150), profile: settings.voice.onlyMe ? voiceProfile : nil)
+        prepareSpeechModel()
+        voice.start(locale: settings.voice.locale, vocabulary: ["\(Brand.name)"] + AppIndex.names().prefix(150), profile: settings.voice.onlyMe ? voiceProfile : nil,
+                    usesCohere: settings.voice.usesCohere)
         _ = watchInput()
         waitForSpeech()
+    }
+
+    /// Loads the downloaded model if it is chosen and there. Apple's recogniser listens until it is ready.
+    private func prepareSpeechModel() {
+        guard settings.voice.usesCohere, let file = speechModel.file else { return }
+        Task { await Transcriber.shared.prepare(file) }
     }
 
     func stopListening() {
         silence?.cancel()
         voice.stop()
+        Task { await Transcriber.shared.rest() }
         let runner = runner
         pauseCheck?.cancel()
         Task {
@@ -384,12 +404,13 @@ enum TestState: Equatable {
         if !phase.isRunning, blocker == nil { Task { await desktop.prepare() } }
     }
 
-    private func heard(_ text: String, since quiet: ContinuousClock.Instant, from verdict: SpeakerCheck.Verdict) {
+    private func heard(_ words: SpokenWords) {
+        let text = words.text, verdict = words.verdict
         if verdict == .stranger {
             // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
             if !phase.isRunning { letPass("That wasn’t your voice") }
         } else { waitForSpeech() }
-        if !text.isEmpty { metrics.record(.voice, since: quiet) }
+        if !text.isEmpty { metrics.record(.voice, since: words.quietSince) }
         let runner = runner
         defer {
             Task { await runner?.release("speaking") }
@@ -422,7 +443,7 @@ enum TestState: Equatable {
                     await runner?.steer(request)
                     decide(false)
                 }
-            } else { deliver(request) }
+            } else { deliver(request, isSpoken: true, whole: words.whole) }
         }
     }
 

@@ -5,7 +5,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 swift build -c release --product Assistant
-BIN="$(swift build -c release --show-bin-path)/Assistant"
+PRODUCTS="$(swift build -c release --show-bin-path)"
+BIN="$PRODUCTS/Assistant"
 NAME="$(plutil -extract CFBundleName raw Resources/Info.plist)"
 APP="dist/$NAME.app"
 rm -rf "$APP"
@@ -15,11 +16,20 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 cp -R Resources/Voice "$APP/Contents/Resources/Voice"
+# The speech engine. Only the part for this kind of Mac, and without its headers.
+ENGINE="$APP/Contents/Frameworks/CTranscribe.framework"
+mkdir -p "$APP/Contents/Frameworks"
+cp -R "$PRODUCTS/CTranscribe.framework" "$ENGINE"
+rm -rf "$ENGINE/Headers" "$ENGINE/Modules" "$ENGINE/Versions/A/Headers" "$ENGINE/Versions/A/Modules"
+if lipo -archs "$ENGINE/Versions/A/CTranscribe" | grep -q ' '; then
+    lipo "$ENGINE/Versions/A/CTranscribe" -thin "$(uname -m)" -output "$ENGINE/Versions/A/CTranscribe"
+fi
 SIGN="${SIGN_ID:-}"
 if [ -z "$SIGN" ]; then
     SIGN="-"
     if security find-identity -p codesigning | grep -q '"Spaceleap"'; then SIGN="Spaceleap"; fi
 fi
+codesign --force --sign "$SIGN" "$ENGINE"
 codesign --force --sign "$SIGN" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"

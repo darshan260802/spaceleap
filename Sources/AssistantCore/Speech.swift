@@ -1,0 +1,109 @@
+import Foundation
+
+/// Decides when someone is speaking from how likely each moment is to be speech, which tells a voice from a fan or typing.
+public struct SpeechGate: Sendable {
+    public private(set) var isOpen = false
+    /// How long it has been quiet while a phrase is open, in seconds.
+    public private(set) var quietFor = 0.0
+    private let pause: Double
+    private var spoken = 0.0
+    private var openFor = 0.0
+
+    /// The recogniser reads at most this much in one piece.
+    static let longest = 30.0
+
+    public init(pause: Double = 0.28) { self.pause = pause }
+
+    public static func isSpeech(_ probability: Double) -> Bool { probability >= 0.5 }
+
+    public mutating func hear(probability: Double, seconds: Double) -> VoiceGate.Event? {
+        guard isOpen else {
+            spoken = Self.isSpeech(probability) ? spoken + seconds : 0
+            guard spoken >= 0.06 else { return nil }
+            isOpen = true
+            quietFor = 0
+            openFor = 0
+            return .began
+        }
+        openFor += seconds
+        // Voices dip within words, so it takes less to stay open than to open.
+        quietFor = probability < 0.35 ? quietFor + seconds : 0
+        guard quietFor >= pause || openFor >= Self.longest else { return nil }
+        isOpen = false
+        spoken = 0
+        return .ended
+    }
+}
+
+/// Takes out what people say while thinking: "umm", "hmm" and words said twice. Corrections such as "no, wait" stay.
+public enum SpokenTidy {
+    private static let sounds: Set<String> = ["um", "umm", "ummm", "uh", "uhh", "uhhh", "uhm", "erm", "ehm", "hm", "hmm", "hmmm", "mm", "mmm", "mmmm", "mhm", "mmhmm"]
+    /// These are also words, so they only count when set apart by a comma or a full stop.
+    private static let doubtful: Set<String> = ["hum", "ah", "ahh", "eh", "er"]
+    /// Said twice, these are always a stumble.
+    private static let small: Set<String> = ["the", "a", "an", "to", "and", "of", "my", "i", "for", "with"]
+    private static let numbers: Set<String> = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "twenty", "thirty", "forty", "fifty",
+        "sixty", "seventy", "eighty", "ninety", "hundred", "thousand",
+    ]
+
+    public static func tidy(_ text: String) -> String {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var kept: [String] = []
+        for word in words {
+            let plain = core(word), last = kept.last.map(core) ?? ""
+            let isMeasure = plain == "mm" && last.last?.isNumber == true
+            if (sounds.contains(plain) && !isMeasure) || (doubtful.contains(plain) && ending(word) != "") {
+                // The sentence still ends where it ended.
+                if let end = ending(word).last, end != ",", let previous = kept.popLast() { kept.append(bare(previous) + String(end)) }
+                continue
+            }
+            if let previous = kept.last, !plain.isEmpty, plain == last, small.contains(plain) || (isRepeatable(plain) && (previous.hasSuffix(",") || (previous.hasSuffix(".") && word.first?.isLowercase == true))) {
+                kept[kept.count - 1] = bare(previous) + ending(word)
+                continue
+            }
+            // Taking a sound out can leave "and, check".
+            if let previous = kept.last, previous.hasSuffix(","), small.contains(last) { kept[kept.count - 1] = bare(previous) }
+            kept.append(word)
+        }
+        let result = kept.joined(separator: " ")
+        return words.first?.first?.isUppercase == true ? result.prefix(1).uppercased() + result.dropFirst() : result
+    }
+
+    /// Requests to type something are read word for word.
+    public static func wantsExactWords(_ text: String) -> Bool {
+        let text = text.lowercased()
+        return text.hasPrefix("type ") || text.hasPrefix("dictate ") || ["and type ", "then type ", "word for word", "exactly as i say"].contains { text.contains($0) }
+    }
+
+    private static func core(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" } }
+    private static func ending(_ word: String) -> String { String(word.reversed().prefix { ",.!?…".contains($0) }.reversed()) }
+    private static func bare(_ word: String) -> String { String(word.dropLast(ending(word).count)) }
+    /// "Twenty, twenty" and "B, B" are meant.
+    private static func isRepeatable(_ word: String) -> Bool { word.count > 1 && !numbers.contains(word) && !word.contains(where: \.isNumber) }
+}
+
+/// The recognition model offered for download.
+public struct SpeechModel: Sendable, Equatable {
+    public let file: String
+    public let bytes: Int64
+    public let sha256: String
+
+    public init(file: String, bytes: Int64, sha256: String) {
+        self.file = file
+        self.bytes = bytes
+        self.sha256 = sha256
+    }
+
+    public var address: URL {
+        URL(string: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/\(file)")!
+    }
+
+    public static let full = SpeechModel(file: "cohere-transcribe-2.0-Q8_0.gguf", bytes: 2_352_361_856, sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")
+    public static let small = SpeechModel(file: "cohere-transcribe-2.0-Q4_K_M.gguf", bytes: 1_404_711_296, sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890")
+
+    /// The larger one needs over 2 GB while listening, too much for a Mac with 8 GB.
+    public static func recommended(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> SpeechModel { memory >= 16 << 30 ? full : small }
+
+    public static func knows(_ locale: Locale) -> Bool { locale.language.languageCode?.identifier == "en" }
+}

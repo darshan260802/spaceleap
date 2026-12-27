@@ -116,11 +116,19 @@ public struct SpokenRequest: Sendable, Equatable {
 
     public init() {}
 
-    public mutating func add(_ words: String, isRunning: Bool) -> Next {
+    /// Whether words said now would still belong to this request.
+    public var isOpen: Bool { !text.isEmpty && !hasActed }
+
+    /// `whole` is the request so far including these words, when it was read again in one piece.
+    public mutating func add(_ words: String, whole: String? = nil, isRunning: Bool) -> Next {
         guard isRunning, !text.isEmpty else {
             text = words
             hasActed = false
             return .start(words)
+        }
+        if !hasActed, let whole, !whole.isEmpty {
+            text = whole
+            return .start(text)
         }
         text = SpokenTurn.join(text, words)
         return hasActed ? .steer(words) : .start(text)
