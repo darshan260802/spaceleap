@@ -2,19 +2,35 @@ import Foundation
 
 /// Decides whether a phrase came from the person whose voice was learned.
 ///
-/// The limits come from a test with 26 people reading different sentences, in quiet and with others talking behind them.
-/// They lean toward the user: turning them away is more annoying than now and then hearing someone else.
+/// The limits come from 18 men with the same accent on the same microphone, which is what two people at one Mac sound like. Measured on
+/// readers of audiobooks, each with a microphone of their own, others seemed far less alike, and limits set by that let 88% of them in.
 public enum SpeakerCheck {
-    public enum Verdict: Sendable, Equatable { case user, sure, stranger }
+    /// `unclear` when too little was said to tell.
+    public enum Verdict: Sendable, Equatable { case unclear, user, sure, stranger }
 
     /// Seconds of actual speech, and the least likeness accepted for it. Short words carry little of a voice.
-    private static let limits: [(seconds: Double, likeness: Double)] = [(0.6, 0.08), (1, 0.16), (1.5, 0.2), (2, 0.24), (3, 0.31), (4, 0.34)]
+    private static let limits: [(seconds: Double, likeness: Double)] = [(0.4, 0.3), (0.5, 0.34), (0.8, 0.42), (1, 0.44), (1.5, 0.46), (2, 0.48), (3, 0.5)]
 
-    public static func judge(likeness: Double, seconds: Double) -> Verdict {
-        guard seconds >= limits[0].seconds else { return .user }
-        let limit = limit(for: seconds)
+    /// How alike a voice must be. A cold, another room or sitting further away make a voice less like itself.
+    public enum Strictness: String, Codable, Sendable, CaseIterable {
+        case relaxed, balanced, strict
+
+        /// Taken off the limits. At the same Mac, balanced lets in about one phrase in four from somebody else and strict one in ten.
+        /// Two or three metres away the user is turned away one time in twenty with balanced and one in six with strict.
+        var ease: Double {
+            switch self {
+            case .relaxed: 0.12
+            case .balanced: 0.06
+            case .strict: 0
+            }
+        }
+    }
+
+    public static func judge(likeness: Double, seconds: Double, strictness: Strictness = .strict) -> Verdict {
+        guard seconds >= limits[0].seconds else { return .unclear }
+        let limit = limit(for: seconds) - strictness.ease
         if likeness < limit { return .stranger }
-        return likeness >= limit + 0.14 && seconds >= 0.8 ? .sure : .user
+        return likeness >= limit + 0.1 && seconds >= 0.8 ? .sure : .user
     }
 
     static func limit(for seconds: Double) -> Double {

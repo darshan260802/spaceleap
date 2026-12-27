@@ -8,11 +8,20 @@ struct LauncherView: View {
     var takeKeyboard: () -> Void
     var giveBackKeyboard: () -> Void
     var resized: (CGSize) -> Void
+    var move: (CGVector) -> Void
+    var dropped: () -> Void
+    var putBack: () -> Void
     @FocusState private var isFocused: Bool
     @LocalState private var isTyping: Bool
+    @LocalState private var isUnderPointer = false
+    @LocalState private var isFree = false
+    @LocalState private var shake: CGFloat = 0
 
     init(model: AppModel, isTyping: Bool = false, dismiss: @escaping () -> Void, takeKeyboard: @escaping () -> Void, giveBackKeyboard: @escaping () -> Void,
-         resized: @escaping (CGSize) -> Void) {
+         resized: @escaping (CGSize) -> Void, move: @escaping (CGVector) -> Void = { _ in }, dropped: @escaping () -> Void = {}, putBack: @escaping () -> Void = {}) {
+        self.move = move
+        self.dropped = dropped
+        self.putBack = putBack
         self.model = model
         self.dismiss = dismiss
         self.takeKeyboard = takeKeyboard
@@ -38,6 +47,17 @@ struct LauncherView: View {
         .background { Sky(mood: mood, isPaused: !model.isOnScreen).opacity(0.86).clipShape(.rect(cornerRadius: 31)) }
         .glassEffect(.regular, in: .rect(cornerRadius: 31))
         .overlay { RoundedRectangle(cornerRadius: 31).strokeBorder(Theme.horizon, lineWidth: 1).allowsHitTesting(false) }
+        .overlay { ListeningGlow(isOn: isListening, level: model.voice.level, radius: 31).allowsHitTesting(false) }
+        .overlay(alignment: .top) { MoveHandle(isShown: isUnderPointer, isFree: $isFree, move: move, drop: dropped, reset: putBack) }
+        .scaleEffect(isFree ? 1.015 : 1)
+        .offset(x: shake)
+        .onHover { isUnderPointer = $0 }
+        .onChange(of: isFree) { _, free in
+            guard free else { return }
+            // A short shake says that it is loose now.
+            shake = -5
+            withAnimation(.spring(duration: 0.45, bounce: 0.85)) { shake = 0 }
+        }
         // The pill is a window into space, so it stays dark on a light desktop too.
         .environment(\.colorScheme, .dark)
         .padding(14)
@@ -89,7 +109,7 @@ struct LauncherView: View {
             case .failed(let problem): line(Text(problem).foregroundStyle(Theme.faint), limit: 3)
             case .downloading: line(Text("Getting your language ready…").foregroundStyle(Theme.faint))
             case .starting, .on: line(Text("Where to?").foregroundStyle(Theme.faint))
-            case .off: line(Text("Ready to leap").foregroundStyle(Theme.faint))
+            case .off: line(Text(model.talkHint ?? "Ready to leap").foregroundStyle(Theme.faint))
             }
         }
     }

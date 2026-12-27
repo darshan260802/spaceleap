@@ -100,6 +100,18 @@ private struct GeneralPage: View {
                 .labelsHidden().lineLimit(4...8)
         } header: { Text("Custom instructions").font(.ui(13, .semibold)) }
 
+        if model.updater.isAvailable {
+            Section {
+                Toggle("Look for new versions", isOn: $model.settings.updates.checks).tint(Theme.track)
+                Toggle(isOn: $model.settings.updates.installs) {
+                    Text("Install them by itself")
+                    Note("Waits until nothing is running, then reopens.")
+                }
+                .tint(Theme.track).disabled(!model.settings.updates.checks)
+                LabeledContent("Version \(Updater.current?.description ?? "")") { Button("Check Now") { model.updater.check(byHand: true) } }
+            } header: { Text("Updates").font(.ui(13, .semibold)) } footer: { Note("Looks on GitHub when \(Brand.name) opens and once a day. Nothing about you is sent.") }
+        }
+
         Section { PermissionRows(permissions: model.permissions) } header: { Text("Permissions").font(.ui(13, .semibold)) }
 
         Section {
@@ -198,6 +210,14 @@ private struct RecognitionSection: View {
                     Section("Found on this Mac") { ForEach(others, id: \.path) { Text($0.name).tag(Recogniser.found($0.path)) } }
                 }
             }
+            if let better {
+                LabeledContent {
+                    Button("Use It") { model.settings.voice.recogniser = better.choice }
+                } label: {
+                    Text("\(better.name) is already on this Mac")
+                    Note("It makes far fewer mistakes than Apple with accents and names.")
+                }
+            }
             if let store = library.store(for: choice) { DownloadRow(store: store) }
             if case .found(let path) = choice { found(path) }
             Picker("Also understand", selection: $model.settings.voice.namesLanguage) {
@@ -217,6 +237,13 @@ private struct RecognitionSection: View {
             }
         }
         .task { await library.scan() }
+    }
+
+    /// A better model that needs no download, while Apple's is in use.
+    private var better: (name: String, choice: Recogniser)? {
+        guard choice == .apple, SpeechModel.knows(model.settings.voice.locale) else { return nil }
+        if library.cohere.state == .ready { return ("Cohere Transcribe 2", .cohere) }
+        return library.nano.state == .ready ? ("Cohere 2 Nano", .nano) : nil
     }
 
     /// The chosen file stays in the list even when it is gone, so it is clear what was chosen.
@@ -281,13 +308,81 @@ private struct DownloadRow: View {
     }
 }
 
+private struct WakeSection: View {
+    @Bindable var model: AppModel
+
+    private var problem: String? { model.settings.voice.wakes ? WakePhrase.problem(with: model.settings.voice.wakePhrase) : nil }
+
+    var body: some View {
+        Section {
+            if case .listening(let heard) = model.wakeRecorder.state {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Say your phrase, then pause").font(.ui(13.5, .semibold))
+                        Spacer()
+                        Text("\(min(heard.count + 1, WakeRecorder.needed)) of \(WakeRecorder.needed)").foregroundStyle(.secondary)
+                    }
+                    ProgressView(value: Double(heard.count), total: Double(WakeRecorder.needed)).tint(Theme.accent)
+                    HStack {
+                        Note(heard.last.map { "Heard “\($0)”" } ?? "For example, “Hey buddy”.")
+                        Spacer()
+                        Button("Cancel") { model.cancelWakeRecording() }
+                    }
+                }
+                .padding(.vertical, 4)
+            } else {
+                Toggle("Open when I say a phrase", isOn: $model.settings.voice.wakes).tint(Theme.track)
+                LabeledContent("Phrase") {
+                    HStack {
+                        TextField("Phrase", text: Binding(get: { model.settings.voice.wakePhrase }, set: {
+                            // What was recorded belongs to the old phrase.
+                            if $0 != model.settings.voice.wakePhrase { model.settings.voice.wakeHeard = [] }
+                            model.settings.voice.wakePhrase = $0
+                        }), prompt: Text("Hey buddy")).labelsHidden().frame(maxWidth: 180)
+                        Button("Record…") { model.recordWakePhrase() }
+                    }
+                }
+                if let problem { Text(problem).font(.ui(12)).foregroundStyle(Theme.warning) }
+                if case .failed(let problem) = model.wakeRecorder.state { Text(problem).font(.ui(12)).foregroundStyle(Theme.warning) }
+            }
+        } header: { Text("Hands-free").font(.ui(13, .semibold)) } footer: {
+            Note("You can go on in the same breath: “Hey buddy, open my calendar.” The Mac’s microphone stays on while \(Brand.name) waits, so macOS shows its orange dot. The phrase works for anyone; with “Only listen to me”, requests don’t. Nothing heard is kept or leaves this Mac.")
+        }
+        .onDisappear { if case .listening = model.wakeRecorder.state { model.cancelWakeRecording() } }
+    }
+}
+
 private struct VoicePage: View {
     @Bindable var model: AppModel
     @LocalState private var languages: [Locale] = []
 
+    private var strictnessNote: String {
+        switch model.settings.voice.strictness {
+        case .relaxed: "Knows you with a cold or from across the room. Someone next to you gets through more easily."
+        case .balanced: "Allows for your voice changing a little."
+        case .strict: "Best with other people around. It may turn you away when you sit further back."
+        }
+    }
+
+    private var talkNote: String {
+        switch model.settings.voice.talkKey {
+        case .off: "Talking starts from the bar."
+        case .command: "Works in any app, even while \(Brand.name) is closed. Hold ⌘ by itself; shortcuts and ⌘-clicks work as usual. Pressing ⌘ twice may open Siri."
+        default: "Works in any app, even while \(Brand.name) is closed. Hold it by itself, speak, and let go."
+        }
+    }
+
     var body: some View {
         Section {
-            Toggle("Listen as soon as \(Brand.name) opens", isOn: $model.settings.voice.startsListening).tint(Theme.track)
+            Picker("When \(Brand.name) opens", selection: $model.settings.voice.opening) {
+                Text("Listen right away").tag(VoiceSettings.Opening.listens)
+                Text("Keep the microphone off until I hold a key").tag(VoiceSettings.Opening.waitsForKey)
+                Text("Let me type").tag(VoiceSettings.Opening.types)
+            }
+            Picker("Hold to talk", selection: $model.settings.voice.talkKey) {
+                ForEach(TalkKeyChoice.allCases.filter { $0 != .off || model.settings.voice.opening != .waitsForKey }) { Text($0.title).tag($0) }
+            }
+            Note(talkNote)
             Picker("Language", selection: $model.settings.voice.language) {
                 Text("Same as this Mac").tag("")
                 ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }
@@ -295,6 +390,8 @@ private struct VoicePage: View {
             Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies).tint(Theme.track)
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
+
+        WakeSection(model: model)
 
         RecognitionSection(model: model, languages: languages)
 
@@ -319,7 +416,18 @@ private struct VoicePage: View {
             case .working:
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Learning your voice") }
             default:
-                if model.voiceProfile != nil { Toggle("Only listen to me", isOn: $model.settings.voice.onlyMe).tint(Theme.track) }
+                if model.voiceProfile != nil {
+                    Toggle("Only listen to me", isOn: $model.settings.voice.onlyMe).tint(Theme.track)
+                    Picker(selection: $model.settings.voice.strictness) {
+                        Text("Relaxed").tag(SpeakerCheck.Strictness.relaxed)
+                        Text("Balanced").tag(SpeakerCheck.Strictness.balanced)
+                        Text("Strict").tag(SpeakerCheck.Strictness.strict)
+                    } label: {
+                        Text("Voice match")
+                        Note(strictnessNote)
+                    }
+                    .disabled(!model.settings.voice.onlyMe)
+                }
                 LabeledContent {
                     HStack {
                         if model.voiceProfile != nil { Button("Forget") { model.forgetVoice() } }
@@ -342,8 +450,10 @@ private struct VoicePage: View {
 
         Section {
             LabeledContent("Stop the task") { Text("“Stop” or “Cancel”") }
-            LabeledContent("Change course") { Text("Just say it while \(Brand.name) works") }
-        } header: { Text("While \(Brand.name) works").font(.ui(13, .semibold)) }
+            LabeledContent("Change course") { Text("Just say it, or start with “\(Brand.name)”") }
+        } header: { Text("While \(Brand.name) works").font(.ui(13, .semibold)) } footer: {
+            Note("People talking to each other nearby don’t disturb the task.")
+        }
     }
 }
 
@@ -552,8 +662,13 @@ private struct ControlPage: View {
                 Text("Fast").tag(PointerSpeed.fast)
                 Text("Relaxed").tag(PointerSpeed.relaxed)
             }
+            Toggle(isOn: $model.settings.usesOwnPointer) {
+                Text("Use its own pointer")
+                Note("\(Brand.name) points with a golden arrow and leaves yours where it is. It borrows yours only for the instant of a click.")
+            }
+            .tint(Theme.track)
             LabeledContent("Stop \(Brand.name)") { Text("esc esc").font(.code(12)) }
-        } footer: { Note("Move the mouse or type in another app to take over. \(Brand.name) carries on after you pause.") }
+        } footer: { Note("\(model.settings.usesOwnPointer ? "Click" : "Move the mouse") or type in another app to take over. \(Brand.name) carries on after you pause.") }
 
         Section {
             ForEach(model.settings.blockedApps) { app in

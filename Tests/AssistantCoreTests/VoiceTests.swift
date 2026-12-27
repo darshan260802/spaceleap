@@ -91,4 +91,10 @@ import Testing
         #expect(VoiceIntent.read("Hello.", in: .working) == .ignore)
         #expect(VoiceIntent.read("Yeah.", in: .idle) == .ignore)
     }
+
+    @Test(arguments: ["Allow.", "Go ahead", "Yes, go ahead.", "Okay, allow it", "Send it", "Yes, send the message", "Please send", "do it", "Sure, go ahead please"])
+    func givesPermission(_ words: String) { #expect(VoiceIntent.read(words, in: .confirming, step: "Press “Send”") == .allow) }
+
+    @Test(arguments: ["Yes.", "Delete it", "Don't send it", "send it to Priya instead", "did you send it yesterday", "no, go ahead without me", "okay"])
+    func isNotPermission(_ words: String) { #expect(VoiceIntent.read(words, in: .confirming, step: "Press “Send”") != .allow) }
 }

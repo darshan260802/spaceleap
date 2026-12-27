@@ -96,4 +96,21 @@ import Testing
         #expect(!request.isOpen)
         #expect(request.add("Not that.", whole: "Open GitHub. Not that.", isRunning: true) == .steer("Not that."))
     }
+
+    /// From the user's own recording: the Hindi reading of "REA" replaced it.
+    @Test func spelledOutNamesStay() {
+        let known: Set<String> = ["check", "if", "we", "on", "how", "it", "is", "done", "play", "youtube"]
+        #expect(MixedSpeech.mix("Check if we check REA on how it is done.", "check if we check aari a aari a on how it is done") { known.contains($0) } == "Check if we check REA on how it is done.")
+        // Names in another language still come through.
+        #expect(MixedSpeech.mix("Play Arzkia Hey on YouTube.", "play arz kiya hai on youtube") { known.contains($0) } == "Play arz kiya hai on YouTube.")
+    }
+
+    /// The user's own request was dropped because of its last word.
+    @Test(arguments: [("Play Ye Tune Kya Kiya in YouTube and then stop.", "Play Ye Tune Kya Kiya in YouTube"), ("Open Notes, then stop there", "Open Notes"), ("Play it and stop", "Play it"),
+                      ("Stop", "Stop"), ("Then stop", "Then stop"), ("Type hello and then stop", "Type hello and then stop"), ("Start the timer and then stop it", "Start the timer and then stop it"), ("Find the bus stop", "Find the bus stop")])
+    func finishingIsNotStopping(_ said: String, _ expected: String) { #expect(SpokenTidy.withoutEnding(said) == expected) }
+
+    @Test func endingsAfterAPauseChangeNothing() {
+        #expect(VoiceIntent.read("And then stop.", in: .working) == .ignore && VoiceIntent.read("Stop.", in: .working) == .stop)
+    }
 }

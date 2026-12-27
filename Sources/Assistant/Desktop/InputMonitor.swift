@@ -13,6 +13,7 @@ final class InputMonitor: @unchecked Sendable {
     private var lastEscape: CGEventTimestamp = 0
     private var lastReport: CGEventTimestamp = 0
     private var ignoresKeyboard = false
+    private var ignoresMovement = false
     private var travel: Int64 = 0
     private var lastMove: CGEventTimestamp = 0
 
@@ -20,6 +21,9 @@ final class InputMonitor: @unchecked Sendable {
 
     /// Typing into Spaceleap itself is steering, not taking over.
     func setIgnoresKeyboard(_ value: Bool) { lock.withLock { ignoresKeyboard = value } }
+
+    /// While Spaceleap has a pointer of its own, the user is free to move theirs.
+    func setIgnoresMovement(_ value: Bool) { lock.withLock { ignoresMovement = value } }
 
     func start() -> Bool {
         if lock.withLock({ tap != nil }) { return true }
@@ -74,6 +78,7 @@ final class InputMonitor: @unchecked Sendable {
                 if ignoresKeyboard { return nil }
             }
             if type == .mouseMoved {
+                if ignoresMovement { return nil }
                 let distance = abs(event.getIntegerValueField(.mouseEventDeltaX)) + abs(event.getIntegerValueField(.mouseEventDeltaY))
                 // A bump of the desk is not taking over, so only a deliberate movement counts.
                 travel = now - lastMove > 300_000_000 ? distance : travel + distance

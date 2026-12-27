@@ -5,7 +5,8 @@ import SwiftUI
 @MainActor final class LauncherPanel: NSPanel, NSWindowDelegate {
     private let model: AppModel
     private var host: NSHostingView<LauncherView>!
-    private var isAtTop = false
+    /// Out of the way of something it covers.
+    private var isAside = false
     private static let gap: CGFloat = 28
 
     init(model: AppModel) {
@@ -23,7 +24,8 @@ import SwiftUI
         delegate = self
         host = NSHostingView(rootView: LauncherView(
             model: model, dismiss: { [weak self] in self?.dismiss() }, takeKeyboard: { [weak self] in self?.makeKeyAndOrderFront(nil) },
-            giveBackKeyboard: { [weak self] in self?.giveBackKeyboard() }, resized: { [weak self] in self?.place(size: $0) }
+            giveBackKeyboard: { [weak self] in self?.giveBackKeyboard() }, resized: { [weak self] in self?.place(size: $0) },
+            move: { [weak self] in self?.move(by: $0) }, dropped: { [weak self] in self?.dropped() }, putBack: { [weak self] in self?.putBack() }
         ))
         host.sizingOptions = []
         contentView = host
@@ -35,7 +37,8 @@ import SwiftUI
 
     func toggle() {
         guard isVisible else { return summon() }
-        if model.settings.voice.startsListening {
+        if model.settings.voice.opening == .waitsForKey { model.isListening ? model.stopListening() : model.phase.isRunning ? model.startListening() : dismiss() }
+        else if model.settings.voice.startsListening {
             if model.phase.isRunning { model.isListening ? model.stopListening() : model.startListening() }
             else { model.isListening ? dismiss() : model.startListening() }
         } else if isKeyWindow { model.phase.isRunning ? giveBackKeyboard() : dismiss() }
@@ -43,17 +46,27 @@ import SwiftUI
     }
 
     func summon() {
-        if !model.phase.isRunning { isAtTop = false }
+        if !model.phase.isRunning { isAside = false }
         model.launcherOpened()
         place(size: host.fittingSize)
         if model.settings.voice.startsListening, model.blocker == nil {
             // The user's own app keeps the keyboard. Clicking the text field takes it when wanted.
             orderFrontRegardless()
-            model.startListening()
+            if !model.settings.voice.pushToTalk { model.startListening() }
         } else {
             makeKeyAndOrderFront(nil)
             NotificationCenter.default.post(name: .focusLauncher, object: nil)
         }
+    }
+
+    /// Shows the bar and leaves the microphone and the keyboard alone. Returns whether it was hidden.
+    func showQuietly() -> Bool {
+        guard !isVisible else { return false }
+        if !model.phase.isRunning { isAside = false }
+        model.launcherOpened()
+        place(size: host.fittingSize)
+        orderFrontRegardless()
+        return true
     }
 
     func dismiss() {
@@ -94,14 +107,46 @@ import SwiftUI
         guard isVisible, let main = NSScreen.screens.first else { return }
         let flipped = CGPoint(x: point.x, y: main.frame.maxY - point.y)
         guard frame.insetBy(dx: -12, dy: -12).contains(flipped) else { return }
-        isAtTop.toggle()
+        isAside.toggle()
         place(size: frame.size)
     }
 
     private func place(size: CGSize) {
         guard let area = (isVisible ? screen : nil)?.visibleFrame ?? screenWithPointer.map(\.visibleFrame), size.width > 1 else { return }
-        let y = isAtTop ? area.maxY - size.height - Self.gap : area.minY + Self.gap
-        setFrame(NSRect(x: (area.midX - size.width / 2).rounded(), y: y.rounded(), width: size.width.rounded(.up), height: size.height.rounded(.up)), display: true)
+        let low = area.minY + Self.gap, high = area.maxY - size.height - Self.gap
+        var x = area.midX - size.width / 2, y = isAside ? high : low
+        if let chosen = model.settings.barPlace {
+            x = area.minX + chosen.x * area.width - size.width / 2
+            // It grows toward the middle of the screen, so a long answer never pushes it over the edge.
+            let middle = area.minY + chosen.y * area.height, isLow = chosen.y < 0.5
+            y = isAside ? (isLow ? high : low) : isLow ? middle - Self.usualHeight / 2 : middle + Self.usualHeight / 2 - size.height
+            x = min(max(x, area.minX), area.maxX - size.width)
+            y = min(max(y, area.minY), area.maxY - size.height)
+        }
+        setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: size.width.rounded(.up), height: size.height.rounded(.up)), display: true)
+    }
+
+    // MARK: Moving
+
+    /// The bar with one line in it, and the margin around it.
+    private static let usualHeight: CGFloat = 90
+
+    private func move(by step: CGVector) { setFrameOrigin(NSPoint(x: frame.minX + step.dx, y: frame.minY + step.dy)) }
+
+    private func dropped() {
+        // It may have been taken to another screen.
+        let middle = NSPoint(x: frame.midX, y: frame.midY)
+        guard let area = (NSScreen.screens.first { $0.frame.contains(middle) } ?? screen)?.visibleFrame else { return }
+        let isLow = middle.y < area.midY, line = isLow ? frame.minY + Self.usualHeight / 2 : frame.maxY - Self.usualHeight / 2
+        isAside = false
+        model.settings.barPlace = CGPoint(x: min(1, max(0, (middle.x - area.minX) / area.width)), y: min(1, max(0, (line - area.minY) / area.height)))
+        place(size: frame.size)
+    }
+
+    private func putBack() {
+        isAside = false
+        model.settings.barPlace = nil
+        place(size: frame.size)
     }
 
     private var screenWithPointer: NSScreen? {

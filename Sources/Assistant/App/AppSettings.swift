@@ -47,12 +47,23 @@ struct BlockedApp: Codable, Hashable, Identifiable {
 
 struct VoiceSettings: Codable, Equatable {
     var startsListening = true
+    /// The microphone stays off until the talk key is held.
+    var pushToTalk = false
+    /// Holding this key talks from anywhere, whatever the bar does when it opens.
+    var talkKey = TalkKeyChoice.rightCommand
+    /// Listen for a phrase that opens Spaceleap.
+    var wakes = false
+    var wakePhrase = "Hey buddy"
+    /// How the recogniser wrote the phrase when it was recorded.
+    var wakeHeard: [String] = []
     /// Empty follows the Mac's language.
     var language = ""
     var approvesByVoice = false
     var speaksReplies = false
     /// Listen only to the voice that was learned.
     var onlyMe = false
+    /// How closely a voice has to match the learned one.
+    var strictness = SpeakerCheck.Strictness.balanced
     var recogniser = Recogniser.apple
 
     /// Another language to listen for names in. Empty for none.
@@ -93,13 +104,32 @@ struct VoiceSettings: Codable, Equatable {
     init(from decoder: any Decoder) throws {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         startsListening = (try? saved.decode(Bool.self, forKey: .startsListening)) ?? true
+        pushToTalk = (try? saved.decode(Bool.self, forKey: .pushToTalk)) ?? false
+        talkKey = (try? saved.decode(TalkKeyChoice.self, forKey: .talkKey)) ?? .rightCommand
+        wakes = (try? saved.decode(Bool.self, forKey: .wakes)) ?? false
+        wakePhrase = (try? saved.decode(String.self, forKey: .wakePhrase)) ?? "Hey buddy"
+        wakeHeard = (try? saved.decode([String].self, forKey: .wakeHeard)) ?? []
         language = (try? saved.decode(String.self, forKey: .language)) ?? ""
         approvesByVoice = (try? saved.decode(Bool.self, forKey: .approvesByVoice)) ?? false
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
+        strictness = (try? saved.decode(SpeakerCheck.Strictness.self, forKey: .strictness)) ?? .balanced
         recogniser = (try? saved.decode(Recogniser.self, forKey: .recogniser)) ?? .apple
         namesLanguage = (try? saved.decode(String.self, forKey: .namesLanguage)) ?? SpeechModel.usualSecond()
     }
+
+    enum Opening: Hashable, CaseIterable { case listens, waitsForKey, types }
+    /// What the bar does when it opens, as one choice.
+    var opening: Opening {
+        get { !startsListening ? .types : pushToTalk ? .waitsForKey : .listens }
+        set {
+            startsListening = newValue != .types
+            pushToTalk = newValue == .waitsForKey
+            // Without a key there would be no way to talk.
+            if pushToTalk, talkKey == .off { talkKey = .rightCommand }
+        }
+    }
+    var wakePhrases: [String] { WakePhrase.problem(with: wakePhrase) == nil ? [wakePhrase] + wakeHeard : [] }
 
     var locale: Locale { language.isEmpty ? .current : Locale(identifier: language) }
 }
@@ -121,11 +151,16 @@ struct AppSettings: Codable, Equatable {
     var pointing: [String: PointingStyle] = [:]
     var shortcut = Shortcut.controlSpace
     var pointerSpeed = PointerSpeed.fast
+    /// Where the user put the bar: its middle, as shares of the screen counted from the bottom left. Nil for the usual place.
+    var barPlace: CGPoint?
+    /// Spaceleap shows a pointer of its own and leaves the user's where it is.
+    var usesOwnPointer = true
     var customInstructions = ""
     var learnsTasks = true
     /// The browser for new pages. Empty uses the Mac's default.
     var browser = ""
     var hasFinishedWelcome = false
+    var updates = UpdateSettings()
     /// The model writes positions itself instead of choosing from what the app found.
     var drawsByPosition = false
     var blockedApps = [
@@ -151,10 +186,13 @@ struct AppSettings: Codable, Equatable {
         read(.pointing, into: &pointing)
         read(.shortcut, into: &shortcut)
         read(.pointerSpeed, into: &pointerSpeed)
+        read(.usesOwnPointer, into: &usesOwnPointer)
+        read(.barPlace, into: &barPlace)
         read(.customInstructions, into: &customInstructions)
         read(.learnsTasks, into: &learnsTasks)
         read(.browser, into: &browser)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
+        read(.updates, into: &updates)
         read(.drawsByPosition, into: &drawsByPosition)
         read(.blockedApps, into: &blockedApps)
     }

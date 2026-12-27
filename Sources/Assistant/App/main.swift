@@ -13,9 +13,11 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
     private var panel: LauncherPanel!
     private var statusItem: NSStatusItem!
     private let ink = Ink()
+    private let cursor = OwnCursor()
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
     private var drawingsWindow: NSWindow?
+    private var updateWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.registerFonts()
@@ -26,18 +28,23 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
             stepAside: { [weak self] in await self?.ink.stepAside() },
             clearDrawings: { [weak self] in await self?.ink.clear() },
             erase: { [weak self] name in await self?.ink.erase(name) ?? false },
-            drawings: { [weak self] in await self?.ink.drawings ?? [] }
+            drawings: { [weak self] in await self?.ink.drawings ?? [] },
+            pointer: PointerShow(move: { [weak self] in await self?.cursor.move(to: $0, duration: $1) }, press: { [weak self] in await self?.cursor.press() },
+                                 hide: { [weak self] in await self?.cursor.hide() })
         ))
         panel = LauncherPanel(model: model)
         model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
         model.showDrawings = { [weak self] in self?.showDrawings() }
         model.showSettings = { [weak self] in self?.openSetup() }
+        model.showSettingsPage = { [weak self] in self?.showSettings($0) }
+        model.updater.onFound = { [weak self] in self?.showUpdate() }
         model.clearDrawings = { [weak self] all in all ? self?.ink.clear() : self?.ink.clearPassing() }
         model.drawings = { [weak self] in self?.ink.drawings ?? [] }
         model.hasLastingDrawings = { [weak self] in self?.ink.hasLasting ?? false }
         ink.isBusy = { [weak self] in self?.model.phase.isRunning ?? false }
         ink.obstacle = { [weak self] in self?.panel.screenRect }
         model.closeLauncher = { [weak self] in self?.panel.dismiss() }
+        model.showLauncher = { [weak self] in self?.panel.showQuietly() ?? false }
         model.closeWindows = { [weak self] in
             self?.settingsWindow?.close()
             self?.welcomeWindow?.close()
@@ -87,6 +94,13 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         drawingsWindow?.close()
         let window = window(DrawingComparisonView(model: model), title: "Compare Drawings")
         drawingsWindow = window
+        present(window)
+    }
+
+    private func showUpdate() {
+        updateWindow?.close()
+        let window = window(UpdateView(model: model, close: { [weak self] in self?.updateWindow?.close() }), title: "Software Update")
+        updateWindow = window
         present(window)
     }
 
@@ -142,7 +156,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
-        let isLast = ![settingsWindow, welcomeWindow, drawingsWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
+        let isLast = ![settingsWindow, welcomeWindow, drawingsWindow, updateWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
         if closing === drawingsWindow { model.drawingComparison.stop() }
         if isLast { NSApp.setActivationPolicy(.accessory) }
     }
@@ -157,6 +171,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         menu.addItem(item("Open \(Brand.name)", #selector(openLauncher)))
         menu.addItem(item("Clear Drawings", #selector(clearDrawings)))
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        if model.updater.isAvailable { menu.addItem(item("Check for Updates…", #selector(checkForUpdates))) }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit \(Brand.name)", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -188,6 +203,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
 
     @objc private func openLauncher() { panel.summon() }
     @objc private func clearDrawings() { ink.clear() }
+    @objc private func checkForUpdates() { model.updater.check(byHand: true) }
     @objc private func openSettings() { showSettings(.general) }
 }
 

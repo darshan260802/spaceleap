@@ -318,6 +318,36 @@ private actor Gate {
         #expect(!text.contains("secret"))
     }
 
+    @Test func leavesPeopleTalkingAlone() async {
+        func run(_ replies: [[String]], isHeard: Bool) async -> (Outcome, FakeModel) {
+            let model = FakeModel(replies)
+            let runner = TaskRunner(desktop: FakeDesktop(), model: model, prompt: PromptBuilder(isHeard: isHeard), rules: RiskRules(),
+                                    hooks: RunnerHooks(event: { _ in }, confirm: { _ in true }, ask: { _ in nil }), drawer: { _ in throw CommandError("no") })
+            return (await runner.run("the blue one looks nice"), model)
+        }
+        let overheard = await run([["ignore\n"]], isHeard: true)
+        #expect(overheard.0 == .overheard && overheard.1.requests[0].text.contains("TASK (heard by the microphone)"))
+        // Typed, or said with the key held: it was asked, so it can't be waved away.
+        let asked = await run([["ignore\n"], ["answer \"yes\"\n"]], isHeard: false)
+        #expect(asked.0 == .done("yes") && asked.1.requests[1].text.contains("REJECTED"))
+        // Not once it has begun.
+        #expect(await run([["click e1\n", "ignore\n"], ["answer \"yes\"\n"]], isHeard: true).0 == .done("yes"))
+    }
+
+    @Test func changesItsOwnSettingsAndAsksBeforeLooseningOne() async {
+        actor Done { var all: [OwnAction] = []; var asked = 0; func add(_ a: OwnAction) { all.append(a) }; func ask() -> Bool { asked += 1; return false } }
+        let done = Done(), model = FakeModel([["set opening push-to-talk\n", "set approve-by-voice on\n"], ["done \"ok\"\n"]])
+        let own = OwnSettings(settings: [.init("opening", "Opening", "listen", ["listen", "push-to-talk"]), .init("approve-by-voice", "Approve steps by voice", "off", ["on", "off"], guarded: ["on"])])
+        var hooks = RunnerHooks(event: { _ in }, confirm: { _ in await done.ask() }, ask: { _ in nil })
+        hooks.own = { await done.add($0); return nil }
+        let desktop = FakeDesktop()
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(own: own), rules: RiskRules(), hooks: hooks, drawer: { _ in throw CommandError("no") })
+        #expect(await runner.run("only listen when I hold the key, and let me approve things by talking") == .done("ok"))
+        #expect(await done.all == [.set("opening", "push-to-talk")])
+        #expect(await done.asked == 1)
+        #expect(await desktop.performed.isEmpty)
+    }
+
     @Test func picturesAreSentOnlyWhenNeeded() async {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\n"], ["look\n"], ["done \"ok\"\n"]])
         _ = await runner(desktop, model).run("press the thing")

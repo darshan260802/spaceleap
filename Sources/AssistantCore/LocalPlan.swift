@@ -108,6 +108,7 @@ public enum Instant {
         if text.contains("tic tac toe") || text.contains("tic-tac-toe") || text.contains("noughts and crosses"), text.split(separator: " ").count <= 9, !text.contains(" and "), !text.contains("where") {
             return LocalPlan(steps: [Step("clear"), Step("grid 3x3")], summary: "You’re X. Where do you want it?")
         }
+        if let plan = OwnRequest.plan(for: text) ?? WordRules.plan(for: text) { return plan }
         for pointer in pointers where text.hasPrefix(pointer) {
             var name = String(text.dropFirst(pointer.count))
             if name.hasSuffix(" is") { name.removeLast(3) }

@@ -9,12 +9,12 @@
   ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-required-black)
   [![MIT licence](https://img.shields.io/github/license/darshan260802/spaceleap?color=black)](LICENSE)
 
-  [Website](https://spaceleap.darshanpatel.app/) · [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
+  [Website](https://spaceleap.darshanpatel.app/) · [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Talking to it](#ways-to-talk) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
 https://github.com/user-attachments/assets/76833d7b-22f3-46cd-9b8e-b8f5fb8e3abd
 
-Press **Control-Space** and talk. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
+Press **Control-Space** and talk, hold **right ⌘**, or say **"Hey buddy"**. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
 change course, or say "Stop". It asks before it sends, buys or deletes anything.
 
 > [!NOTE]
@@ -25,11 +25,16 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Does things for you** in ordinary Mac apps and on websites, one visible step at a time.
 - **Shows you instead**, when you'd rather do it yourself. It points at the right button and waits for you to press it.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
-- **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore everyone else.
+- **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore other people.
+- **Opens hands-free.** Choose a phrase such as "Hey buddy", or hold right ⌘ to talk from any app.
+- **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
+- **Has a pointer of its own**, and puts yours back after every click.
+- **Knows its own settings.** Say "Switch to push to talk" or "Open your settings".
 - **Understands mixed languages.** Say "Play Arz Kiya Hai on YouTube", or a whole request in Hindi or Gujarati.
 - **Lets you choose the speech model.** Use a compatible one that is already on your Mac, or download one that fits its memory.
 - **Answers simple requests at once.** Opening apps and sites, searching, scrolling and finding a button need no AI model.
 - **Remembers tasks** that went well, so the next time is quicker.
+- **Keeps itself up to date**, and asks before it installs anything unless you tell it not to.
 - **Uses the model you want**, from OpenAI, Anthropic or any compatible service, including one on your own Mac.
 
 ## Install
@@ -60,11 +65,15 @@ Needs a Mac with Apple silicon and macOS 26 or later.
 | Draw | "Draw a house with a garden", then "Make the roof blue" |
 | Mark up the screen | "Divide the screen into three columns" · "Number these buttons" |
 | Play | "Draw a tic tac toe board", then "X in the center" |
+| Change Spaceleap itself | "Switch to push to talk" · "Open your voice settings" · "Turn on spoken replies" |
 
 You can also click the bar and type.
 
-**While it works:** say "Stop" or press Esc twice to stop. Move the mouse or type in another app to take over; Spaceleap carries
+**While it works:** say "Stop" or press Esc twice to stop. Click or type in another app to take over; Spaceleap carries
 on when you pause. Say "Clear" to remove drawings.
+
+**If the bar is in the way:** point at it, hold the small handle at its top for three seconds, and drag it anywhere. Double-click the handle
+to put it back.
 
 ### It draws
 
@@ -80,6 +89,22 @@ from one sentence each by Claude Haiku, a small and quick model:
 <p align="center">
   <img src="docs/images/moods.png" width="812" alt="The golden planet character while idle, listening, thinking, working, asking and done">
 </p>
+
+## Ways to talk
+
+Choose these under **Settings > Voice**:
+
+| Way | How |
+|---|---|
+| **Live** | Press Control-Space and talk. The microphone turns off after 45 seconds of quiet. |
+| **Hold to talk** | Hold **right ⌘** in any app, speak, and let go. It works whatever else you choose. |
+| **Push to talk only** | Keeps the microphone off until you hold the key. |
+| **Hands-free** | Type or record a phrase, such as "Hey buddy". You can go on in the same breath: "Hey buddy, open my calendar." |
+
+- **Hands-free keeps the microphone on** while Spaceleap waits, so macOS shows its orange dot. Nothing heard is kept or leaves your Mac. It is off at first.
+- **Only listen to me** learns your voice from three sentences. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
+  lock: voices can be alike, and anyone may still say the opening phrase or "Stop".
+- **Approve steps by voice** lets you say "Go ahead" or "Send it" when Spaceleap asks. A plain "yes" isn't enough.
 
 ## Choose a model
 
@@ -133,11 +158,14 @@ There is no Spaceleap server, no account and no analytics.
 - Your voice, if you let it learn it. It keeps numbers that describe the voice, sealed by your Mac's security chip, and no recording.
 - Your keys and sign-in, sealed the same way.
 - Tasks it has learned.
+- What it hears while it waits for your phrase. It is forgotten at once.
 
 **Goes to the model you chose, while you use it**
 - Your request, and recent ones for context.
 - The text and buttons on your screen, the names of open windows and apps, and the date and battery level.
 - A picture of your screen, when the task needs one. Spaceleap doesn't save these pictures. Your provider's own rules apply to what it receives.
+
+**Goes to GitHub:** when Spaceleap opens and once a day, it asks for the newest version number. You can turn this off under **Settings > General**.
 
 ## Safety
 
@@ -173,7 +201,11 @@ Spaceleap also compares unusual words with the names of your apps and popular si
 That is usually the model. Press **Test Connection** to see whether yours points accurately, or try a stronger one.
 
 ### How do I update?
-Download the new version and replace the old one. Your settings and permissions stay.
+From version 1.2.0 on, Spaceleap looks for new versions and asks whether to install them. It can also do it by itself: see
+**Settings > General > Updates**. Before installing, it checks that the download is complete and signed by the same maker. Your settings and
+permissions stay.
+
+Older versions can't do this yet. Download the new version once and replace the old one.
 
 ### How do I uninstall it?
 Quit Spaceleap and move it to the Bin. To remove its data too:

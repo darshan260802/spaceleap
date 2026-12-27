@@ -89,7 +89,7 @@
   <dl class="controls">
     <div><dt>Stop everything</dt><dd>Say “Stop”, or press <kbd>esc</kbd> <kbd>esc</kbd>.</dd></div>
     <div><dt>Change course</dt><dd>Just say it while Spaceleap works. “No, the other one.”</dd></div>
-    <div><dt>Take over</dt><dd>Move the mouse or type in another app. It carries on when you pause.</dd></div>
+    <div><dt>Take over</dt><dd>Click or type in another app. It carries on when you pause.</dd></div>
     <div><dt>Clean the screen</dt><dd>Say “Clear” to remove its drawings.</dd></div>
   </dl>
   <div class="moods" id="moods"><p>Its face tells you what it’s doing.</p><ul>
@@ -123,9 +123,9 @@
 
   <div class="cols">
     <div><h3>Mix languages</h3><p>Under <b>Also understand</b>, add Hindi and Gujarati or another language to English.</p><p class="tongue">“Play Arz Kiya Hai on YouTube”</p><p class="tongue">“Meri saari notification dikhao”</p></div>
-    <div><h3>Teach it your voice</h3><p>Press <b>Learn My Voice</b> and read three sentences, about 20 seconds. Then turn on <b>Only listen to me</b>, and it ignores other people, videos and music. “Stop” still works for anyone.</p></div>
-    <div><h3>In a noisy room</h3><p>Click the microphone in the menu bar while Spaceleap listens and turn on <b>Voice Isolation</b>.</p></div>
-    <div><h3>Rather type?</h3><p>Click the bar and type. You can also turn off <b>Listen as soon as Spaceleap opens</b>.</p></div>
+    <div><h3>Teach it your voice</h3><p>Press <b>Learn My Voice</b> and read three sentences, about 20 seconds. Then turn on <b>Only listen to me</b>, and it does its best to ignore other people, videos and music. “Stop” still works for anyone. In a noisy room, also click the microphone in the menu bar while Spaceleap listens and turn on <b>Voice Isolation</b>.</p></div>
+    <div><h3>Hands-free</h3><p>Under Settings, Voice, choose a phrase such as “Hey buddy”, or hold <b>right ⌘</b> to talk from any app.</p></div>
+    <div><h3>Rather type?</h3><p>Click the bar and type. You can also set <b>When Spaceleap opens</b> to <b>Let me type</b>.</p></div>
   </div>
 </section>
 
@@ -231,7 +231,8 @@
     <details><summary>It mishears me</summary><p>Under Settings, Voice, choose your own kind of English or another language, then <a href="#hear">try another recogniser</a>. Spaceleap also compares unusual words with the names of your apps and popular sites by how they sound.</p></details>
     <details><summary>It points at the wrong thing</summary><p>That’s usually the model. Press Test Connection to see whether yours points accurately, or try a stronger one.</p></details>
     <details><summary>My provider won’t connect</summary><p>Check that the base URL has no extra path, the model’s name is exact, and your account can use that model. If it connects but can’t see images, choose a model that reads them.</p></details>
-    <details><summary>Does the microphone stay on?</summary><p>No. It turns off after 45 seconds of quiet when nothing is running.</p></details>
+    <details><summary>Does the microphone stay on?</summary><p>Not unless you ask it to. It turns off after 45 seconds of quiet when nothing is running. If you turn on opening by a phrase, it stays on to hear the phrase, and macOS shows its orange dot. Nothing heard then is kept or leaves your Mac.</p></details>
+    <details><summary>How do I update?</summary><p>From version 1.2.0 on, Spaceleap looks for new versions and asks whether to install them. If you have an older one, download this version once and replace it. Your settings and permissions stay.</p></details>
     <details><summary>Can I approve steps by voice?</summary><p>Yes, but it’s off at first, because anyone your Mac can hear could say “Allow”. Turn on Approve steps by voice under Settings, Voice. Saying “No” always works.</p></details>
     <details><summary>How do I update?</summary><p>Quit Spaceleap, download the new version and replace the old one. Your settings and permissions stay.</p></details>
     <details><summary>How do I uninstall it?</summary><p>Quit Spaceleap and move it to the Bin. To remove its data too, run these in Terminal:</p><p><code class="line">rm -r ~/Library/Application\ Support/app.spaceleap.Spaceleap</code><code class="line">defaults delete app.spaceleap.Spaceleap</code></p></details>

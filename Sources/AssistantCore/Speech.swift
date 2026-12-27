@@ -70,6 +70,16 @@ public enum SpokenTidy {
         return words.first?.first?.isUppercase == true ? result.prefix(1).uppercased() + result.dropFirst() : result
     }
 
+    /// "Play it on YouTube and then stop" asks for nothing after playing. A model may take that "stop" for the whole request.
+    public static func withoutEnding(_ text: String) -> String {
+        guard !wantsExactWords(text), let end = text.firstMatch(of: /[\s,.]+(?:and then|then|and)[\s,]+stop(?:\s+(?:there|here|after that))?[\s.!]*$/.ignoresCase()) else { return text }
+        let rest = String(text[..<end.range.lowerBound])
+        return rest.split(separator: " ").count >= 2 ? rest : text
+    }
+
+    /// Those last words on their own, said after a pause.
+    static func isEnding(_ plain: String) -> Bool { ["and then stop", "then stop", "and stop", "and then stop there", "then stop there", "and then you can stop", "then you can stop"].contains(plain) }
+
     /// Requests to type something are read word for word.
     public static func wantsExactWords(_ text: String) -> Bool {
         let text = text.lowercased()
@@ -99,6 +109,8 @@ public enum MixedSpeech {
         for part in differences(mine.map(core), theirs.map(core)) {
             let heard = mine[part.english].map(core).filter { !$0.isEmpty }, instead = theirs[part.other].map(core).filter { !$0.isEmpty }
             // Fewer words would mean one was swallowed, such as "Open" in "OpenWop".
+            // Letters said one by one, such as "REA" or "API", were heard as letters. In another language they become nonsense words.
+            guard !mine[part.english].contains(where: isSpelledOut) else { continue }
             guard !instead.isEmpty, instead.count >= heard.count, heard.contains(where: { !isKnown($0) }),
                   // Plain English in the other reading is a mishearing too, unless it is the same letters: "Tumhiho", "tum hi ho".
                   instead.contains(where: { !isKnown($0) }) || heard.joined() == instead.joined() else { continue }
@@ -112,6 +124,11 @@ public enum MixedSpeech {
     }
 
     private static func core(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+    private static func isSpelledOut(_ word: String) -> Bool {
+        let letters = word.filter(\.isLetter)
+        return (2...5).contains(letters.count) && letters.allSatisfy(\.isUppercase)
+    }
 
     /// The places where both have words, and the words differ.
     static func differences(_ a: [String], _ b: [String]) -> [Difference] {

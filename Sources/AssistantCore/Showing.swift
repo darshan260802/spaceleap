@@ -9,7 +9,17 @@ public enum Showing {
     ]
     private static let lasting: Set<String> = ["board", "grid", "game", "tic", "toe", "chess", "hangman", "whiteboard", "diagram", "sketch", "plan", "keep", "leave", "stay", "permanent", "permanently"]
 
-    static func isAsked(_ request: String) -> Bool { !words.isDisjoint(with: split(request)) }
+    /// These ask to be shown something only when the request isn't an instruction: "search how to cook rice" isn't.
+    private static let weak: Set<String> = ["which", "find", "spot", "game", "guide", "how", "look", "looking", "screen", "desktop", "describe"]
+    private static let instructions: Set<String> = [
+        "open", "search", "play", "send", "reply", "write", "type", "email", "message", "text", "call", "close", "delete", "create", "add", "set", "turn", "start", "download", "install",
+        "copy", "paste", "rename", "buy", "book", "order", "google", "schedule", "remind", "save", "share", "launch",
+    ]
+
+    /// Whether the request tells Spaceleap to do something, rather than asking about something.
+    static func isInstruction(_ request: String) -> Bool { Instant.normal(request).split(separator: " ").first.map { instructions.contains(String($0)) } ?? false }
+
+    static func isAsked(_ request: String) -> Bool { !(isInstruction(request) ? words.subtracting(weak) : words).isDisjoint(with: split(request)) }
 
     /// Whether drawings for this request should stay until they are cleared.
     static func shouldLast(_ request: String) -> Bool {

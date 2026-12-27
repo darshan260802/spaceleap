@@ -53,6 +53,10 @@ public enum Command: Sendable, Equatable {
     case answer(String)
     case done(String)
     case fail(String)
+    /// The words weren't meant for Spaceleap.
+    case ignore
+    /// Something about Spaceleap itself.
+    case own(OwnAction)
 
     /// Short text for the launcher. Typed content is left out on purpose.
     public func summary(in snapshot: Snapshot) -> String {
@@ -80,6 +84,10 @@ public enum Command: Sendable, Equatable {
         case .mark(.write(_, let text, _), _): "Writing \(text)"
         case .mark(let mark, _): mark.label.isEmpty ? "Showing you" : mark.label
         case .clearMarks: "Clearing"
+        case .ignore: "Ignoring"
+        case .own(.set): "Changing my settings"
+        case .own(.open): "Opening my settings"
+        case .own(.update): "Checking for a new version"
         case .watch: "Your turn. I’ll watch."
         case .draw: "Drawing"
         case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
@@ -237,6 +245,18 @@ public enum CommandParser {
             command = .mark(.write(place, String(words.prefix(120)), size: size), lasts: lasts())
         case "erase": command = .mark(.erase(try word()))
         case "clear": command = .clearMarks
+        case "ignore": command = .ignore
+        case "set":
+            let setting = try word().lowercased()
+            if case .text(let value)? = tokens.first {
+                tokens.removeFirst()
+                command = .own(.set(setting, String(value.prefix(60))))
+            } else { command = .own(.set(setting, try word())) }
+        case "settings":
+            var page = "general"
+            if case .word(let value)? = tokens.first, OwnSettings.pages.contains(value.lowercased()) { page = value.lowercased(); tokens.removeFirst() }
+            command = .own(.open(page: page))
+        case "update": command = .own(.update)
         case "watch": command = .watch
         case "say": command = .say(try text())
         case "ask": command = .ask(try text())

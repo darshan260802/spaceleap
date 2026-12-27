@@ -20,8 +20,10 @@ final class VoiceGuard: Sendable {
     /// What all voices share. Taking it out leaves what is particular to one, which halves the mistakes.
     private let common: [Float]
     private let user: [Float]?
+    private let strictness: SpeakerCheck.Strictness
 
-    init(profile: VoiceProfile?) throws {
+    init(profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .strict) throws {
+        self.strictness = strictness
         guard let folder = Bundle.main.url(forResource: "Voice", withExtension: nil) else { throw CommandError("The voice model is missing.") }
         model = try VoicePrint(model: folder.appending(path: "CamPlusPlus.mlmodelc"))
         common = try Data(contentsOf: folder.appending(path: "CommonVoice.f32")).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
@@ -34,8 +36,9 @@ final class VoiceGuard: Sendable {
     }
 
     func judge(_ samples: [Float]) -> SpeakerCheck.Verdict {
-        guard let user, let heard = describe(samples) else { return .user }
-        return SpeakerCheck.judge(likeness: Double(VoicePrint.likeness(user, heard)), seconds: Double(samples.count) / VoicePrint.rate)
+        guard let user else { return .sure }
+        guard let heard = describe(samples) else { return .unclear }
+        return SpeakerCheck.judge(likeness: Double(VoicePrint.likeness(user, heard)), seconds: Double(samples.count) / VoicePrint.rate, strictness: strictness)
     }
 }
 
@@ -73,7 +76,7 @@ final class VoiceGuard: Sendable {
             guard await AVCaptureDevice.requestAccess(for: .audio) else { return fail("Allow the microphone in System Settings > Privacy & Security.") }
             guard id == session else { return }
             do {
-                try microphone.start(rate: VoicePrint.rate) { [weak self] samples, _ in Task { @MainActor in self?.hear(samples, id, onDone) } }
+                try await microphone.start(rate: VoicePrint.rate) { [weak self] samples, _ in Task { @MainActor in self?.hear(samples, id, onDone) } }
             } catch { fail((error as? CommandError)?.description ?? error.localizedDescription) }
         }
     }

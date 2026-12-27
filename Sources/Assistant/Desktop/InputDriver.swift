@@ -14,6 +14,13 @@ enum PointerSpeed: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Spaceleap's own pointer on the screen. Without one, the user's pointer does everything.
+struct PointerShow: Sendable {
+    var move: @Sendable (CGPoint, Double) async -> Void
+    var press: @Sendable () async -> Void
+    var hide: @Sendable () async -> Void
+}
+
 /// Sends mouse and keyboard events and remembers what is held, so everything can be let go at once.
 actor InputDriver {
     /// Marks our own events, so the takeover monitor can tell them from the user's.
@@ -24,7 +31,18 @@ actor InputDriver {
     private var heldKeys: Set<CGKeyCode> = []
     var speed: PointerSpeed = .fast
 
-    func set(speed: PointerSpeed) { self.speed = speed }
+    /// Set while Spaceleap shows a pointer of its own.
+    private var show: PointerShow?
+    /// Where the user's pointer was before it was borrowed.
+    private var home: CGPoint?
+    /// Where it was taken.
+    private var away = CGPoint.zero
+    private var homecoming: Task<Void, Never>?
+
+    func set(speed: PointerSpeed, show: PointerShow?) {
+        self.speed = speed
+        self.show = show
+    }
 
     private var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
@@ -35,10 +53,50 @@ actor InputDriver {
 
     // MARK: Pointer
 
-    func move(to point: CGPoint) async throws { try await glide(to: point, type: .mouseMoved, duration: speed.duration) }
+    /// Hovering needs the real pointer to stay where it is, so it goes home only when the next step or the task ends it.
+    func move(to point: CGPoint) async throws { try await approach(point) }
+
+    /// macOS has one pointer, and every click happens under it. With a pointer of our own, the user's is borrowed only for the
+    /// moment of the click (about 18 ms) and then put back.
+    private func approach(_ point: CGPoint) async throws {
+        guard let show else { return try await glide(to: point, type: .mouseMoved, duration: speed.duration) }
+        await show.move(point, speed.duration)
+        try Task.checkCancellation()
+        // Taking the pointer in the middle of the user's own drag would drop what they hold.
+        for _ in 0..<150 where CGEventSource.buttonState(.hidSystemState, button: .left) { try await Task.sleep(for: .milliseconds(20)) }
+        homecoming?.cancel()
+        if home == nil { home = pointer }
+        away = point
+        send(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+        await show.press()
+    }
+
+    private func goHome() {
+        guard let place = home else { return }
+        home = nil
+        putPointer(at: place)
+        // Our own last event may still be on its way, held up by whatever watches input. It takes the pointer back to the target
+        // when it arrives. If it is found there, and only there, it goes home again.
+        let away = away
+        homecoming = Task {
+            for wait in [6, 10, 16, 30, 60, 120] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled else { return }
+                let now = pointer
+                if hypot(now.x - away.x, now.y - away.y) < 1.5, hypot(place.x - away.x, place.y - away.y) > 3 { putPointer(at: place) }
+            }
+        }
+    }
+
+    private func putPointer(at place: CGPoint) {
+        CGWarpMouseCursorPosition(place)
+        // Otherwise macOS ignores the user's mouse for a quarter of a second.
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
 
     func click(_ kind: ClickKind, at point: CGPoint) async throws {
-        try await move(to: point)
+        try await approach(point)
+        defer { goHome() }
         let isRight = kind == .right
         let button: CGMouseButton = isRight ? .right : .left
         for count in 1...(kind == .double ? 2 : 1) {
@@ -49,13 +107,14 @@ actor InputDriver {
                 event?.flags = []
                 heldButton = isDown ? button : nil
                 send(event)
-                if isDown { try await Task.sleep(for: .milliseconds(12)) }
+                if isDown || show != nil { try await Task.sleep(for: .milliseconds(isDown ? 12 : 4)) }
             }
         }
     }
 
     func drag(from: CGPoint, to: CGPoint) async throws {
-        try await move(to: from)
+        try await approach(from)
+        defer { goHome() }
         heldButton = .left
         send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left))
         // Apps need a moment to recognise a drag at each end.
@@ -66,7 +125,8 @@ actor InputDriver {
     }
 
     func scroll(_ direction: ScrollDirection, amount: Int, at point: CGPoint?) async throws {
-        if let point { try await move(to: point) }
+        if let point { try await approach(point) }
+        defer { goHome() }
         let lines = Int32(amount)
         let (vertical, horizontal): (Int32, Int32) = switch direction {
         case .up: (lines, 0)
@@ -75,6 +135,8 @@ actor InputDriver {
         case .right: (0, -lines)
         }
         send(CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0))
+        // It goes to whatever is under the pointer when it arrives.
+        if show != nil { try await Task.sleep(for: .milliseconds(12)) }
     }
 
     private func glide(to end: CGPoint, type: CGEventType, duration: Double) async throws {
@@ -86,9 +148,12 @@ actor InputDriver {
                 let t = Double(step) / Double(steps), eased = 1 - pow(1 - t, 3)
                 let point = CGPoint(x: start.x + (end.x - start.x) * eased, y: start.y + (end.y - start.y) * eased)
                 send(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
+                away = point
+                await show?.move(point, 0)
                 try await Task.sleep(for: .milliseconds(8))
             }
         }
+        away = end
         send(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: end, mouseButton: .left))
     }
 
@@ -153,8 +218,10 @@ actor InputDriver {
 
     // MARK: Release
 
-    func releaseAll() {
+    func releaseAll() async {
         releaseButton(at: pointer)
+        goHome()
+        await show?.hide()
         for code in heldKeys {
             let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
             up?.flags = []

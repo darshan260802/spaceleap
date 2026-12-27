@@ -172,23 +172,40 @@ public enum VoiceIntent: Sendable, Equatable {
         "stop", "stop it", "stop that", "stop now", "stop stop", "please stop", "stop please", "cancel", "cancel that", "cancel it", "never mind", "nevermind",
         "abort", "halt", "stop \(Brand.spoken)", "\(Brand.spoken) stop", "stop listening",
     ]
-    private static let allows: Set<String> = ["allow", "allow it", "allow that", "yes allow", "yes allow it", "approve", "approved", "go ahead", "yes go ahead", "yes do it"]
+    private static let allows: Set<String> = ["allow", "allowed", "approve", "approved", "go ahead", "go for it", "do it", "do that", "confirm", "confirmed", "proceed", "continue", "carry on", "permit"]
+    private static let opening: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please", "just", "now", "i", Brand.spoken]
+    private static let closing: Set<String> = ["please", "it", "that", "this", "now", "them", "thanks", "the", "message", "mail", "email", "file", "yes"]
     private static let denies: Set<String> = ["no", "nope", "don't", "don't allow", "do not allow", "don't do it", "don't do that", "no don't", "deny", "no stop"]
     private static let fillers: Set<String> = [
         "yeah", "yes", "no", "ok", "okay", "um", "uh", "hmm", "mm", "mhm", "ah", "oh", "thanks", "thank you", "great", "nice", "cool", "good", "perfect",
         "you", "bye", "hello", "hi", "hey", "so", "and", "the", Brand.spoken, "hey \(Brand.spoken)", "right", "wow",
     ]
 
-    public static func read(_ text: String, in situation: Situation) -> VoiceIntent {
+    /// Whether this clearly gives permission for `step`, such as "Press “Send”". A bare "yes" isn't enough: people say it to each other.
+    static func allows(_ plain: String, _ step: String) -> Bool {
+        var words = plain.split(separator: " ").map(String.init)
+        guard words.count <= 7, Set(words).isDisjoint(with: ["don't", "dont", "not", "no", "never", "stop", "wait", "instead"]) else { return false }
+        while let first = words.first, opening.contains(first) { words.removeFirst() }
+        if allows.contains(words.joined(separator: " ")) { return true }
+        while let last = words.last, closing.contains(last) { words.removeLast() }
+        if allows.contains(words.joined(separator: " ")) { return true }
+        // "Send it" allows pressing Send, and nothing else.
+        let named = Set(step.lowercased().split { !$0.isLetter }.map(String.init))
+        return words.count == 1 && words[0].count >= 3 && named.contains(words[0])
+    }
+
+    /// `step` is what is waiting for permission.
+    public static func read(_ text: String, in situation: Situation, step: String = "") -> VoiceIntent {
         let heard = text.lowercased().replacingOccurrences(of: "’", with: "'")
             .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " ")
         let plain = Brand.joined(heard)
         guard !plain.isEmpty else { return .ignore }
         if stops.contains(plain) { return .stop }
+        if SpokenTidy.isEnding(plain) { return .ignore }
         switch situation {
         case .asking: return .say(text)
         case .confirming:
-            if allows.contains(plain) { return .allow }
+            if allows(plain, step) { return .allow }
             if denies.contains(plain) { return .deny }
             return fillers.contains(plain) ? .ignore : .say(text)
         case .idle where Greeting.reply(to: text) != nil: return .say(text)

@@ -107,4 +107,8 @@ import Testing
         for request in ["Clear the board.", "clear", "remove the drawings"] { #expect(Instant.plan(for: request, app: { _ in nil })?.steps.map(\.line) == ["clear"], "\(request)") }
         #expect(Instant.plan(for: "search for how to win tic tac toe and open the first one", app: { _ in nil })?.steps.map(\.line) != ["clear", "grid 3x3"])
     }
+
+    @Test(arguments: [("search how to cook rice", false), ("open the game", false), ("play which one is newest", false), ("find the save button", true), ("how do I export this", true),
+                      ("open mail and show me where drafts are", true), ("draw a cat", true), ("send this to Sam", false)])
+    func instructionsAreNotRequestsToBeShown(_ request: String, _ expected: Bool) { #expect(Showing.isAsked(request) == expected) }
 }

@@ -14,6 +14,7 @@ struct DesktopHooks: Sendable {
     var clearDrawings: @Sendable () async -> Void = {}
     var erase: @Sendable (String) async -> Bool = { _ in false }
     var drawings: @Sendable () async -> [Drawing] = { [] }
+    var pointer: PointerShow?
 }
 
 actor LiveDesktop: Desktop {
@@ -29,11 +30,11 @@ actor LiveDesktop: Desktop {
 
     init(hooks: DesktopHooks) { self.hooks = hooks }
 
-    func configure(imageWidth: Int, speed: PointerSpeed, hidden: Set<String>, browser: String) async {
+    func configure(imageWidth: Int, speed: PointerSpeed, usesOwnPointer: Bool, hidden: Set<String>, browser: String) async {
         usualBrowser = browser
         self.hidden = hidden
         self.imageWidth = imageWidth
-        await input.set(speed: speed)
+        await input.set(speed: speed, show: usesOwnPointer ? hooks.pointer : nil)
     }
 
     /// Starts capture early, while the user is still typing the request.

@@ -33,6 +33,7 @@ enum TestState: Equatable {
             if settings.shortcut != oldValue.shortcut { registerShortcut() }
             if settings.connection != oldValue.connection, settings.connection == .chatGPT, planEmail == nil { Task { await loadPlan() } }
             if settings.testKey != oldValue.testKey { testState = .idle }
+            if settings.voice != oldValue.voice { voiceSettingsChanged(from: oldValue.voice) }
         }
     }
     private(set) var phase = Phase.idle { didSet { if phase != oldValue { onPhaseChange() } } }
@@ -49,6 +50,9 @@ enum TestState: Equatable {
     let voice = VoiceSession()
     let learned = LearnedTasks()
     let learner = VoiceLearner()
+    let wakeRecorder = WakeRecorder()
+    let updater = Updater()
+    static let downloads = URL(string: "https://github.com/darshan260802/spaceleap/releases/latest")!
     let speechModels = SpeechLibrary()
     private(set) var voiceProfile: VoiceProfile?
     /// A short hint shown when a spoken approval needs a click.
@@ -66,18 +70,33 @@ enum TestState: Equatable {
 
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
+    @ObservationIgnored var showSettingsPage: (SettingsPage) -> Void = { _ in }
     /// True clears everything, false leaves boards and other lasting drawings up.
     @ObservationIgnored var clearDrawings: (Bool) -> Void = { _ in }
     @ObservationIgnored var hasLastingDrawings: () -> Bool = { false }
     @ObservationIgnored var drawings: () -> [Drawing] = { [] }
     @ObservationIgnored var closeLauncher: () -> Void = {}
     @ObservationIgnored var closeWindows: () -> Void = {}
+    /// Shows the bar without taking the keyboard. Returns whether it was hidden before.
+    @ObservationIgnored var showLauncher: () -> Bool = { false }
     @ObservationIgnored private let auth = ChatGPTAuth()
     @ObservationIgnored private let desktop: LiveDesktop
     @ObservationIgnored private var monitor: InputMonitor?
     @ObservationIgnored private var runner: TaskRunner?
     @ObservationIgnored private var run: Task<Void, Never>?
     @ObservationIgnored private var runID = 0
+    @ObservationIgnored private let talkKey = TalkKey()
+    @ObservationIgnored private let wake = WakeListener()
+    private enum Talk: Equatable { case none, held, closing }
+    /// What the talk key is doing. While it is held, everything heard is meant for Spaceleap.
+    private var talk = Talk.none
+    /// Whether the microphone was on, and the bar shown, before the key was held.
+    @ObservationIgnored private var wasLive = false
+    @ObservationIgnored private var openedByTalk = false
+    @ObservationIgnored private var talkID = 0
+    @ObservationIgnored private var waking: Task<Void, Never>?
+    /// The recording of the request so far has other people in it, so it can't be read again as a whole.
+    @ObservationIgnored private var isMixed = false
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
@@ -103,6 +122,10 @@ enum TestState: Equatable {
         desktop = LiveDesktop(hooks: hooks)
         voice.onBegan = { [weak self] in self?.speechBegan() }
         voice.onTurn = { [weak self] in self?.heard($0) }
+        voice.onWords = { [weak self] in self?.hearing($0) }
+        talkKey.onEvent = { [weak self] in self?.talked($0) }
+        wake.onHeard = { [weak self] in self?.woken() }
+        wake.onRequest = { [weak self] in self?.woken(with: $0) }
         voice.continues = { [weak self] in
             guard let self else { return false }
             return phase.isRunning && spoken.isOpen && isAllSpoken
@@ -119,6 +142,11 @@ enum TestState: Equatable {
     func start() {
         registerShortcut()
         voiceProfile = VoiceProfile.load()
+        talkKey.watch(settings.voice.talkKey)
+        waitForWakePhrase()
+        updater.settings = { [weak self] in self?.settings.updates ?? UpdateSettings() }
+        updater.isQuiet = { [weak self] in self.map { !$0.phase.isRunning && !$0.isListening && $0.draft.isEmpty } ?? true }
+        updater.start()
         KeyMap.shared.reload()
         Task.detached(priority: .background) {
             MenuBar.check()
@@ -142,7 +170,7 @@ enum TestState: Equatable {
     }
 
     func launcherOpened() {
-        permissions.refresh()
+        refreshPermissions()
         rest?.cancel()
         guard blocker == nil else { return }
         measurePointing()
@@ -158,6 +186,7 @@ enum TestState: Equatable {
         stopListening()
         if case .finished = phase { phase = .idle }
         restSoon()
+        waitForWakePhrase()
     }
 
     func submit() {
@@ -167,8 +196,8 @@ enum TestState: Equatable {
     }
 
     /// Routes typed or spoken words to whatever needs them now.
-    @discardableResult private func deliver(_ text: String, isSpoken: Bool = false, whole: String? = nil) -> Bool {
-        permissions.refresh()
+    @discardableResult private func deliver(_ text: String, isSpoken: Bool = false, isCertain: Bool = true, whole: String? = nil) -> Bool {
+        refreshPermissions()
         if case .asking = phase { answer(text); return true }
         if !phase.isRunning, let greeting = Greeting.reply(to: text) {
             leaps += 1
@@ -178,10 +207,10 @@ enum TestState: Equatable {
         }
         guard phase.isRunning || blocker == nil else { return false }
         isAllSpoken = isSpoken && (isAllSpoken || !phase.isRunning)
-        switch spoken.add(text, whole: isAllSpoken ? whole : nil, isRunning: phase.isRunning) {
+        switch spoken.add(SpokenTidy.withoutEnding(text), whole: isAllSpoken ? whole.map(SpokenTidy.withoutEnding) : nil, isRunning: phase.isRunning) {
         case .start(let request):
             if phase.isRunning { abandonRun() }
-            begin(request)
+            begin(request, isCertain: isCertain)
         case .steer(let change):
             let runner = runner
             forgetReplay()
@@ -200,7 +229,8 @@ enum TestState: Equatable {
         runID += 1
     }
 
-    private func begin(_ task: String) {
+    /// `isCertain` is false when the words may have been people talking to each other. The model then decides.
+    private func begin(_ task: String, isCertain: Bool) {
         guard watchInput() else {
             phase = .finished("\(Brand.name) couldn't watch for your Stop key, so it didn't start. Check Accessibility permission.", succeeded: false)
             return
@@ -218,12 +248,13 @@ enum TestState: Equatable {
         let config = settings.provider, coordinates = settings.coordinates
         runID += 1
         let id = runID
-        let hooks = RunnerHooks(
+        var hooks = RunnerHooks(
             event: { [weak self] event in await self?.show(event, id) },
             confirm: { [weak self] reason in await self?.confirm(reason, id) ?? false },
             ask: { [weak self] text in await self?.ask(text, id) }
         )
-        let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: coordinates),
+        hooks.own = { [weak self] action in await self?.perform(action) }
+        let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: coordinates, isHeard: !isCertain, own: ownSettings),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
                                 earlier: earlier.suffix(6).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition)
         self.runner = runner
@@ -234,16 +265,17 @@ enum TestState: Equatable {
         // Only speech is misheard. What was typed is meant as it is.
         let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
         let corrected = meant.map { (task: $0, plans: self.plans(for: $0)) }
-        let speed = settings.pointerSpeed, browser = settings.browser
+        let speed = settings.pointerSpeed, browser = settings.browser, ownPointer = settings.usesOwnPointer
         // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
-        let waits = isListening && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
+        // Letting go of the talk key says it as well.
+        let waits = isListening && talk != .closing && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
         pauseLength = !plans.isEmpty && plans.allSatisfy { $0.isEasyToRedo || !$0.isOpenEnded } ? .milliseconds(250) : .milliseconds(550)
         run = Task {
             if waits {
                 await runner.hold("pause")
                 confirmPause()
             }
-            await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden, browser: browser)
+            await desktop.configure(imageWidth: config.imageWidth, speed: speed, usesOwnPointer: ownPointer, hidden: hidden, browser: browser)
             await desktop.set(coordinates: coordinates)
             let outcome = await runner.run(task, plans: plans, corrected: corrected)
             if case .done(let text) = outcome, id == runID, settings.learnsTasks {
@@ -301,6 +333,10 @@ enum TestState: Equatable {
             phase = .finished(text, succeeded: false)
             reply(text)
         case .stopped: phase = .idle
+        case .overheard:
+            let words = currentTask
+            phase = .idle
+            letPass(words)
         }
         restSoon()
         waitForSpeech()
@@ -337,6 +373,7 @@ enum TestState: Equatable {
         }
         guard new.start() else { return false }
         new.setIgnoresKeyboard(launcherIsKey)
+        new.setIgnoresMovement(settings.usesOwnPointer)
         monitor = new
         return true
     }
@@ -354,12 +391,13 @@ enum TestState: Equatable {
     func startListening() {
         guard !isListening else { return }
         speaker.stop()
+        wake.stop()
         hint = nil
         let names = [Brand.name] + AppIndex.names()
         knownNames = Set((names + SoundAlike.sites).flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) })
         speechModels.refresh()
         prepareSpeechModel()
-        voice.start(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe ? voiceProfile : nil,
+        voice.start(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe ? voiceProfile : nil, strictness: settings.voice.strictness,
                     usesModel: settings.voice.usesModel, second: settings.voice.namesLocale)
         _ = watchInput()
         waitForSpeech()
@@ -383,6 +421,147 @@ enum TestState: Equatable {
             await runner?.release("pause")
         }
         stopWatchingIfIdle()
+        waitForWakePhrase()
+    }
+
+    // MARK: Holding a key to talk
+
+    private func voiceSettingsChanged(from old: VoiceSettings) {
+        let now = settings.voice
+        if now.talkKey != old.talkKey { talkKey.watch(now.talkKey) }
+        if (now.wakes, now.wakePhrases, now.onlyMe, now.language, now.strictness) != (old.wakes, old.wakePhrases, old.onlyMe, old.language, old.strictness) {
+            wake.stop()
+            waitForWakePhrase()
+        }
+        // Whose voice counts is settled when listening starts.
+        if isListening, talk == .none, now.onlyMe != old.onlyMe || now.language != old.language || now.recogniser != old.recogniser || now.strictness != old.strictness {
+            stopListening()
+            startListening()
+        }
+        // From now on the key opens the microphone.
+        if isListening, talk == .none, now.opening == .waitsForKey, old.opening != .waitsForKey { stopListening() }
+    }
+
+    private func refreshPermissions() {
+        let before = permissions.accessibility
+        permissions.refresh()
+        if permissions.accessibility != before { talkKey.watch(settings.voice.talkKey) }
+    }
+
+    private var isRecordingVoice: Bool {
+        if case .reading = learner.state { return true }
+        if case .listening = wakeRecorder.state { return true }
+        return false
+    }
+
+    /// What the bar says while the microphone waits for the key.
+    var talkHint: String? { settings.voice.opening == .waitsForKey ? "Hold \(settings.voice.talkKey.title) to talk" : nil }
+    var isTalkKeyHeld: Bool { talk == .held }
+
+    private func talked(_ event: TalkKeyGate.Event) {
+        switch event {
+        case .began:
+            guard talk == .none, !isRecordingVoice else { return }
+            wasLive = isListening
+            openedByTalk = showLauncher()
+            guard blocker == nil else { return }
+            talk = .held
+            talkID += 1
+            speaker.stop()
+            pauseCheck?.cancel()
+            silence?.cancel()
+            let runner = runner
+            Task { await runner?.hold("speaking") }
+            if !wasLive { startListening() }
+        case .cancelled:
+            guard talk == .held else { return }
+            endTalk()
+        case .ended:
+            guard talk == .held else { return }
+            talk = .closing
+            let id = talkID, closes = !wasLive
+            Task {
+                // Most people let go a moment before the last word is out.
+                try? await Task.sleep(for: .milliseconds(220))
+                guard id == talkID, talk == .closing else { return }
+                let isComing = await voice.flush(closes: closes)
+                guard id == talkID, talk == .closing else { return }
+                if isComing { try? await Task.sleep(for: .seconds(8)) }
+                // Otherwise the words have ended it already.
+                if id == talkID, talk == .closing { endTalk() }
+            }
+        }
+    }
+
+    private func endTalk() {
+        talk = .none
+        talkID += 1
+        if wasLive {
+            let runner = runner
+            Task {
+                await runner?.release("speaking")
+                await runner?.release("pause")
+            }
+            waitForSpeech()
+        } else {
+            // What went wrong stays up to be read.
+            if case .failed = voice.state { return }
+            stopListening()
+        }
+        guard openedByTalk, phase == .idle else { return }
+        // Nothing to do, so the bar goes again. Words that asked for nothing are shown for a moment first.
+        let id = talkID
+        Task {
+            if passing != nil { try? await Task.sleep(for: .milliseconds(1700)) }
+            if id == talkID, talk == .none, phase == .idle, !isListening, draft.isEmpty { closeLauncher() }
+        }
+    }
+
+    // MARK: Wake phrase
+
+    /// Listens for the phrase whenever nothing else uses the microphone.
+    private func waitForWakePhrase() {
+        waking?.cancel()
+        guard settings.voice.wakes else { return wake.stop() }
+        waking = Task {
+            // Closing and opening the microphone at once would trip over each other.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, !isListening, !isRecordingVoice, talk == .none, blocker == nil else { return }
+            wake.start(phrases: settings.voice.wakePhrases, locale: settings.voice.locale, profile: settings.voice.onlyMe ? voiceProfile : nil, strictness: settings.voice.strictness)
+        }
+    }
+
+    private func woken() {
+        _ = showLauncher()
+        // By the time the sentence ends, the screen and the connection are ready.
+        if blocker == nil, !phase.isRunning { Task { await desktop.prepare() } }
+    }
+
+    private func woken(with words: SpokenWords) {
+        _ = showLauncher()
+        wake.stop()
+        if !words.text.isEmpty { heard(words, isDirect: true) }
+        // One request can be said in the same breath. More, or a correction, needs the microphone.
+        if settings.voice.opening != .waitsForKey || words.text.isEmpty { startListening() }
+    }
+
+    func recordWakePhrase() {
+        stopListening()
+        wake.stop()
+        wakeRecorder.start(locale: settings.voice.locale) { [weak self] phrase, heard in
+            guard let self else { return }
+            var voice = settings.voice
+            voice.wakePhrase = phrase
+            voice.wakeHeard = heard
+            voice.wakes = true
+            settings.voice = voice
+            waitForWakePhrase()
+        }
+    }
+
+    func cancelWakeRecording() {
+        wakeRecorder.cancel()
+        waitForWakePhrase()
     }
 
     /// Closes the microphone when nobody has spoken for a while and nothing is running.
@@ -392,15 +571,17 @@ enum TestState: Equatable {
         silence = Task {
             // During a game the user is thinking about the next move, not finished.
             try? await Task.sleep(for: .seconds(hasLastingDrawings() ? 180 : 45))
-            guard !Task.isCancelled, !phase.isRunning, draft.isEmpty else { return }
+            guard !Task.isCancelled, !phase.isRunning, draft.isEmpty, talk == .none else { return }
             closeLauncher()
         }
     }
 
     private func speechBegan() {
         waitForSpeech()
-        pauseCheck?.cancel()
         guard !speaker.isSpeaking else { return }
+        // Once it is working, somebody talking is no reason to stop. `hearing` looks at what is said.
+        if phase.isRunning, !spoken.isOpen, talk == .none { return }
+        pauseCheck?.cancel()
         let runner = runner
         Task {
             await runner?.hold("speaking")
@@ -414,7 +595,16 @@ enum TestState: Equatable {
         if !phase.isRunning, blocker == nil { Task { await desktop.prepare() } }
     }
 
-    private func heard(_ words: SpokenWords) {
+    /// Words as they come in. Work pauses only for those that sound like a correction, not for people talking nearby.
+    private func hearing(_ text: String) {
+        guard phase.isRunning, !spoken.isOpen, talk == .none, !speaker.isSpeaking, Addressed.judge(text, isWorking: true) == .yes else { return }
+        let runner = runner
+        Task { await runner?.hold("speaking") }
+    }
+
+    /// `isDirect` when the words can only have been meant for Spaceleap.
+    private func heard(_ words: SpokenWords, isDirect: Bool = false) {
+        let isDirect = isDirect || talk != .none
         let text = words.text, verdict = words.verdict
         if verdict == .stranger {
             // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
@@ -424,7 +614,9 @@ enum TestState: Equatable {
         let runner = runner
         defer {
             Task { await runner?.release("speaking") }
-            confirmPause()
+            if talk == .none { confirmPause() }
+            // The key was let go and these were the last words.
+            if talk == .closing { endTalk() }
         }
         let situation: VoiceIntent.Situation = switch phase {
         // After a question, even a bare "yes" is an answer.
@@ -434,26 +626,75 @@ enum TestState: Equatable {
         case .confirming: .confirming
         case .asking: .asking
         }
-        let intent = VoiceIntent.read(text, in: situation)
+        var step = ""
+        if case .confirming(let reason) = phase { step = reason }
+        let intent = VoiceIntent.read(text, in: situation, step: step)
         // Spaceleap's own voice may leak into the microphone, so only Stop counts while it talks.
         if speaker.isSpeaking, intent != .stop { return }
 
         switch intent {
-        case .ignore: if !phase.isRunning, !text.isEmpty { letPass(text) }
+        case .ignore:
+            if !phase.isRunning, !text.isEmpty { letPass(text) }
+            if situation == .confirming, !text.isEmpty, settings.voice.approvesByVoice { hint = "Say “Go ahead” or “Don’t”" }
         case .stop: if phase.isRunning { stop() } else { closeLauncher() }
         case .allow:
             if !settings.voice.approvesByVoice { hint = "Click Allow to continue" }
-            // One short word isn't enough to be sure of a voice when something is about to be sent or deleted.
-            else if verdict != .sure { hint = "Say “Yes, go ahead” so I’m sure it’s you" }
+            // With "Only listen to me", other voices never get this far. A word too short to judge might still be one.
+            else if verdict == .unclear { hint = "Say “Yes, go ahead” so I’m sure it’s you" }
             else { decide(true) }
         case .deny: decide(false)
         case .say(let request):
             if case .confirming = phase {
+                // Something said in the room isn't an answer. Only a clear correction takes the place of the step.
+                guard isDirect || Addressed.judge(request, isWorking: true) == .yes else {
+                    hint = settings.voice.approvesByVoice ? "Say “Go ahead” or “Don’t”" : "Click Allow to continue"
+                    return
+                }
                 Task {
                     await runner?.steer(request)
                     decide(false)
                 }
-            } else { deliver(request, isSpoken: true, whole: words.whole) }
+            } else { consider(request, words, isDirect: isDirect) }
+        }
+    }
+
+    /// Passes on what was meant for Spaceleap and leaves out people talking to each other.
+    private func consider(_ request: String, _ words: SpokenWords, isDirect: Bool) {
+        let isWorking = phase.isRunning && !spoken.isOpen
+        if !spoken.isOpen { isMixed = false }
+        var isAnswer = false
+        if case .asking = phase { isAnswer = true }
+        let verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking)
+        switch verdict {
+        case .no where !isAnswer || request.split(separator: " ").count > 3:
+            // The recording of an unfinished request now has these words in it.
+            isMixed = true
+            if !phase.isRunning { letPass(request) }
+        case .unsure where isWorking && !isAnswer:
+            // The work goes on while the model decides. Only words meant for it may change the task.
+            let id = runID, client = client(), task = spoken.text
+            Task {
+                guard await Self.isMeant(request, task: task, client), id == runID, phase.isRunning else { return }
+                deliver(request, isSpoken: true)
+            }
+        default: deliver(request, isSpoken: true, isCertain: verdict == .yes, whole: isMixed ? nil : words.whole)
+        }
+    }
+
+    /// No answer in time counts as no: a disturbed task is worse than a correction that has to be said again.
+    private static func isMeant(_ words: String, task: String, _ client: HTTPModelClient) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                var reply = ""
+                do { for try await text in client.stream(Addressed.question(words, task: task)) { reply += text } } catch { return false }
+                return Addressed.isYes(reply)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(6))
+                return false
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? false
         }
     }
 
@@ -469,6 +710,8 @@ enum TestState: Equatable {
     /// The first pause is only a guess that the user has finished. Another half second of quiet settles it.
     private func confirmPause() {
         pauseCheck?.cancel()
+        // While the key is held there is more to come, however long the pause.
+        guard talk != .held else { return }
         pauseCheck = Task {
             try? await Task.sleep(for: pauseLength)
             guard !Task.isCancelled else { return }
@@ -478,9 +721,11 @@ enum TestState: Equatable {
 
     func learnVoice() {
         stopListening()
+        wake.stop()
         learner.start { [weak self] profile in
             self?.voiceProfile = profile
             self?.settings.voice.onlyMe = true
+            self?.waitForWakePhrase()
         }
     }
 
@@ -561,10 +806,20 @@ enum TestState: Equatable {
         guard id == runID else { return false }
         return await withCheckedContinuation {
             confirmation = $0
-            hint = nil
+            hint = settings.voice.approvesByVoice ? isAnswerable() : nil
             phase = .confirming(reason)
             reply("\(reason)?")
         }
+    }
+
+    /// Makes sure an answer can be heard. A task started by holding a key or by typing leaves the microphone off.
+    private func isAnswerable() -> String {
+        switch settings.voice.opening {
+        case .waitsForKey where !isListening: return "Hold \(settings.voice.talkKey.title) and say “Go ahead”"
+        case .listens where !isListening && talk == .none: startListening()
+        default: break
+        }
+        return "Or say “Go ahead”"
     }
 
     func decide(_ allowed: Bool) {
@@ -578,6 +833,7 @@ enum TestState: Equatable {
         guard id == runID else { return nil }
         return await withCheckedContinuation {
             question = $0
+            _ = isAnswerable()
             phase = .asking(text)
             reply(text)
         }

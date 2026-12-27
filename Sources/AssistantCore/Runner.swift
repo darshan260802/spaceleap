@@ -37,6 +37,8 @@ public struct RunnerHooks: Sendable {
     public var event: @Sendable (RunnerEvent) async -> Void
     public var confirm: @Sendable (String) async -> Bool
     public var ask: @Sendable (String) async -> String?
+    /// Does something about Spaceleap itself. Returns what went wrong, or nil.
+    public var own: @Sendable (OwnAction) async -> String? = { _ in "this can't be changed here" }
 
     public init(event: @escaping @Sendable (RunnerEvent) async -> Void, confirm: @escaping @Sendable (String) async -> Bool,
                 ask: @escaping @Sendable (String) async -> String?) {
@@ -50,6 +52,8 @@ public enum Outcome: Sendable, Equatable {
     case done(String)
     case failed(String)
     case stopped
+    /// The request was only people talking.
+    case overheard
 }
 
 public actor TaskRunner {
@@ -253,7 +257,9 @@ public actor TaskRunner {
     }
 
     private func picture(for task: String) -> PictureUse {
-        let visual: Set<String> = ["picture", "photo", "image", "colour", "color", "icon", "looks", "look", "see", "red", "green", "blue", "yellow", "draw", "chart", "graph", "map", "what", "what's", "describe", "explain", "read", "this", "these"]
+        var visual: Set<String> = ["picture", "photo", "image", "colour", "color", "icon", "looks", "red", "green", "blue", "yellow", "draw", "chart", "graph", "map", "describe"]
+        // "Send this to Sam" is clear from the elements. "What is this" may be about something only a picture shows.
+        if !Showing.isInstruction(task) { visual.formUnion(["look", "see", "what", "what's", "explain", "read", "this", "these"]) }
         let isVisual = !visual.isDisjoint(with: Instant.normal(task).split(separator: " ").map(String.init))
         return wantsPicture || lastTurnFailed || closeUp != nil || isVisual || isShowing ? .always : .ifNeeded
     }
@@ -463,6 +469,35 @@ public actor TaskRunner {
                 return .replan
             }
             return .finish(.failed(text))
+        case .ignore:
+            guard prompt.isHeard, actionCount == 0 else {
+                journal.append(JournalEntry(line.source, "REJECTED: this was asked of you. Carry on with it"))
+                return .replan
+            }
+            return .finish(.overheard)
+        case .own(var action):
+            if case .set(let name, let value) = action {
+                let found: (setting: OwnSettings.Setting, value: String)
+                do { found = try prompt.own.checked(name, value) } catch { return fail(line, (error as? CommandError)?.description ?? "\(error)") }
+                action = .set(name, found.value)
+                if found.setting.guarded.contains(found.value) {
+                    guard replyEnded else { return .hold }
+                    guard await hooks.confirm("Set “\(found.setting.about)” to \(found.value)") else {
+                        try Task.checkCancellation()
+                        journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
+                        progressed = true
+                        return .replan
+                    }
+                }
+            }
+            await hooks.event(.step(command.summary(in: snapshot)))
+            if let problem = await hooks.own(action) { return fail(line, problem) }
+            trailIssue = "it was about my own settings"
+            journal.append(JournalEntry(line.source, "ok"))
+            actionCount += 1
+            isProven = true
+            progressed = true
+            return .next
         case .look(nil):
             wantsPicture = true
             journal.append(JournalEntry(line.source, "picture attached"))

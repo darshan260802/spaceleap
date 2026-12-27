@@ -40,10 +40,10 @@ import Testing
 
     @Test func theFirstLimitsFitTheMeasurements() {
         #expect(SpeakerCheck.judge(likeness: 0.6, seconds: 2) == .sure)
-        #expect(SpeakerCheck.judge(likeness: 0.28, seconds: 2) == .user)
+        #expect(SpeakerCheck.judge(likeness: 0.5, seconds: 2) == .user)
         #expect(SpeakerCheck.judge(likeness: 0.1, seconds: 2) == .stranger)
         // Too short to tell, so it passes but never counts as sure.
-        #expect(SpeakerCheck.judge(likeness: -0.5, seconds: 0.4) == .user)
+        #expect(SpeakerCheck.judge(likeness: -0.5, seconds: 0.3) == .unclear)
         #expect(SpeakerCheck.judge(likeness: 0.9, seconds: 0.6) == .user)
         #expect(stride(from: 0.6, to: 6, by: 0.1).map(SpeakerCheck.limit).adjacentPairsRise)
     }
