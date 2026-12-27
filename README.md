@@ -12,9 +12,7 @@
   [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
-<p align="center">
-  <img src="docs/images/pill.png" width="548" alt="Spaceleap hearing a request, carrying it out, asking before it sends something, and finishing">
-</p>
+https://github.com/user-attachments/assets/92646c3c-dfd8-474b-a02d-5ab374137863
 
 Press **Control-Space** and talk. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
 change course, or say "Stop". It asks before it sends, buys or deletes anything.
