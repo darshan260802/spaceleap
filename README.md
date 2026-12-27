@@ -9,7 +9,7 @@
   ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-required-black)
   [![MIT licence](https://img.shields.io/github/license/darshan260802/spaceleap?color=black)](LICENSE)
 
-  [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
+  [Website](https://spaceleap.darshanpatel.app/) · [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
 https://github.com/user-attachments/assets/76833d7b-22f3-46cd-9b8e-b8f5fb8e3abd
