@@ -31,6 +31,9 @@ actor SpeechEngine {
     private let locale: Locale
     private let vocabulary: [String]
     private let usesModel: Bool
+    /// Another language for names, and how to put its reading into the English one.
+    private let second: Locale?
+    private let mix: @Sendable (String, String) async -> String
     private let continues: @Sendable () async -> Bool
     private let onSignal: @Sendable (SpeechSignal) -> Void
 
@@ -58,16 +61,22 @@ actor SpeechEngine {
     /// Prepared ahead of time, so the first word of a phrase never waits.
     private var spare: Task<ApplePhrase, any Error>?
     private var phrase = 0
+    private var secondReader: SecondReader?
+    /// What the second reader heard of the request so far, along with `carried`.
+    private var carriedSecond = ""
     /// Seconds of actual speech in the current phrase.
     private var spokenFor = 0.0
 
     /// `continues` tells whether words said now would still belong to the request before them.
-    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, usesModel: Bool = false,
+    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, usesModel: Bool = false, second: Locale? = nil,
+         mix: @escaping @Sendable (String, String) async -> String = { first, _ in first },
          continues: @escaping @Sendable () async -> Bool = { false }, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
         self.vocabulary = vocabulary
         self.voice = voice
         self.usesModel = usesModel
+        self.second = second
+        self.mix = mix
         self.continues = continues
         self.onSignal = onSignal
     }
@@ -86,6 +95,7 @@ actor SpeechEngine {
             throw CommandError("This Mac can't recognise that language. Choose another in Settings.")
         }
         self.setup = setup
+        if let second { Task { await addSecond(second) } }
         let format = setup.format
         if format.sampleRate == SpeechDetector.rate { detector = SpeechDetector() }
         prepareSpare()
@@ -101,7 +111,20 @@ actor SpeechEngine {
         current = nil
         let unused = spare
         spare = nil
-        Task { try? await unused?.value.cancel() }
+        let second = secondReader
+        secondReader = nil
+        Task {
+            try? await unused?.value.cancel()
+            await second?.stop()
+        }
+    }
+
+    /// Joins in when it is ready. Its language may have to be fetched first, and listening doesn't wait for that.
+    private func addSecond(_ locale: Locale) async {
+        guard let found = try? await ApplePhrase.setup(for: locale), found.format.sampleRate == setup?.format.sampleRate else { return }
+        let reader = SecondReader(found)
+        await reader.prepare()
+        if setup != nil { secondReader = reader } else { await reader.stop() }
     }
 
     private var onWords: PhraseReader.OnWords {
@@ -148,7 +171,9 @@ actor SpeechEngine {
             onSignal(.began)
             do { current = try await reader(for: phrase) }
             catch { onSignal(.failed(error.localizedDescription)) }
+            await secondReader?.begin(phrase)
             await current?.send(lead, isSpeech: true)
+            await secondReader?.send(lead)
             lead = []
             sound = []
             // The gate opened on the two frames before this one counted.
@@ -163,6 +188,7 @@ actor SpeechEngine {
         if isOpen {
             if isSpeech { spokenFor += seconds }
             await current?.send(samples, isSpeech: quietFor == 0)
+            await secondReader?.send(samples)
             if quietFor >= Self.settling { await current?.settle() }
         } else {
             lead += samples
@@ -171,7 +197,7 @@ actor SpeechEngine {
         }
         if event == .ended {
             isOpen = false
-            finishPhrase()
+            finishPhrase(await secondReader?.end(phrase))
         }
     }
 
@@ -203,7 +229,7 @@ actor SpeechEngine {
 
     private static func presentable(_ text: String) -> String { SpokenTidy.wantsExactWords(text) ? text : SpokenTidy.tidy(text) }
 
-    private func finishPhrase() {
+    private func finishPhrase(_ other: Task<String, Never>?) {
         guard let finished = current else { return }
         current = nil
         let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), spoken = sound
@@ -218,8 +244,14 @@ actor SpeechEngine {
             // "Stop" works for anyone. Somebody else may be the one who sees that it is needed.
             if verdict == .stranger, !isStop { turn.remove(id) }
             if verdict != .sure { isSure = false }
+            var names = ""
+            if !isStop, let other {
+                names = await other.value
+                let words = turn.words(of: id)
+                if !names.isEmpty, !words.isEmpty { turn.replace(await mix(words, names), phrase: id) }
+            }
             let joins = await continues()
-            let whole = isStop ? nil : await wholeRequest(with: finished, id, joins: joins)
+            let whole = isStop ? nil : await wholeRequest(with: finished, id, joins: joins, names: names)
             // Speech that resumed in the meantime joins the same request.
             guard id == phrase, setup != nil else { return }
             let patience = turn.patience
@@ -244,7 +276,7 @@ actor SpeechEngine {
     }
 
     /// Pieces of a sentence are understood better together, so what came before a pause is read again with what came after.
-    private func wholeRequest(with reader: any PhraseReader, _ id: Int, joins: Bool) async -> String? {
+    private func wholeRequest(with reader: any PhraseReader, _ id: Int, joins: Bool, names: String) async -> String? {
         let words = turn.words(of: id)
         // Nothing of it belongs to the request: noise, or somebody else.
         guard !words.isEmpty else { return nil }
@@ -256,10 +288,14 @@ actor SpeechEngine {
         let audio = await cohere.samples, startsRequest = turn.text == words && !joins
         if startsRequest {
             carried = []
+            carriedSecond = ""
             carriesAll = true
         } else if carried.isEmpty { carriesAll = false }
         carried += audio
+        carriedSecond += (carriedSecond.isEmpty ? "" : " ") + (names.isEmpty ? words : names)
         guard !startsRequest, carriesAll, carried.count <= Transcriber.longest else { return nil }
-        return try? await Transcriber.shared.request(ModelPhrase.sound(carried))
+        let second = carriedSecond
+        guard let whole = try? await Transcriber.shared.request(ModelPhrase.sound(carried)) else { return nil }
+        return secondReader == nil ? whole : await mix(whole, second)
     }
 }

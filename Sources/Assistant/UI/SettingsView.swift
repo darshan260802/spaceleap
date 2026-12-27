@@ -182,6 +182,7 @@ private struct TimingRows: View {
 
 private struct RecognitionSection: View {
     @Bindable var model: AppModel
+    let languages: [Locale]
 
     private typealias Recogniser = VoiceSettings.Recogniser
     private var library: SpeechLibrary { model.speechModels }
@@ -199,10 +200,21 @@ private struct RecognitionSection: View {
             }
             if let store = library.store(for: choice) { DownloadRow(store: store) }
             if case .found(let path) = choice { found(path) }
+            Picker("Also understand", selection: $model.settings.voice.namesLanguage) {
+                Text("No other language").tag("")
+                ForEach(languages.filter { !SpeechModel.knows($0) && $0.identifier != "gu_IN" }, id: \.identifier) {
+                    // macOS uses the same recogniser for both.
+                    Text($0.identifier == "hi_IN" ? "Hindi and Gujarati" : SpeechEngine.name(of: $0)).tag($0.identifier)
+                }
+            }
+            .disabled(!SpeechModel.knows(model.settings.voice.locale))
         } header: { Text("Recognition").font(.ui(13, .semibold)) } footer: {
-            if choice == .apple { Note("Apple works without a download. The others are better with names and accents.") }
-            else if !model.settings.voice.usesModel { Text("This model is used for English only. Your language is understood with Apple.").font(.ui(12)).foregroundStyle(Theme.warning) }
-            else { Note("Runs on this Mac. Until the model is ready, Apple is used.") }
+            VStack(alignment: .leading, spacing: 6) {
+                if choice == .apple { Note("Apple works without a download. The others are better with names and accents.") }
+                else if !model.settings.voice.usesModel { Text("This model is used for English only. Your language is understood with Apple.").font(.ui(12)).foregroundStyle(Theme.warning) }
+                else { Note("Runs on this Mac. Until the model is ready, Apple is used.") }
+                Note("With a second language you can mix it into English, for example “play Arz Kiya Hai on YouTube”. It is understood with Apple, on this Mac.")
+            }
         }
         .task { await library.scan() }
     }
@@ -284,7 +296,7 @@ private struct VoicePage: View {
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
 
-        RecognitionSection(model: model)
+        RecognitionSection(model: model, languages: languages)
 
         Section {
             switch model.learner.state {

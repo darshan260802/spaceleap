@@ -55,6 +55,9 @@ struct VoiceSettings: Codable, Equatable {
     var onlyMe = false
     var recogniser = Recogniser.apple
 
+    /// Another language to listen for names in. Empty for none.
+    var namesLanguage = SpeechModel.usualSecond()
+
     enum Recogniser: Hashable, RawRepresentable, Codable {
         case apple, cohere, nano
         /// A model another app downloaded, by its path.
@@ -82,6 +85,8 @@ struct VoiceSettings: Codable, Equatable {
 
     /// The models are used for English only. Other languages stay with Apple's recogniser.
     var usesModel: Bool { recogniser != .apple && SpeechModel.knows(locale) }
+    /// Names from another language are only put into English.
+    var namesLocale: Locale? { namesLanguage.isEmpty || !SpeechModel.knows(locale) ? nil : Locale(identifier: namesLanguage) }
 
     init() {}
 
@@ -93,6 +98,7 @@ struct VoiceSettings: Codable, Equatable {
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
         recogniser = (try? saved.decode(Recogniser.self, forKey: .recogniser)) ?? .apple
+        namesLanguage = (try? saved.decode(String.self, forKey: .namesLanguage)) ?? SpeechModel.usualSecond()
     }
 
     var locale: Locale { language.isEmpty ? .current : Locale(identifier: language) }

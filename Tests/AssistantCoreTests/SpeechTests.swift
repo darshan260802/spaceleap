@@ -59,6 +59,34 @@ import Testing
         #expect(SpeechModel.fitting(memory: 64 << 30).first == .full)
     }
 
+    /// Real readings of the same speech, by Cohere and by Apple's Hindi recogniser.
+    @Test(arguments: [
+        ("Play Ars Kia Hai on YouTube.", "play Arz kiya hai on YouTube", "Play Arz kiya Hai on YouTube."),
+        ("Players Kiahe on YouTube.", "play Arj kiya hai on YouTube", "play Arj kiya hai on YouTube."),
+        ("Search YouTube for Tumhiho.", "search YouTube for tum hi ho", "Search YouTube for tum hi ho."),
+        ("Send a message to Dharmesh and Bhavika.", "send a message to Dharmesh and Bhavika", "Send a message to Dharmesh and Bhavika."),
+        // Spoken in Hindi.
+        ("Mary Sari Notification Dikhao", "meri saari notification dikhao", "meri saari notification dikhao"),
+        ("YouTuber Ars Kya Hai Chalau", "YouTube par Arj kiya hai Chalao.", "YouTube par Arj kiya hai Chalao."),
+        // The English reading was right.
+        ("Open Figma then go to Zerodha.", "open fig madhye and go to zero da.", "Open Figma then go to Zerodha."),
+        ("Open GitHub and check my notifications.", "Open geet hub and check my notifications.", "Open GitHub and check my notifications."),
+        ("Open Versal and check my mail.", "Open vessel and check my mail", "Open Versal and check my mail."),
+        ("Open WAP and check my mail.", "OpenWop and check my mail.", "Open WAP and check my mail."),
+        ("Play the third one.", "play the 3rd one", "Play the third one."),
+        ("Stop.", "", "Stop."), ("", "kiya", ""),
+    ])
+    func otherLanguagesOnlyFillInWhatIsNotEnglish(_ english: String, _ other: String, _ expected: String) {
+        let known: Set<String> = ["play", "search", "youtube", "for", "send", "a", "message", "to", "and", "open", "github", "check", "my", "notifications", "vessel", "mail", "the", "third", "one", "on", "players", "hi", "stop", "3rd", "mary", "sari", "notification", "par", "figma", "then", "go", "zerodha", "fig", "zero"]
+        #expect(MixedSpeech.mix(english, other, isKnown: known.contains) == expected)
+    }
+
+    @Test func indiaGetsASecondLanguage() {
+        #expect(SpeechModel.usualSecond(region: "IN", languages: ["en-IN"]) == "hi_IN")
+        #expect(SpeechModel.usualSecond(region: "GB", languages: ["en-GB", "gu-IN"]) == "hi_IN")
+        #expect(SpeechModel.usualSecond(region: "US", languages: ["en-US"]).isEmpty)
+    }
+
     @Test func aRequestReadAgainReplacesItsPieces() {
         var request = SpokenRequest()
         _ = request.add("Open get.", isRunning: false)

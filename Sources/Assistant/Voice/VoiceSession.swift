@@ -18,6 +18,8 @@ enum ListeningState: Equatable {
 
     @ObservationIgnored var onBegan: () -> Void = {}
     @ObservationIgnored var onTurn: (SpokenWords) -> Void = { _ in }
+    /// Puts the names from a second language into the English words.
+    @ObservationIgnored var mix: (String, String) -> String = { first, _ in first }
     /// Whether words said now would still belong to the request before them.
     @ObservationIgnored var continues: () -> Bool = { false }
     @ObservationIgnored private let microphone = Microphone()
@@ -27,14 +29,14 @@ enum ListeningState: Equatable {
     @ObservationIgnored private var lastLevel = ContinuousClock.now
 
     /// With a profile, only that voice is listened to. With `usesModel`, the downloaded model is used once it is ready.
-    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool) {
+    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool, second: Locale?) {
         guard !state.isActive else { return }
         session += 1
         let id = session
         state = .starting
         words = ""
         starting = Task {
-            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, usesModel: usesModel) }
+            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, usesModel: usesModel, second: second) }
             catch {
                 guard id == session else { return }
                 stop()
@@ -55,14 +57,15 @@ enum ListeningState: Equatable {
         level = 0
     }
 
-    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool) async throws {
+    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, usesModel: Bool, second: Locale?) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
         }
         guard id == session else { return }
         let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile) }.value
         guard id == session else { return }
-        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesModel: usesModel, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
+        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesModel: usesModel, second: second,
+                                  mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, id) }
         }
         self.engine = engine

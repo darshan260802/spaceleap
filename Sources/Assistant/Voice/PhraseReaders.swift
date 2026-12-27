@@ -154,3 +154,48 @@ actor ModelPhrase: PhraseReader {
         early?.cancel()
     }
 }
+
+/// Hears every phrase a second time in another language, for the names in it.
+actor SecondReader {
+    private let setup: ApplePhrase.Setup
+    private var words: [Int: SpokenTurn] = [:]
+    private var current: ApplePhrase?
+    private var spare: Task<ApplePhrase, any Error>?
+
+    var rate: Double { setup.format.sampleRate }
+
+    init(_ setup: ApplePhrase.Setup) { self.setup = setup }
+
+    func prepare() {
+        spare = Task { [setup] in try await ApplePhrase(setup) { [weak self] in await self?.heard($0, $1, $2) } }
+    }
+
+    func begin(_ phrase: Int) async {
+        let ready = spare
+        prepare()
+        current = try? await ready?.value
+        current?.phrase.withLock { $0 = phrase }
+    }
+
+    func send(_ samples: [Int16]) { current?.send(samples, isSpeech: true) }
+
+    /// The words are ready a moment after this returns.
+    func end(_ phrase: Int) -> Task<String, Never> {
+        let finished = current
+        current = nil
+        return Task {
+            try? await finished?.finish()
+            return words.removeValue(forKey: phrase)?.text ?? ""
+        }
+    }
+
+    func stop() {
+        current?.cancel()
+        current = nil
+        let unused = spare
+        spare = nil
+        Task { try? await unused?.value.cancel() }
+    }
+
+    private func heard(_ text: String, _ isFinal: Bool, _ phrase: Int) { words[phrase, default: SpokenTurn()].update(text, isFinal: isFinal) }
+}

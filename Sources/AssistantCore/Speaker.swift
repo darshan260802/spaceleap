@@ -45,6 +45,13 @@ public struct PhraseBook: Sendable {
         }
     }
 
+    /// Better words for a phrase that is already here.
+    public mutating func replace(_ words: String, phrase id: Int) {
+        guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
+        phrases[index].words = SpokenTurn()
+        phrases[index].words.update(words, isFinal: true)
+    }
+
     public mutating func remove(_ id: Int) { phrases.removeAll { $0.id == id } }
 
     public mutating func take() -> String {

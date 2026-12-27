@@ -83,6 +83,56 @@ public enum SpokenTidy {
     private static func isRepeatable(_ word: String) -> Bool { word.count > 1 && !numbers.contains(word) && !word.contains(where: \.isNumber) }
 }
 
+/// Puts names from another language into an English sentence. The same speech is read twice, and the reading made for the
+/// other language is used only where the English one wrote something that isn't English.
+public enum MixedSpeech {
+    /// Words only in `english` or `other` that stand in the same place.
+    struct Difference: Equatable { var english: Range<Int>; var other: Range<Int> }
+
+    /// `isKnown` tells whether a word, in small letters, is English or the name of an app or a site.
+    public static func mix(_ english: String, _ other: String, isKnown: (String) -> Bool) -> String {
+        let mine = english.split(separator: " ").map(String.init), theirs = other.split(separator: " ").map(String.init)
+        let strange = theirs.filter { !isKnown(core($0)) }.count
+        // Mostly another language: then it was spoken in that language, and the English reading only happened to fit some words.
+        if strange * 2 > theirs.count, theirs.count > 1, mine.contains(where: { !isKnown(core($0)) }) { return theirs.joined(separator: " ") }
+        var result: [String] = [], next = 0
+        for part in differences(mine.map(core), theirs.map(core)) {
+            let heard = mine[part.english].map(core).filter { !$0.isEmpty }, instead = theirs[part.other].map(core).filter { !$0.isEmpty }
+            // Fewer words would mean one was swallowed, such as "Open" in "OpenWop".
+            guard !instead.isEmpty, instead.count >= heard.count, heard.contains(where: { !isKnown($0) }),
+                  // Plain English in the other reading is a mishearing too, unless it is the same letters: "Tumhiho", "tum hi ho".
+                  instead.contains(where: { !isKnown($0) }) || heard.joined() == instead.joined() else { continue }
+            result += mine[next..<part.english.lowerBound]
+            var words = theirs[part.other].map { $0.trimmingCharacters(in: .punctuationCharacters) }
+            words[words.count - 1] += String(mine[part.english.upperBound - 1].reversed().prefix { ",.?!".contains($0) }.reversed())
+            result += words
+            next = part.english.upperBound
+        }
+        return (result + mine[next...]).joined(separator: " ")
+    }
+
+    private static func core(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+    /// The places where both have words, and the words differ.
+    static func differences(_ a: [String], _ b: [String]) -> [Difference] {
+        // The longest run of words both have in common, in order.
+        var common = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in a.indices.reversed() { for j in b.indices.reversed() { common[i][j] = a[i] == b[j] ? common[i + 1][j + 1] + 1 : max(common[i + 1][j], common[i][j + 1]) } }
+        var found: [Difference] = [], i = 0, j = 0, startA = 0, startB = 0
+        func close() { if startA < i, startB < j { found.append(Difference(english: startA..<i, other: startB..<j)) } }
+        while i < a.count, j < b.count {
+            if a[i] == b[j] {
+                close()
+                i += 1; j += 1
+                startA = i; startB = j
+            } else if common[i + 1][j] >= common[i][j + 1] { i += 1 } else { j += 1 }
+        }
+        i = a.count; j = b.count
+        close()
+        return found
+    }
+}
+
 /// A recognition model that can be downloaded.
 public struct SpeechModel: Sendable, Equatable {
     /// The owner and name of the place it comes from on Hugging Face.
@@ -114,4 +164,9 @@ public struct SpeechModel: Sendable, Equatable {
     public static func fitting(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> [SpeechModel] { memory >= 16 << 30 ? [full, small] : [small] }
 
     public static func knows(_ locale: Locale) -> Bool { locale.language.languageCode?.identifier == "en" }
+
+    /// The second language to listen for when the user hasn't chosen one. In India, English is full of names from other languages.
+    public static func usualSecond(region: String? = Locale.current.region?.identifier, languages: [String] = Locale.preferredLanguages) -> String {
+        region == "IN" || languages.contains { ["hi", "gu"].contains($0.prefix(2)) } ? "hi_IN" : ""
+    }
 }

@@ -24,6 +24,14 @@ Design: docs/superpowers/specs/2026-12-27-cohere-voice-design.md. Branch: `coher
   there; Handy only found them. Whisper and Qwen3-ASR there are MLX files, which the engine can't read.
 - User (2026-12-27): "working very, very good". Commit stable work before trying something new, and never break what works.
 
+## Hindi and Gujarati (2026-12-27, tag speech-2)
+- User's targets: English, Hindi and Gujarati at the very least. Example: "play Arz Kiya Hai on YouTube".
+- Handy has no trick for this: same model, language "auto" instead of "en". On the test clips that was barely different, and in its log auto once
+  resolved the user's speech to Japanese and Arabic. Don't switch to auto.
+- What works: Apple's hi_IN SpeechTranscriber (macOS 27) next to Cohere, mixed by MixedSpeech. gu_IN gives the same output.
+- Weak spots: "Tumhiho" stays when the Hindi reading also mishears a word beside it; "that me 5 minutes" became "Dath mein". Real Gujarati speech
+  was never tested (no Gujarati voice on the Mac). If it isn't enough: Whisper large v3 turbo (886 MB, runs in our engine, knows both).
+
 ## Facts about the engine
 - Quitting with a Metal model loaded trips a GGML_ASSERT in the exit handlers. Free the model, then leave with `_exit`.
 - 14 languages, no Hindi or Gujarati.

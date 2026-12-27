@@ -41,8 +41,12 @@ Nano invented a sentence from silence. No Cohere model takes a list of names, an
 - Cohere 2 Nano (528 MB) is the smaller download. Phrases with less than 0.12 s of speech are dropped, because small models make up words for them.
 - Models that take a list of names, such as Parakeet, get the names of apps and sites.
 
-## Not in this work
-Hindi and Gujarati, which Cohere 2 doesn't know. They follow separately.
+## Hindi and Gujarati in English requests (asked for 2026-12-27)
+- Cohere 2 doesn't know them. macOS does: its Hindi recogniser hears mixed speech and writes it in English letters. Its Gujarati one gave identical results on 14 clips.
+- It hears every phrase alongside the main recogniser. MixedSpeech puts its words in only where the English reading has a word that is neither in the Mac's
+  dictionary nor in the name of an app or site, and never with fewer words. If most of its words aren't English, its whole reading is used.
+- Settings > Voice > Also understand. On from the start where the region is India or Hindi or Gujarati is one of the Mac's languages (call).
+- Costs about 0.05 to 0.09 s after a phrase. "Stop" doesn't wait for it.
 
 ## Still to check with the user
 Accuracy on the user's real voice through our microphone, whose echo cancellation may cost some accuracy, and Q4 against Q8.

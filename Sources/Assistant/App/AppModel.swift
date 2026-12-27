@@ -81,6 +81,8 @@ enum TestState: Equatable {
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
+    /// The words in names of apps and sites, in small letters.
+    @ObservationIgnored private var knownNames: Set<String> = []
     /// False once a part of the request was typed.
     @ObservationIgnored private var isAllSpoken = false
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
@@ -104,6 +106,10 @@ enum TestState: Equatable {
         voice.continues = { [weak self] in
             guard let self else { return false }
             return phase.isRunning && spoken.isOpen && isAllSpoken
+        }
+        voice.mix = { [weak self] in
+            let names = self?.knownNames ?? []
+            return MixedSpeech.mix($0, $1) { names.contains($0) || EnglishWords.contains($0) }
         }
         speechModels.onReady = { [weak self] in
             if self?.isListening == true { self?.prepareSpeechModel() }
@@ -350,10 +356,11 @@ enum TestState: Equatable {
         speaker.stop()
         hint = nil
         let names = [Brand.name] + AppIndex.names()
+        knownNames = Set((names + SoundAlike.sites).flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) })
         speechModels.refresh()
         prepareSpeechModel()
         voice.start(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe ? voiceProfile : nil,
-                    usesModel: settings.voice.usesModel)
+                    usesModel: settings.voice.usesModel, second: settings.voice.namesLocale)
         _ = watchInput()
         waitForSpeech()
     }

@@ -139,7 +139,7 @@ Quit and reopen Spaceleap. If that doesn't help, remove it from the list in Syst
 Under **Settings > Voice**, choose your own kind of English or another language. For English you can also switch Recognition to **Cohere
 Transcribe 2**, which copes better with names and accents. It is an extra download of 1.4 or 2.35 GB, depending on your Mac's memory, and
 runs on your Mac. **Cohere 2 Nano** is a smaller one of 528 MB. Speech models that other apps already downloaded are found and used where
-they are. Spaceleap also compares unusual words with the names of your apps and popular sites by their sound.
+they are. **Also understand** lets you mix another language, such as Hindi or Gujarati, into English. Spaceleap also compares unusual words with the names of your apps and popular sites by their sound.
 
 ### It points at the wrong thing
 That is usually the model. Press **Test Connection** to see whether yours points accurately, or try a stronger one.
