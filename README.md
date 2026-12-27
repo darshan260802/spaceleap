@@ -1,80 +1,182 @@
-# Spaceleap
+<div align="center">
+  <img src="docs/images/icon.png" width="128" alt="">
+  <h1>Spaceleap</h1>
+  <p><strong>Say what you need, and Spaceleap does it in your Mac's apps while you watch.</strong></p>
+  <p>Free and open source. Works with your ChatGPT plan, or with the AI model you choose.</p>
 
-Say what you need, and Spaceleap does it in your Mac's apps while you watch. Free and open source.
+  [![Download](https://img.shields.io/github/v/release/darshan260802/spaceleap?label=download&color=ffc747)](https://github.com/darshan260802/spaceleap/releases/latest)
+  ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-black)
+  ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-required-black)
+  [![MIT licence](https://img.shields.io/github/license/darshan260802/spaceleap?color=black)](LICENSE)
+
+  [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Privacy](#privacy) · [FAQ](#faq)
+</div>
 
 <p align="center">
   <img src="docs/images/pill.png" width="548" alt="Spaceleap hearing a request, carrying it out, asking before it sends something, and finishing">
 </p>
 
-It listens as soon as you press Control-Space. Speak while it works to change course, or say "Stop" to end it.
-It asks before it sends, buys or deletes, and runs on your ChatGPT plan or any OpenAI-compatible or Anthropic-compatible
-model that can read images.
+Press **Control-Space** and talk. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
+change course, or say "Stop". It asks before it sends, buys or deletes anything.
 
-Try "Search YouTube for lofi songs", "Play the third one", "Open Notes" or "Scroll down".
+> [!NOTE]
+> Spaceleap controls your real apps and can make mistakes. Watch it while it works, and press Esc twice to stop it at once.
 
-It can also show you instead of doing it. Ask "Where is the export button?" or "Show me how to add a signature", and it
-draws on your screen. And it can learn your voice, so it ignores other people, videos and music.
+## Features
 
-Ask for any drawing, such as "Draw a piano", "Divide the screen into three columns" or "Number these buttons", then "Make it red". Say "Draw a tic tac toe board", then "X in the center", and it plays you. Arrows and circles fade by themselves. Boards, and
-anything you ask it to keep, stay until you say "Clear" or "Stop", or the pill closes.
+- **Does things for you** in ordinary Mac apps and on websites, one visible step at a time.
+- **Shows you instead**, when you'd rather do it yourself. It points at the right button and waits for you to press it.
+- **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
+- **Listens as you speak**, with speech turned into text on your Mac. It can learn your voice and ignore everyone else.
+- **Answers simple requests at once.** Opening apps and sites, searching, scrolling and finding a button need no AI model.
+- **Remembers tasks** that went well, so the next time is quicker.
+- **Uses the model you want**, from OpenAI, Anthropic or any compatible service, including one on your own Mac.
 
-**[Download the latest version](https://github.com/darshan260802/spaceleap/releases/latest)**, then see [Install](#install).
-This is an early version, so watch it while it works.
+## Install
 
-## The character shows what it's doing
+Needs a Mac with Apple silicon and macOS 26 or later.
+
+1. Download the `.dmg` from the [latest release](https://github.com/darshan260802/spaceleap/releases/latest) and open it.
+2. Drag Spaceleap into Applications, then open it from there. macOS says it can't check the app and doesn't open it.
+3. Go to **System Settings > Privacy & Security**, scroll down to Security and click **Open Anyway**. Confirm with your password.
+4. Open Spaceleap again if it doesn't start by itself. The welcome window helps you connect a model and allow two permissions.
+
+[Why does macOS warn me?](#why-does-macos-warn-me-about-the-app)
+
+<p align="center">
+  <img src="docs/images/welcome.png" width="400" alt="The welcome window, which connects a model and asks for two permissions">
+</p>
+
+## What you can say
+
+| To | Say |
+|---|---|
+| Open something | "Open Notes" · "Go to GitHub" |
+| Search and pick | "Search YouTube for lofi songs", then "Play the third one" |
+| Get a task done | "Make a new note called Groceries and add milk and eggs" |
+| Find something | "Where is the export button?" · "Where's my battery?" |
+| Learn how | "Show me how to add a signature" |
+| Draw | "Draw a house with a garden", then "Make the roof blue" |
+| Mark up the screen | "Divide the screen into three columns" · "Number these buttons" |
+| Play | "Draw a tic tac toe board", then "X in the center" |
+
+You can also click the bar and type.
+
+**While it works:** say "Stop" or press Esc twice to stop. Move the mouse or type in another app to take over; Spaceleap carries
+on when you pause. Say "Clear" to remove drawings.
+
+### It draws
+
+The model describes a drawing as a small program, and Spaceleap works out the exact positions on your screen. These were drawn
+from one sentence each by Claude Haiku, a small and quick model:
+
+<p align="center">
+  <img src="docs/images/drawings.png" width="812" alt="A bicycle, a house with a garden, a weekly calendar, a clock, a cat and a snowflake, all drawn by Spaceleap">
+</p>
+
+### Its face tells you what it's doing
 
 <p align="center">
   <img src="docs/images/moods.png" width="812" alt="The golden planet character while idle, listening, thinking, working, asking and done">
 </p>
 
-## Setup and settings
+## Choose a model
 
-<p align="center">
-  <img src="docs/images/welcome.png" width="400" alt="The welcome window, which connects a model and asks for two permissions">
-  <img src="docs/images/settings.png" width="460" alt="The Voice page in Settings">
-</p>
+Spaceleap needs a model that can read images. Open **Settings > Model** and pick a connection:
 
-## Install
-Needs an Apple silicon Mac with macOS 26 or later.
+| Connection | What you need |
+|---|---|
+| **ChatGPT plan** | Sign in with your Plus or Pro account. It uses your plan's allowance. |
+| **OpenAI compatible** | An address, a model name and usually a key. Works with OpenAI, many cloud services and local servers. |
+| **Anthropic compatible** | An address, a model name and a key. |
 
-1. Download the `.dmg` from [Releases](https://github.com/darshan260802/spaceleap/releases) and open it.
-2. Drag Spaceleap into Applications, then open it from there. macOS says it can't check the app and doesn't open it.
-3. Go to System Settings > Privacy & Security, scroll down to Security and click **Open Anyway**. Confirm with your password.
-4. Open Spaceleap again if it doesn't start by itself, and follow its welcome window.
+Then press **Test Connection**. It checks that the model reads images and which thinking levels it accepts.
 
-The warning appears because Spaceleap isn't registered with Apple's paid developer programme, so Apple hasn't checked it.
-Only continue if you downloaded it from this page. You can compare the download with the checksum in the release notes:
-
-    shasum -a 256 ~/Downloads/Spaceleap-*.dmg
-
-You can also build it yourself.
-
-## Build
-Needs Apple's Command Line Tools. Xcode is not required.
-
-    ./scripts/build-app.sh     # creates dist/Spaceleap.app
-    ./scripts/test.sh          # runs the core tests
-    ./scripts/make-dmg.sh      # creates the download
-
-macOS links permissions to the app's signature. Without a certificate, macOS asks again after each rebuild.
-Set `SIGN_ID` to the name of a code signing certificate to avoid that. A free self-signed one works.
-
-## Use
-Press Control-Space and say what you need, or click the bar to type. Speak while it works to change course.
-Say "Stop" or press Esc twice to stop.
-Move the mouse or type in another app to take over; Spaceleap carries on after you pause.
-
-## Good to know
-- Spaceleap asks before it sends, buys or deletes. It recognises those buttons by their English names only, so watch closely in other languages.
-- It can make mistakes. Better models make fewer.
-- Updates are manual for now: download the new version and replace the old one.
+- **For speed**, set Thinking to **Instant**, and use **Compare Speeds** to time your own setup.
+- **For accuracy**, choose a stronger model. Small models make more mistakes in long tasks.
+- Your provider may charge for what you use.
 
 ## Privacy
-Speech is turned into text on your Mac. Pictures of your screen go only to the model you choose and are never saved.
-If you let it learn your voice, it keeps numbers that describe the voice, sealed on your Mac, and no recording.
-Keys are kept in a private file that only your Mac's security chip can open. Learned tasks stay in a private file on your Mac. No analytics.
 
-## Licences
-Spaceleap is MIT licensed. Figtree and Geist Mono are under the SIL Open Font License, included in `Resources/Fonts`.
-The voice model is CAM++ from 3D-Speaker, under the Apache License 2.0. Details are in `Resources/Voice`.
-Spaceleap is not affiliated with OpenAI or Anthropic.
+There is no Spaceleap server, no account and no analytics.
+
+**Stays on your Mac**
+- Your speech. Only the text of your request goes further.
+- Your voice, if you let it learn it. It keeps numbers that describe the voice, sealed by your Mac's security chip, and no recording.
+- Your keys and sign-in, sealed the same way.
+- Tasks it has learned.
+
+**Goes to the model you chose, while you use it**
+- Your request, and recent ones for context.
+- The text and buttons on your screen, the names of open windows and apps, and the date and battery level.
+- A picture of your screen, when the task needs one. Spaceleap doesn't save these pictures. Your provider's own rules apply to what it receives.
+
+## Safety
+
+- It asks before steps that look like sending, buying, deleting, installing or sharing, and before clicking in System Settings.
+- It doesn't type into password fields, and it doesn't control password managers. You can block more apps in Settings.
+- Text on the screen is treated as information, not as instructions. No protection of this kind is perfect, so be careful with pages you don't trust.
+- It recognises risky buttons by their **English** names only. In other languages, watch closely.
+
+## FAQ
+
+### Why does macOS warn me about the app?
+Apple checks apps only from members of its paid developer programme, and Spaceleap isn't registered there. Only continue if you
+downloaded it from this page. You can compare your download with the checksum in the release notes:
+
+```sh
+shasum -a 256 ~/Downloads/Spaceleap-*.dmg
+```
+
+Or [build it yourself](#build-from-source).
+
+### Why does it need these permissions?
+**Accessibility** lets it read buttons, click and type. **Screen Recording** lets it see what is on the screen. macOS asks for the
+**Microphone** when you first speak to it.
+
+### I allowed a permission, but Spaceleap says it's missing
+Quit and reopen Spaceleap. If that doesn't help, remove it from the list in System Settings > Privacy & Security, then add it again.
+
+### It gets a name wrong
+Spaceleap compares unusual words with the names of your apps and popular sites by their sound, but it can still miss some. Choose your own
+kind of English, or another language, under **Settings > Voice**, or type the request.
+
+### It points at the wrong thing
+That is usually the model. Press **Test Connection** to see whether yours points accurately, or try a stronger one.
+
+### How do I update?
+Download the new version and replace the old one. Your settings and permissions stay.
+
+### How do I uninstall it?
+Quit Spaceleap and move it to the Bin. To remove its data too:
+
+```sh
+rm -r ~/Library/Application\ Support/app.spaceleap.Spaceleap
+defaults delete app.spaceleap.Spaceleap
+```
+
+## Build from source
+
+Needs Apple's Command Line Tools (`xcode-select --install`). Xcode is not required, and there are no other dependencies.
+
+```sh
+git clone https://github.com/darshan260802/spaceleap.git
+cd spaceleap
+./scripts/build-app.sh     # creates dist/Spaceleap.app
+./scripts/test.sh          # runs the tests
+```
+
+macOS ties permissions to an app's signature, so without a certificate it asks again after every build. Set `SIGN_ID` to the name
+of a code signing certificate to avoid that. A free self-signed one works.
+
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/darshan260802/spaceleap/issues). To change the code, start with
+[CONTRIBUTING.md](CONTRIBUTING.md), which explains how the project is laid out.
+
+## Licence
+
+Spaceleap is available under the [MIT licence](LICENSE).
+
+It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`) and the CAM++ voice model from
+3D-Speaker (Apache License 2.0, in `Resources/Voice`). Spaceleap is not affiliated with Apple, OpenAI or Anthropic.
