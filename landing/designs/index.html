@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-lavish-annotate="off">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaceleap: choose a landing page</title>
+<link rel="stylesheet" href="shared/figtree.css">
+<style>
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; } html, body { height: 100%; } body { display: flex; flex-direction: column; background: #dfe1e4; color: #111; font: 500 15px/1.4 "Figtree", sans-serif; }
+form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; background: #fff; border-bottom: 1px solid #d5d7db; } fieldset { display: flex; gap: 2px; border: 0; padding: 0; } fieldset + fieldset { padding-left: 12px; border-left: 1px solid #d5d7db; }
+label { position: relative; padding: 8px 13px; border-radius: 9px; cursor: pointer; white-space: nowrap; } label:hover { background: #f0f1f3; } label:has(:checked) { background: #111; color: #fff; } label:has(:focus-visible), button:focus-visible, input:focus-visible { outline: 2px solid #111; outline-offset: 2px; } label input { position: absolute; opacity: 0; }
+input[type=text] { flex: 1 1 200px; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid #b9bcc3; border-radius: 9px; font: inherit; } button { height: 38px; padding: 0 16px; border: 0; border-radius: 9px; background: #111; color: #fff; font: inherit; font-weight: 600; cursor: pointer; } #sent { flex-basis: 100%; font-weight: 400; } #sent:empty { display: none; }
+#wide { flex: 1; width: 100%; min-height: 0; border: 0; } #phones { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: center; gap: clamp(20px, 7vw, 110px); overflow: hidden; }
+figure { display: flex; flex-direction: column; align-items: center; gap: 10px; } .fit { position: relative; } .phone { position: absolute; left: 0; top: 0; width: 414px; height: 868px; padding: 12px; border-radius: 62px; background: #0b0b0c; box-shadow: inset 0 0 0 2px #4b4d52, 0 30px 60px rgba(0,0,0,.25); transform-origin: 0 0; } .phone iframe { width: 390px; height: 844px; border: 0; border-radius: 50px; background: #fff; }
+</style>
+</head>
+<body>
+<form data-lavish-question="design">
+  <fieldset aria-label="Screen"><label><input type="radio" name="view" value="phone" checked>Phone</label><label><input type="radio" name="view" value="desktop">Desktop</label></fieldset>
+  <fieldset aria-label="Design"><label><input type="radio" name="design" value="1-ask-this-page" checked>1. Ask this page</label><label><input type="radio" name="design" value="2-one-leap">2. One leap</label></fieldset>
+  <input type="text" name="note" aria-label="What to change" placeholder="Changes, or parts to borrow from the other one"><button type="submit">Choose this design</button><div id="sent" role="status"></div>
+</form>
+<iframe id="wide" title="Desktop preview" hidden></iframe>
+<div id="phones"><figure><div class="fit"><div class="phone"><iframe title="Design 1 on a phone" data-src="1-ask-this-page.html"></iframe></div></div><figcaption>1. Ask this page</figcaption></figure><figure><div class="fit"><div class="phone"><iframe title="Design 2 on a phone" data-src="2-one-leap.html"></iframe></div></div><figcaption>2. One leap</figcaption></figure></div>
+<script>
+const $ = (s) => document.querySelector(s), form = $("form"), sent = $("#sent"), wide = $("#wide"), phones = $("#phones"), small = [...document.querySelectorAll(".phone iframe")];
+const load = (frame, src) => { if (frame.dataset.now !== src) { frame.dataset.now = src; frame.src = src || "about:blank"; } };
+// Phones shrink to fit the window, but the pages inside still see a 390 by 844 screen.
+function size() { const k = Math.min(1, (phones.clientHeight - 62) / 868, (phones.clientWidth - 60) / 2 / 414); document.querySelectorAll(".fit").forEach((f) => { f.style.width = `${414 * k}px`; f.style.height = `${868 * k}px`; f.firstElementChild.style.transform = `scale(${k})`; }); }
+function show() { const phone = form.elements.view.value === "phone"; wide.hidden = phone; phones.hidden = !phone; load(wide, phone ? "" : `${form.elements.design.value}.html`); small.forEach((f) => load(f, phone ? f.dataset.src : "")); if (phone) size(); sent.textContent = ""; }
+form.addEventListener("change", (e) => { if (e.target.type === "radio") show(); }); addEventListener("resize", size); show();
+form.addEventListener("submit", (e) => { e.preventDefault(); const name = form.elements.design.value, note = form.elements.note.value.trim(), title = form.querySelector("[name=design]:checked").parentElement.textContent.trim();
+  if (!window.lavish?.queuePrompt) { sent.textContent = "This page isn’t open in Lavish, so tell Claude your choice in the terminal."; return; }
+  window.lavish.queuePrompt(`Build the landing page from design "${title}".${note ? ` Notes: ${note}` : ""}`, { tag: "choice", text: title, element: form, data: { question: "design", answer: name, note } }); sent.textContent = `${title} is queued. Press Send to Agent to send it to Claude.`; });
+</script>
+</body>
+</html>

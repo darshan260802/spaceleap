@@ -1,0 +1,29 @@
+# Landing page notes
+Asked for on 2026-12-27. All landing page files, including this memory, stay in `landing/`.
+
+## Requirements
+- A product page with everything: what Spaceleap does, how it looks, tips, how to use it, install, models, speech, privacy, safety, FAQ.
+- Must cover: another speech model instead of Apple's, the ChatGPT plan, OpenAI- and Anthropic-compatible providers such as Amazon Bedrock, and 9router.
+- Must not look like an AI-generated site. Smooth, animated, polished.
+- Brand rules carry over: black, white and silver; gold belongs to the character. Claim only what was checked.
+
+## Decisions
+- Three designs were shown. "Face to face" was rejected. "Option A" was taken to mean the first option offered: One leap's opening, then Ask this page.
+- `designs/` keeps the two prototypes. They aren't part of the site.
+
+## Files
+- `index.html` (all words), `css/kit.css` (bar, windows, pointer), `css/page.css`, `js/face.js` (character, a copy of the film's), `js/kit.js` (real-time
+  character, bar, windows), `js/opening.js` (the leap and fold), `js/page.js` (requests, tabs, copy buttons). No build step or outside requests.
+- To teach the bar a request, add a line to `tasks` in `js/page.js`. The first match wins.
+
+## Hosting
+Vercel, deployed from this folder with the command line (`vercel deploy --prod` inside `landing/`). `.vercelignore` keeps these notes and `designs/` off the site.
+
+## On each release
+Update the version, link and size under Install, and the checksum and file name in the FAQ.
+
+## Checked 2026-12-27
+- Bedrock's `bedrock-mantle` addresses and `x-api-key` header (AWS docs), 9router's address and combos (its README), OpenRouter's, Gemini's and Ollama's addresses.
+- NOT tried with the app itself: 9router, OpenRouter, Gemini, Ollama, LM Studio, and Claude on Bedrock.
+- Chromium and WebKit, 390 to 1440 wide. Not a real iPhone.
+- Before publishing: add the final address to a canonical link and an og:image.

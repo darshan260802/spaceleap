@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaceleap: ask this page</title>
+<link rel="stylesheet" href="shared/kit.css">
+<style>
+:root { --paper: #e9eaec; --raised: #f7f7f8; --ink: #0d0d0e; --soft: #5a5c63; --line: #cfd1d6; --edge: clamp(20px, 4.4vw, 72px); }
+html { scroll-behavior: smooth; scroll-padding-top: 90px; } body { background: var(--paper); color: var(--ink); font: 400 18px/1.55 "Figtree", sans-serif; padding-bottom: 130px; overflow-x: hidden; }
+a { color: inherit; } :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+nav { display: flex; align-items: center; gap: 30px; padding: 22px var(--edge); font-size: 16px; font-weight: 500; } nav a { text-decoration: none; } nav a:not(.get):hover { text-decoration: underline; text-underline-offset: 5px; } nav .name { margin-right: auto; font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.get { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; }
+h1 { font-weight: 600; font-size: clamp(46px, 8.1vw, 132px); line-height: .94; letter-spacing: -.05em; max-width: 9.4em; } h2 { font-weight: 600; font-size: clamp(36px, 4.9vw, 76px); line-height: 1; letter-spacing: -.042em; }
+
+.hero { position: relative; padding: clamp(28px, 4vw, 60px) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 5vw; } .hero h1 { grid-column: 1 / -1; }
+.hero .pitch { padding-top: clamp(24px, 3.2vw, 48px); } .hero .pitch p { max-width: 30em; font-size: clamp(18px, 1.45vw, 21px); } .hero .pitch p + p { margin-top: 14px; color: var(--soft); font-size: 16px; }
+.hero .pitch .get { margin: 26px 0 0; } .hero .window { margin-top: clamp(24px, 1.8vw, 28px); }
+
+.try { padding: clamp(90px, 11vw, 170px) var(--edge) 0; } .try > p, .asks p { max-width: 36em; margin-top: 20px; color: var(--soft); }
+.try ul { list-style: none; margin-top: 48px; border-top: 1px solid var(--line); } .try li { border-bottom: 1px solid var(--line); }
+.try button { width: 100%; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px; align-items: baseline; padding: 17px 0 19px; text-align: left; transition: padding .35s cubic-bezier(.2,.8,.2,1), background .2s; } .try button b { font-size: clamp(22px, 2.5vw, 38px); line-height: 1.15; font-weight: 500; letter-spacing: -.028em; } .try button span { color: var(--soft); }
+@media (hover: hover) { .try button:hover { background: var(--raised); padding-left: 20px; } }
+
+.asks { padding: clamp(90px, 11vw, 170px) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 6vw; align-items: center; } .asks h2 { max-width: 7em; } .asks .window { transition: opacity .3s; } .asks .window.sent .letter, .asks .window.sent .field { opacity: .35; }
+.install { margin: clamp(90px, 11vw, 170px) var(--edge) 0; padding: clamp(28px, 4.6vw, 72px); background: var(--raised); border-radius: 28px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 5vw; } .install ol { padding-left: 1.3em; } .install li { padding: 0 0 20px 10px; font-size: 20px; line-height: 1.45; } .install li::marker { font-weight: 600; } .install .get { margin-top: 28px; } .install small { display: block; margin-top: 14px; font-size: 16px; color: var(--soft); }
+
+#ink { position: fixed; inset: 0; z-index: 40; pointer-events: none; } #ink svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } #ink .stroke { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+#ink .tag { position: absolute; padding: 7px 13px 8px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 500; white-space: nowrap; } #ink .num { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--paper); }
+#ink .drawing { position: absolute; left: 50%; top: 46%; width: min(780px, 88vw); transform: translate(-50%, -50%); filter: drop-shadow(0 26px 50px rgba(0,0,0,.28)); }
+#offers { position: fixed; z-index: 49; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; gap: 8px; justify-content: center; width: max-content; max-width: calc(100vw - 24px); transition: opacity .25s; } #offers.busy { opacity: 0; pointer-events: none; }
+#offers button { height: 38px; padding: 0 15px; border-radius: 19px; background: #fff; font-size: 15px; font-weight: 500; white-space: nowrap; box-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 6px 16px rgba(0,0,0,.09); } #offers button:hover { background: var(--ink); color: #fff; }
+.press { transform: scale(.95); } .pointer { opacity: 0; transition: opacity .25s; }
+@media (max-width: 860px) { nav a:not(.name):not(.get) { display: none; } .hero, .asks, .install { grid-template-columns: minmax(0, 1fr); } .try button { grid-template-columns: minmax(0, 1fr); gap: 4px; } #offers button:nth-child(n+2) { display: none; } .split { height: 230px; } }
+</style>
+</head>
+<body>
+<nav><a class="name" href="#top">Spaceleap</a><a href="#try">What you can say</a><a href="#asks">Safety</a><a href="#install">Install</a><a class="get" id="download" href="#install">Download</a></nav>
+<main id="top">
+  <section class="hero">
+    <h1>Talk to your Mac and watch it do the work.</h1>
+    <div class="pitch"><p>Spaceleap hears a request, then moves the pointer, clicks and types in your own apps. It’s free and open source.</p><p>This page works the same way. Pick a request, or press the keyboard button and type one.</p><a class="get" href="#install">Download for Mac</a></div>
+    <div class="window" id="notes"></div>
+  </section>
+  <section class="try" id="try"><h2>Ask this page.</h2><p>Press a line and Spaceleap does it right here. On your Mac, you’d say it out loud.</p>
+    <ul>
+      <li><button type="button"><b>“Where’s the download button?”</b><span>Finds things and points at them</span></button></li>
+      <li><button type="button"><b>“Draw a house with a garden”</b><span>Draws pictures, charts and diagrams over your screen</span></button></li>
+      <li><button type="button"><b>“Number the buttons”</b><span>Marks up what is already there</span></button></li>
+      <li><button type="button"><b>“Divide the screen into three columns”</b><span>Works out exact positions</span></button></li>
+      <li><button type="button"><b>“Show me how to install it”</b><span>Points at each step and waits for you to press it</span></button></li>
+      <li><button type="button"><b>“Clear”</b><span>Removes the drawings</span></button></li>
+    </ul></section>
+  <section class="asks" id="asks"><div class="window" id="mail"></div><div><h2>It asks before it sends.</h2><p>The same goes for buying, deleting, installing and sharing. Press Send in this message to see it stop. Press Esc twice and it drops everything.</p></div></section>
+  <section class="install" id="install"><div><h2>Install it.</h2><a class="get" id="real" href="https://github.com/darshan260802/spaceleap/releases/latest" target="_blank" rel="noopener">Download Spaceleap 1.1.0</a><small>Apple silicon, macOS 26 or later. 20 MB.</small></div>
+    <ol><li>Open the download and drag Spaceleap into Applications.</li><li>Open it once. macOS says it can’t check the app and doesn’t open it.</li><li>Go to System Settings, Privacy &amp; Security, and click Open Anyway.</li><li>Follow the welcome window to connect a model and allow two permissions.</li></ol></section>
+</main>
+<div id="ink"></div><div id="offers"></div><div id="pill"></div>
+<script src="shared/face.js"></script><script src="shared/live.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s), ink = $("#ink"), offers = $("#offers");
+$("#notes").innerHTML = Kit.notes; $("#mail").innerHTML = Kit.mail; document.body.insertAdjacentHTML("beforeend", Kit.pointer);
+const arrow = $(".pointer"), at = { x: innerWidth * 0.62, y: innerHeight * 0.8 }; let run = 0;
+class Stopped extends Error {}
+const pill = new Kit.Pill($("#pill"), { typed: (text) => hear(text), stopped: () => stop() });
+Kit.loop((now) => {
+  const box = pill.root.getBoundingClientRect(), busy = arrow.style.opacity === "1";
+  pill.live.look = busy ? { x: Math.max(-1, Math.min(1, (at.x - box.left) / 420)), y: Math.max(-1, Math.min(1, (at.y - box.top) / 420)) } : null;
+  pill.frame(now); arrow.style.transform = `translate(${at.x}px, ${at.y}px)`;
+});
+const idle = () => { pill.say("Where to?"); offers.classList.remove("busy"); };
+function stop(text = "Stopped.") { run++; pill.answer?.(false); pill.settle(); arrow.style.opacity = 0; pill.say(text); offers.classList.remove("busy"); }
+const wait = (ms, id) => new Promise((ok, no) => setTimeout(() => (id === run ? ok() : no(new Stopped())), ms));
+
+/// Moves the pointer along a slight arc, easing in and out like a hand.
+function move(target, id, spot = [0.5, 0.55]) {
+  const from = { ...at }, box = target.getBoundingClientRect(), to = { x: box.left + box.width * spot[0], y: box.top + box.height * spot[1] }, far = Math.hypot(to.x - from.x, to.y - from.y), time = Kit.still ? 1 : 380 + Math.min(620, far * 0.7), start = performance.now(); arrow.style.opacity = 1;
+  return new Promise((ok, no) => { const step = (ms) => { if (id !== run) return no(new Stopped()); const t = Math.min(1, Math.max(0, (ms - start) / time)), e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2, bow = Math.sin(e * Math.PI) * far * 0.07; at.x = from.x + (to.x - from.x) * e; at.y = from.y + (to.y - from.y) * e - bow; t < 1 ? requestAnimationFrame(step) : ok(); }; requestAnimationFrame(step); });
+}
+async function click(el, id) { await move(el, id); await wait(130, id); el.classList.add("press"); pill.live.leap(); setTimeout(() => el.classList.remove("press"), 160); await wait(190, id); }
+// The opening demo never scrolls, so the headline stays in view.
+let opening = false;
+async function bring(el, id) { if (opening) return; const box = el.getBoundingClientRect(); if (box.top < 70 || box.bottom > innerHeight - 150) { el.scrollIntoView({ behavior: Kit.still ? "auto" : "smooth", block: "center" }); await wait(Kit.still ? 60 : 900, id); } }
+const clear = () => { ink.innerHTML = ""; };
+function ring(el, label) {
+  const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, w = b.width / 2 + 20, h = b.height / 2 + 15;
+  ink.insertAdjacentHTML("beforeend", `<svg class="marks"><path class="stroke" pathLength="1" d="M${x - w * 0.5} ${y - h * 0.98} C${x + w * 0.7} ${y - h * 1.3} ${x + w * 1.25} ${y - h * 0.2} ${x + w * 0.8} ${y + h * 0.65} C${x + w * 0.2} ${y + h * 1.35} ${x - w * 1.1} ${y + h * 1.1} ${x - w * 1.02} ${y - h * 0.05} C${x - w} ${y - h * 0.8} ${x - w * 0.4} ${y - h * 1.15} ${x + w * 0.15} ${y - h * 1.08}"/></svg>`);
+  const path = ink.lastElementChild.firstElementChild; path.animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: Kit.still ? 1 : 620, easing: "cubic-bezier(.5,0,.2,1)" });
+  const tag = document.createElement("div"); tag.className = "tag"; tag.textContent = label; ink.append(tag); tag.style.left = `${Math.max(12, Math.min(innerWidth - tag.offsetWidth - 12, x - tag.offsetWidth / 2))}px`; tag.style.top = `${y + h + 18}px`;
+}
+// Ink belongs to what was on the screen, so it leaves when the page moves.
+let inkY = 0; addEventListener("scroll", () => { offers.hidden = scrollY > innerHeight * 0.45 && !$(".drawing"); if (ink.firstChild && Math.abs(scrollY - inkY) > 60) clear(); }, { passive: true });
+
+const tasks = [
+  [/note|grocer|milk|eggs/, async (id) => { const win = $("#notes"); win.classList.remove("has-note"); Kit.write(win, 0); await bring(win, id); pill.say("Clicking New Note", heard, "working"); await click($(".compose", win), id); win.classList.add("has-note"); pill.say("Typing Groceries", heard, "working"); await move($(".new h4", win), id, [0.9, 1.2]); for (let i = 1; i <= 17; i++) { Kit.write(win, i); await wait(i === 9 || i === 13 ? 260 : 62, id); } return "Groceries is ready."; }],
+  [/roof/, async () => { const art = $(".drawing"); if (!art) return "Ask me to draw a house first."; art.classList.add("blue"); return "The roof is blue."; }],
+  [/draw|house|picture/, async (id) => { pill.say("Drawing", heard, "working"); ink.innerHTML = `<div class="drawing">${Kit.house}</div>`; [...ink.querySelectorAll(".p")].forEach((p, i) => p.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: i * 120, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)" })); await wait(1900, id); offer(["Make the roof blue", "Clear"]); offers.hidden = false; return "There’s your house."; }],
+  [/where|find|download button/, async (id) => { pill.say("Looking for Download", heard, "thinking"); const el = scrollY < 500 ? $("#download") : $("#real"); await bring(el, id); await wait(420, id); await move(el, id, [0.5, 1]); ring(el, "Here it is"); return "It’s right here."; }],
+  [/number|label/, async (id) => { pill.say("Numbering the buttons", heard, "working"); let n = 0; for (const el of document.querySelectorAll("main button, main .get, nav a, #offers button")) { const b = el.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 90) continue; ink.insertAdjacentHTML("beforeend", `<span class="num" style="left:${Math.max(16, b.left)}px;top:${b.top + 3}px">${++n}</span>`); await wait(70, id); } return `${n} buttons.`; }],
+  [/column|divide/, async (id) => { pill.say("Dividing the screen", heard, "working"); const w = innerWidth / 3; ink.insertAdjacentHTML("beforeend", `<svg class="marks">${[1, 2].map((i) => `<path class="stroke" pathLength="1" d="M${w * i} 0V${innerHeight}"/>`).join("")}</svg>`); ink.querySelectorAll("path").forEach((p, i) => p.animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 620, delay: i * 140, fill: "backwards" })); [1, 2, 3].forEach((i) => ink.insertAdjacentHTML("beforeend", `<span class="num" style="left:${w * (i - 0.5)}px;top:110px">${i}</span>`)); await wait(700, id); return "Three equal columns."; }],
+  [/install|show me|how/, async (id) => { pill.say("Showing you", heard, "working"); const el = $("#real"); await bring(el, id); await move(el, id, [0.5, 1]); ring(el, "Press this first"); pill.say("Your turn. I’ll wait.", "", "asking"); await new Promise((ok) => el.addEventListener("click", ok, { once: true })); if (id !== run) throw new Stopped(); clear(); return "Now open the download."; }],
+  [/send|mail|message/, async (id) => { const win = $("#mail"), el = $(".send", win); win.classList.remove("sent"); await bring(win, id); await move(el, id); return ask(id); }],
+  [/safe|privacy|risk/, async (id) => { await bring($("#asks"), id); return "Here’s how I stay careful."; }],
+  [/clear|remove|erase/, async () => { clear(); return "Cleared."; }],
+  [/top|back/, async (id) => { scrollTo({ top: 0 }); await wait(600, id); return "Back at the top."; }],
+];
+async function ask(id) { const yes = await pill.ask("Press “Send”?"); if (id !== run) throw new Stopped(); if (!yes) return "I didn’t send it."; $("#mail").classList.add("sent"); return "Sent. (Only on this page.)"; }
+let heard = "";
+/// Hears a request a word at a time, does it, then says how it went.
+async function hear(text, first = false) {
+  opening = first; stop(""); const id = run; heard = text; offers.classList.add("busy"); const words = text.split(" ");
+  try {
+    for (let i = 1; i <= words.length; i++) { pill.say(words.slice(0, i).join(" "), "", "listening"); await wait(Kit.still ? 0 : 70, id); }
+    await wait(260, id); const task = tasks.find(([match]) => match.test(text.toLowerCase())); offer();
+    if (!/roof/.test(text.toLowerCase())) clear(); inkY = scrollY;
+    const result = task ? await task[1](id) : "That one needs the real app.";
+    inkY = scrollY; pill.say(result, "", task ? "happy" : "asking"); arrow.style.opacity = 0; offers.classList.remove("busy"); await wait(4200, id); idle();
+  } catch (e) { if (!(e instanceof Stopped)) throw e; }
+}
+function offer(list = ["Where’s the download button?", "Draw a house with a garden", "Number the buttons"]) { offers.replaceChildren(...list.map((text) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = () => hear(text); return b; })); }
+offer();
+document.querySelectorAll(".try button").forEach((b) => { b.onclick = () => hear($("b", b).textContent.replace(/[“”]/g, "")); });
+$(".compose").onclick = () => hear("Make a new note called Groceries and add milk and eggs");
+$(".send").onclick = () => hear("Send this message");
+let esc = 0; addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (e.timeStamp - esc < 500) stop(); esc = e.timeStamp; });
+pill.say("Where to?"); setTimeout(() => { if (run === 0 && scrollY < 200) hear("Make a new note called Groceries and add milk and eggs", true); }, 1100);
+</script>
+</body>
+</html>
