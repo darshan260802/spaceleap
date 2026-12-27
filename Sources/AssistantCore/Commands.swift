@@ -40,10 +40,13 @@ public enum Command: Sendable, Equatable {
     case wait(milliseconds: Int)
     case expect(ExpectKind, String)
     /// Draws on the screen for the user to see.
-    case mark(Mark)
+    /// `lasts` keeps the drawing until it is cleared.
+    case mark(Mark, lasts: Bool = false)
     case clearMarks
     /// Waits for the user to do the step they were just shown.
     case watch
+    /// The user wants something drawn, which has its own tool.
+    case draw
     case say(String)
     case ask(String)
     /// Replies to a question about the screen, where nothing needs doing.
@@ -72,9 +75,13 @@ public enum Command: Sendable, Equatable {
         case .url(let url, _, _): "Opening \(URL(string: url)?.host() ?? "link")"
         case .look: "Looking closer"
         case .wait, .expect: "Waiting"
-        case .mark(let mark): mark.label.isEmpty ? "Showing you" : mark.label
+        case .mark(.grid, _), .mark(.picture, _): "Drawing"
+        case .mark(.erase, _): "Erasing"
+        case .mark(.write(_, let text, _), _): "Writing \(text)"
+        case .mark(let mark, _): mark.label.isEmpty ? "Showing you" : mark.label
         case .clearMarks: "Clearing"
         case .watch: "Your turn. I’ll watch."
+        case .draw: "Drawing"
         case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
         }
     }
@@ -133,6 +140,11 @@ public enum CommandParser {
             tokens.removeFirst()
             return String(value.replacingOccurrences(of: "\n", with: " ").prefix(80))
         }
+        func lasts() -> Bool {
+            guard tokens.first == .word("keep") else { return false }
+            tokens.removeFirst()
+            return true
+        }
         func spot() throws -> CGPoint {
             guard let place = numbers(try word()), place.count == 2 else { throw CommandError("\(name): use X,Y") }
             return CGPoint(x: place[0], y: place[1])
@@ -183,16 +195,47 @@ public enum CommandParser {
             guard let kind = ExpectKind(rawValue: try word().lowercased()) else { throw CommandError("expect: use window, text or gone") }
             command = .expect(kind, try text())
         case "point", "circle", "box":
-            command = .mark(.around(Mark.Shape(rawValue: name)!, try target(), try label()))
+            let shape = Mark.Shape(rawValue: name)!
+            let isZoomed = tokens.first == .word("zoom")
+            if isZoomed { tokens.removeFirst() }
+            if case .word(let value)? = tokens.first, let area = numbers(value), area.count == 4 {
+                tokens.removeFirst()
+                guard area[2] > area[0], area[3] > area[1] else { throw CommandError("\(name): use X,Y,X2,Y2") }
+                command = .mark(.region(shape, CGRect(x: area[0], y: area[1], width: area[2] - area[0], height: area[3] - area[1]), try label(), inCloseUp: isZoomed), lasts: lasts())
+            } else {
+                guard !isZoomed else { throw CommandError("\(name): zoom needs X,Y,X2,Y2") }
+                command = .mark(.around(shape, try target(), try label()), lasts: lasts())
+            }
         case "arrow":
             let from = try spot()
             if tokens.first == .word("to") { tokens.removeFirst() }
-            command = .mark(.line([from, try spot()], isArrow: true, try label()))
+            command = .mark(.line([from, try spot()], isArrow: true, try label()), lasts: lasts())
         case "draw":
-            var points: [CGPoint] = []
-            while case .word? = tokens.first, points.count < 60 { points.append(try spot()) }
-            guard points.count >= 2 else { throw CommandError("draw: needs at least two points") }
-            command = .mark(.line(points, isArrow: false, try label()))
+            // Whatever follows would be guesswork. The drawing tool works positions out.
+            tokens = []
+            command = .draw
+        case "grid":
+            var area: CGRect?, value = try word()
+            if let place = numbers(value), place.count == 4 {
+                guard place[2] > place[0], place[3] > place[1] else { throw CommandError("grid: use X,Y,X2,Y2") }
+                area = CGRect(x: place[0], y: place[1], width: place[2] - place[0], height: place[3] - place[1])
+                value = try word()
+            }
+            let size = value.lowercased().split(separator: "x").compactMap { Int($0) }
+            guard size.count == 2, size.allSatisfy({ (1...20).contains($0) }) else { throw CommandError("grid: use a size such as 3x3") }
+            _ = lasts()
+            command = .mark(.grid(area, columns: size[0], rows: size[1]), lasts: true)
+        case "write":
+            let value = try word(), parts = value.split(separator: ".")
+            let place: Mark.Place
+            if value.hasPrefix("g"), parts.count == 2, let number = Int(parts[1]) { place = .cell(String(parts[0]), number) }
+            else if let point = numbers(value), point.count == 2 { place = .at(CGPoint(x: point[0], y: point[1])) }
+            else { throw CommandError("write: use a square such as g1.5, or X,Y") }
+            let words = try text()
+            var size: Int?
+            if case .word(let number)? = tokens.first, let found = Int(number) { size = min(max(found, 10), 400); tokens.removeFirst() }
+            command = .mark(.write(place, String(words.prefix(120)), size: size), lasts: lasts())
+        case "erase": command = .mark(.erase(try word()))
         case "clear": command = .clearMarks
         case "watch": command = .watch
         case "say": command = .say(try text())

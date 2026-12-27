@@ -48,12 +48,15 @@ public struct Step: Codable, Sendable, Equatable {
         self.target = target
     }
 
+    /// Showing something needs the whole screen, and it needn't be something to press.
+    var isShowing: Bool { ["point ", "circle ", "box "].contains { line.hasPrefix($0) } }
+
     /// The runnable line, or nil when the target can't be identified with confidence.
     func resolved(in snapshot: Snapshot) -> String? {
         guard let target else { return line }
         let found: ScreenElement? = switch target {
         case .known(let role, let label): only(snapshot.elements.filter { $0.role == role && $0.label == label })
-        case .named(let words): Reflex.pick(words, from: snapshot.elements)
+        case .named(let words): Reflex.pick(words, from: snapshot.elements, isShowing: isShowing)
         case .position(let place): Ordinal.pick(place, from: snapshot.elements)
         }
         guard let found, let start = line.range(of: " e0") else { return nil }
@@ -92,20 +95,24 @@ public enum Instant {
                                    "select the ", "choose the ", "hit the "]
 
     private static let pointers = ["show me where is the ", "show me where the ", "show me where ", "where is the ", "where is ", "where's the ", "where's ", "point at the ", "point to the ", "point at ",
-                                   "point to ", "highlight the ", "highlight ", "circle the ", "circle ", "which one is the ", "which one is ", "which is the ", "show me the "]
+                                   "point to ", "highlight the ", "highlight ", "circle the ", "circle ", "which one is the ", "which one is ", "which is the ", "show me the ", "find the ", "draw a circle around the ", "draw a circle on the ", "draw an arrow to the "]
 
     /// `app` returns an installed app's name when the words clearly mean that app.
     public static func plan(for request: String, app: (String) -> String?) -> LocalPlan? {
         let text = normal(request)
         if let match = phrases[text] { return LocalPlan(steps: [Step(match.line)], summary: match.summary) }
-        if ["clear", "clear the screen", "clear the drawing", "clear the drawings", "clear drawings", "erase", "erase that", "remove the arrow", "remove the arrows", "remove the drawing", "hide the arrow"].contains(text) {
+        if ["clear", "clear the screen", "clear the drawing", "clear the drawings", "clear drawings", "erase", "erase that", "remove the arrow", "remove the arrows", "remove the drawing", "hide the arrow",
+            "clear the board", "remove the board", "erase the board", "close the board", "clear everything", "remove the drawings"].contains(text) {
             return LocalPlan(steps: [Step("clear")], summary: "Cleared")
+        }
+        if text.contains("tic tac toe") || text.contains("tic-tac-toe") || text.contains("noughts and crosses"), text.split(separator: " ").count <= 9, !text.contains(" and "), !text.contains("where") {
+            return LocalPlan(steps: [Step("clear"), Step("grid 3x3")], summary: "You’re X. Where do you want it?")
         }
         for pointer in pointers where text.hasPrefix(pointer) {
             var name = String(text.dropFirst(pointer.count))
             if name.hasSuffix(" is") { name.removeLast(3) }
             guard isShort(name) else { break }
-            let shape = pointer.hasPrefix("circle") ? "circle" : pointer.hasPrefix("highlight") ? "box" : "point"
+            let shape = pointer.contains("circle") ? "circle" : pointer.hasPrefix("highlight") ? "box" : "point"
             return LocalPlan(steps: [Step("\(shape) e0 \"This one\"", target: .named(name))], summary: "Here it is")
         }
         for opener in openers where text.hasPrefix(opener) {
@@ -160,20 +167,27 @@ public enum Reflex {
 
     private static let roleWords: [String: Set<String>] = [
         "button": ["button"], "link": ["link"], "tab": ["tab", "radio"], "checkbox": ["checkbox", "switch"], "switch": ["switch", "checkbox"],
-        "menu": ["menu", "popup"], "field": ["field", "search", "textarea", "combobox"], "box": ["field", "search", "textarea", "checkbox"], "icon": ["button", "image", "link"],
+        "menu": ["menu", "popup"], "field": ["field", "search", "textarea", "combobox"], "box": ["field", "search", "textarea", "checkbox"], "icon": ["icon", "button", "image", "link"],
     ]
     private static let pressable: Set<String> = ["button", "link", "tab", "radio", "checkbox", "switch", "menuitem", "menu", "popup", "field", "search", "disclosure"]
 
-    static func pick(_ words: String, from elements: [ScreenElement]) -> ScreenElement? {
+    static func pick(_ words: String, from elements: [ScreenElement], isShowing: Bool = false) -> ScreenElement? {
         var query = tokens(words)
         var roles: Set<String>?
         if query.count > 1, let last = query.last, let hinted = roleWords[last] { roles = hinted; query.removeLast() }
         guard !query.isEmpty else { return nil }
         let ranked = elements.filter { $0.isEnabled && !$0.isSecure && !$0.frame.isEmpty }
-            .map { ($0, score(query, roles, $0)) }.sorted { $0.1 > $1.1 }
+            .map { ($0, score(query, roles, $0) + (isShowing && !pressable.contains($0.role) ? 0.15 : 0)) }.sorted { $0.1 > $1.1 }
         guard let best = ranked.first, best.1 >= threshold else { return nil }
-        if ranked.count > 1, best.1 - ranked[1].1 < lead { return nil }
+        // The same thing can be listed twice, once by its app and once as text read from the picture.
+        if let rival = ranked.dropFirst().first(where: { !isSame($0.0, best.0) }), best.1 - rival.1 < lead { return nil }
         return best.0
+    }
+
+    /// Text read from the picture that sits on a listed control is that control's own name.
+    private static func isSame(_ one: ScreenElement, _ other: ScreenElement) -> Bool {
+        guard (one.source == .text) != (other.source == .text) else { return false }
+        return one.frame.insetBy(dx: -4, dy: -4).contains(other.center) || other.frame.insetBy(dx: -4, dy: -4).contains(one.center)
     }
 
     static func score(_ query: [String], _ roles: Set<String>?, _ element: ScreenElement) -> Double {

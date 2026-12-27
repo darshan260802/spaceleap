@@ -9,7 +9,11 @@ struct DesktopHooks: Sendable {
     /// Moves Spaceleap's bar if it sits over this point.
     var makeRoom: @Sendable (CGPoint) async -> Void
     var draw: @Sendable (InkRequest) async -> Void = { _ in }
+    /// Puts passing drawings away and lifts the sheet for a moment, so a click or a check meets only what is really there.
+    var stepAside: @Sendable () async -> Void = {}
     var clearDrawings: @Sendable () async -> Void = {}
+    var erase: @Sendable (String) async -> Bool = { _ in false }
+    var drawings: @Sendable () async -> [Drawing] = { [] }
 }
 
 actor LiveDesktop: Desktop {
@@ -47,7 +51,7 @@ actor LiveDesktop: Desktop {
 
     func settle() async throws { try await capture.settle() }
 
-    func snapshot(closeUp: CGRect?, picture: PictureUse) async throws -> Snapshot {
+    func snapshot(closeUp: CGRect?, picture: PictureUse, wide: Bool) async throws -> Snapshot {
         guard CGPreflightScreenCaptureAccess() else { throw ProviderError("\(Brand.name) needs Screen Recording permission. Turn it on in System Settings.") }
         guard AXIsProcessTrusted() else { throw ProviderError("\(Brand.name) needs Accessibility permission. Turn it on in System Settings.") }
         guard let app = FrontApp.current() else { throw CommandError("no app is in front") }
@@ -56,7 +60,8 @@ actor LiveDesktop: Desktop {
         pages.announce(to: app)
         let frame = try await capture.frame()
         // The image is prepared while the elements are being read, in case it is needed.
-        let width = imageWidth
+        // Pointing at something needs all the detail the model can take.
+        let width = wide ? max(imageWidth, 1568) : imageWidth
         let image = picture == .none ? nil : Task.detached(priority: .userInitiated) { [capture] in try capture.overview(frame, maxWidth: width) }
         let reading = AccessibilityReader.readPage(app)
         var items = reading.items
@@ -75,15 +80,62 @@ actor LiveDesktop: Desktop {
                 elements.append(text)
             }
         }
+        // Whatever covers the front window is what the user sees there, so it replaces what is underneath.
+        let layers = Scene.layers(), front = Scene.layer(of: window, in: layers)
+        let covering = Layers.covering(front?.id, frame: windowFrame, owner: app.processID, in: layers).filter { !isHidden($0.owner) }
+        if !covering.isEmpty {
+            elements.removeAll { $0.role != "menu" && Layers.hides($0.frame, of: front?.id, in: layers.filter { $0.owner != app.processID || $0.id == front?.id }) }
+        }
+        var extra = covering.prefix(4).flatMap { Scene.read($0, in: layers, limit: 90) }
+        let status = MenuBar.items(on: frame.region, all: wide).filter { !isHidden($0.element.owner ?? 0) }
+        extra += status
+        if wide {
+            let others = layers.filter { layer in layer.id != front?.id && !covering.contains(layer) && layer.frame.intersects(frame.region) && !isHidden(layer.owner) }
+            extra += others.prefix(6).flatMap { Scene.read($0, in: layers, limit: 70) }
+            extra += Scene.desktopIcons(in: layers, on: frame.region)
+        }
+        var next = (elements.compactMap { Int($0.id.dropFirst()) }.max() ?? 0) + 1
+        for var item in extra {
+            item.element.id = "e\(next)"
+            next += 1
+            items.append(item)
+            elements.append(item.element)
+        }
+        if wide, TextReader.isReady, let whole = capture.crop(frame, area: frame.region) {
+            let known = elements
+            let read = TextReader.read(whole, region: frame.region).filter { text in
+                !known.contains { $0.frame.insetBy(dx: -6, dy: -6).contains(text.center) && ($0.label + $0.value).localizedCaseInsensitiveContains(text.label) }
+                    // Small icons read as letters are only noise next to their real names.
+                    && !status.contains { $0.element.frame.intersects(text.frame) }
+            }
+            for var found in Scene.recognise(whole, region: frame.region) + read.prefix(140) {
+                // Nothing read from the picture may come from an app the user has blocked.
+                guard !isHidden(Layers.top(at: found.center, in: layers)?.owner ?? 0) else { continue }
+                found.id = "e\(next)"
+                next += 1
+                elements.append(found)
+            }
+        }
         items.removeAll { $0.element.id.isEmpty }
         nodes = Dictionary(items.map { ($0.element.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result = Snapshot(appName: app.name, bundleID: app.bundleID, processID: app.processID, windowTitle: window?.string(kAXTitleAttribute) ?? "",
                               defaultButton: app.defaultButton, elements: elements)
         result.page = reading.page
+        result.display = frame.region
+        result.facts = MenuBar.facts()
+        result.isCovered = !covering.isEmpty
+        result.drawings = await hooks.drawings()
         if picture == .always || (picture == .ifNeeded && !result.isWellDescribed) { result.overview = try await image?.value }
         if picture != .none { (result.otherWindows, result.otherApps) = otherWindows(besides: app) }
-        if let closeUp { result.details = [try capture.closeUp(frame, area: closeUp)] }
+        if let closeUp {
+            let region = closeUp.intersection(frame.region).integral
+            // When something is to be shown, everything in the close-up gets a number to choose from.
+            if wide, !region.isEmpty, let crop = capture.crop(frame, area: region), let marked = Marker.mark(crop, region: region, elements: result.elements, next: next) {
+                result.details = [marked.image]
+                result.elements += marked.found
+            } else { result.details = [try capture.closeUp(frame, area: closeUp)] }
+        }
         return result
     }
 
@@ -113,7 +165,7 @@ actor LiveDesktop: Desktop {
         }
         for point in command.points(in: snapshot, space: coordinates) {
             // Spaceleap's own bar and drawings must not hide what a click there would really hit.
-            await hooks.clearDrawings()
+            await hooks.stepAside()
             await hooks.makeRoom(point)
             guard let hit = AccessibilityReader.hit(at: point) else { continue }
             var element = hit.element
@@ -123,6 +175,10 @@ actor LiveDesktop: Desktop {
             result.elements.append(element)
         }
         return result
+    }
+
+    private func isHidden(_ owner: Int32) -> Bool {
+        !hidden.isEmpty && NSRunningApplication(processIdentifier: owner)?.bundleIdentifier.map(hidden.contains) == true
     }
 
     /// What else is open, so requests about another window can be understood.
@@ -165,7 +221,7 @@ actor LiveDesktop: Desktop {
 
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         try Task.checkCancellation()
-        if case .mark(let mark) = command { return try await draw(mark, in: snapshot) }
+        if case .mark(let mark, let lasts) = command { return try await draw(mark, lasts: lasts, in: snapshot) }
         if case .clearMarks = command { return await hooks.clearDrawings() }
         capture.willAct()
         switch command {
@@ -214,38 +270,84 @@ actor LiveDesktop: Desktop {
         }
     }
 
-    private func draw(_ mark: Mark, in snapshot: Snapshot) async throws {
+    private func draw(_ mark: Mark, lasts: Bool, in snapshot: Snapshot) async throws {
         func place(_ point: CGPoint) throws -> CGPoint {
             guard snapshot.overview != nil else { throw CommandError("there was no picture this turn, so use an id, or look first") }
-            guard let found = snapshot.screenPoint(fromModel: point, space: coordinates) else { throw CommandError("that point is outside the image") }
+            guard let found = snapshot.screenPoint(fromModel: point, space: coordinates) else { throw CommandError("that point is outside the image. Give positions in \(coordinates.words(for: snapshot.overview?.pixelSize ?? .zero))") }
             return found
         }
-        var request: InkRequest
+        func area(_ rect: CGRect, inCloseUp: Bool = false) throws -> CGRect {
+            let corners = [rect.origin, CGPoint(x: rect.maxX, y: rect.maxY)]
+            let spots = inCloseUp ? corners.compactMap { snapshot.screenPoint(inCloseUp: $0, space: coordinates) } : try corners.map(place)
+            guard spots.count == 2 else { throw CommandError("those edges are outside the close-up") }
+            return CGRect(x: spots[0].x, y: spots[0].y, width: spots[1].x - spots[0].x, height: spots[1].y - spots[0].y)
+        }
+        func kind(_ shape: Mark.Shape) -> InkRequest.Shape { switch shape { case .point: .point; case .circle: .circle; case .box: .box } }
+        /// Artwork pixels to points, for text sizes.
+        let scale = snapshot.overview.map { $0.region.width / coordinates.extent(of: $0.pixelSize).width } ?? 1
+
+        var request = InkRequest(shape: .point, rect: .zero, label: mark.label, processID: snapshot.processID, lasts: lasts)
         switch mark {
-        case .line(let points, let isArrow, let label):
+        case .picture(let picture):
+            let screen = snapshot.display.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : snapshot.display
+            request.shape = .sketch(picture)
+            request.rect = screen
+            if !picture.isOnScreen {
+                let scale = min(screen.width * 0.64 / picture.size.width, screen.height * 0.68 / picture.size.height), size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
+                request.rect = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2 - screen.height * 0.03, width: size.width, height: size.height)
+            }
+            return await hooks.draw(request)
+        case .erase(let id):
+            guard await hooks.erase(id) else { throw CommandError("there is no drawing called \(id)") }
+            return
+        case .line(let points, let isArrow, _):
             let spots = try points.map(place), xs = spots.map(\.x), ys = spots.map(\.y)
-            request = InkRequest(shape: .line(spots, isArrow: isArrow), rect: CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()! + 1, height: ys.max()! - ys.min()! + 1),
-                                 label: label, node: nil, processID: snapshot.processID)
-        case .around(let shape, let target, let label):
-            let kind: InkRequest.Shape = switch shape { case .point: .point; case .circle: .circle; case .box: .box }
-            request = InkRequest(shape: kind, rect: .zero, label: label, node: nil, processID: snapshot.processID)
+            request.shape = .line(spots, isArrow: isArrow)
+            request.rect = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()! + 1, height: ys.max()! - ys.min()! + 1)
+        case .grid(let rect, let columns, let rows):
+            request.shape = .grid(columns: columns, rows: rows)
+            if let rect { request.rect = try area(rect) } else {
+                let screen = (try? await capture.frame().region) ?? CGDisplayBounds(CGMainDisplayID())
+                let cell = min(screen.width * 0.6 / CGFloat(columns), screen.height * 0.52 / CGFloat(rows))
+                request.rect = CGRect(x: screen.midX - cell * CGFloat(columns) / 2, y: screen.midY - cell * CGFloat(rows) / 2 - screen.height * 0.03, width: cell * CGFloat(columns), height: cell * CGFloat(rows))
+            }
+        case .write(.cell(let grid, let number), let text, _):
+            guard let board = await hooks.drawings().first(where: { $0.id == grid }), let square = board.cell(number) else { throw CommandError("there is no square \(grid).\(number)") }
+            if let taken = board.cells[number], !taken.isEmpty { throw CommandError("\(grid).\(number) already has \(taken). Choose an empty square, or erase it first") }
+            request.shape = .text(size: min(square.height * 0.72, square.width * 1.1 / max(1, CGFloat(text.count) * 0.62)), cell: "\(grid).\(number)")
+            request.rect = square
+            request.lasts = true
+        case .write(.at(let point), let text, let size):
+            let spot = try place(point), height = CGFloat(size ?? 32) * scale
+            request.shape = .text(size: height, cell: nil)
+            request.rect = CGRect(x: spot.x, y: spot.y, width: max(20, height * 0.6 * CGFloat(text.count)), height: height * 1.25)
+        case .region(let shape, let rect, _, let inCloseUp):
+            request.shape = kind(shape)
+            request.rect = try area(rect, inCloseUp: inCloseUp)
+        case .around(let shape, let target, _):
+            request.shape = kind(shape)
             switch target {
             case .element(let id):
                 guard let element = snapshot.element(id) else { throw CommandError("\(id) is not on the current list") }
                 request.node = nodes[id]?.node
-                request.rect = request.node.flatMap(AccessibilityReader.frame) ?? element.frame
+                request.processID = element.owner ?? snapshot.processID
+                let now = request.node.flatMap(AccessibilityReader.frame) ?? element.frame
+                // Only the part that can be seen. A long paragraph may run far beyond its window.
+                let seen = now.intersection(element.frame)
+                request.rect = seen.isNull || seen.width < 4 ? now : seen
                 guard request.rect.width >= 4, request.rect.height >= 4 else { throw CommandError("\(id) is no longer on screen") }
-            case .point(let point, _):
+            case .point(let point, let name):
                 let spot = try place(point)
                 request.rect = CGRect(x: spot.x - 18, y: spot.y - 18, width: 36, height: 36)
-                // Holding on to the control there keeps the drawing right when the window moves.
-                if let hit = AccessibilityReader.hit(at: spot), hit.element.frame.width < 500, hit.element.frame.height < 160, hit.element.frame.contains(spot) {
+                // Hold on to the control there, but only if it is what was meant.
+                if let hit = AccessibilityReader.hit(at: spot), hit.element.frame.width < 400, hit.element.frame.height < 120, hit.element.frame.contains(spot), !Showing.differs(name, hit.element) {
                     request.node = hit.node
                     request.rect = hit.element.frame
+                    request.processID = hit.node.processID
                 }
             }
-            await hooks.makeRoom(CGPoint(x: request.rect.midX, y: request.rect.midY))
         }
+        if case .line = mark {} else { await hooks.makeRoom(CGPoint(x: request.rect.midX, y: request.rect.midY)) }
         await hooks.draw(request)
     }
 
@@ -344,9 +446,12 @@ actor LiveDesktop: Desktop {
             point = element.source == .text ? try await locateText(element) : try await locateNode(id, element)
         }
 
-        await hooks.clearDrawings()
+        await hooks.stepAside()
         await hooks.makeRoom(point)
-        if let hit = AccessibilityReader.hit(at: point), hit.node.processID != snapshot.processID,
+        // A button in a system message belongs to that message's own process.
+        var owner = snapshot.processID
+        if case .element(let id) = target, let other = snapshot.element(id)?.owner { owner = other }
+        if let hit = AccessibilityReader.hit(at: point), hit.node.processID != owner,
            let other = NSRunningApplication(processIdentifier: hit.node.processID), other.activationPolicy == .regular {
             throw CommandError("\(other.localizedName ?? "another app") is covering it")
         }
@@ -384,8 +489,16 @@ actor LiveDesktop: Desktop {
 
     private func locateText(_ element: ScreenElement) async throws -> CGPoint {
         let frame = try await capture.frame()
-        let area = element.frame.insetBy(dx: -40, dy: -24).intersection(frame.region)
+        let isPicture = element.role == "picture"
+        let area = element.frame.insetBy(dx: isPicture ? -element.frame.width : -40, dy: isPicture ? -element.frame.height : -24).intersection(frame.region)
         guard let image = capture.crop(frame, area: area) else { throw CommandError("\(element.id) is no longer on screen") }
+        // A face or an animal has no words to look for, so recognise it again.
+        if isPicture {
+            guard let match = Scene.recognise(image, region: area).first(where: { $0.label == element.label && $0.frame.intersects(element.frame) }) else {
+                throw CommandError("\(element.id) is no longer on screen")
+            }
+            return match.center
+        }
         let match = TextReader.read(image, region: area).first {
             $0.label.localizedCaseInsensitiveContains(element.label) || element.label.localizedCaseInsensitiveContains($0.label)
         }

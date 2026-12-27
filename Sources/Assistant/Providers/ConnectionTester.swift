@@ -68,17 +68,49 @@ enum ConnectionTester {
                                 thinking: Thinking.allCases.filter(accepted.contains))
     }
 
+    /// Asks where a few rectangles are, once in each way of counting, and returns the way the model gets right.
+    /// Nil when it answered none, `isExact` false when it missed them all by a lot.
+    static func pointing(_ config: ProviderConfig, quick: Thinking?, secret: @escaping @Sendable () async throws -> String) async -> (space: CoordinateSpace, isExact: Bool)? {
+        let image = picture(Pointing.size, back: CGColor(gray: 0.16, alpha: 1), Pointing.targets.map { (CGColor(red: $0.red, green: $0.green, blue: $0.blue, alpha: 1), $0.area) })
+        let found = await withTaskGroup(of: (CoordinateSpace, Double)?.self) { group in
+            for space in CoordinateSpace.allCases {
+                let client = HTTPModelClient(config: config, quick: quick, secret: secret)
+                group.addTask {
+                    var reply = ""
+                    do { for try await text in client.stream(Pointing.question(space, image: image)) { reply += text } }
+                    catch { guard error as? ProviderError == .unannouncedEnd else { return nil } }
+                    return Pointing.mistake(reply, space).map { (space, $0) }
+                }
+            }
+            var found: [CoordinateSpace: Double] = [:]
+            for await result in group { if let result { found[result.0] = result.1 } }
+            return found
+        }
+        // Pixels are kept unless another way is clearly better.
+        guard let best = found.min(by: { $0.value + ($0.key == .pixels ? 0 : 0.01) < $1.value + ($1.key == .pixels ? 0 : 0.01) }) else { return nil }
+        return (best.key, best.value < 0.05)
+    }
+
     private static var question: ModelRequest {
         let size = CGSize(width: 128, height: 128)
-        let context = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        let green = CGColor(red: 0, green: 0.65, blue: 0.2, alpha: 1)
+        return ModelRequest(instructions: "Answer with one lowercase word and nothing else.", text: "What colour fills this image?", images: [picture(size, back: green, [])])
+    }
+
+    /// Rectangles are measured from the top left.
+    private static func picture(_ size: CGSize, back: CGColor, _ rects: [(CGColor, CGRect)]) -> ScreenImage {
+        let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        context.setFillColor(CGColor(red: 0, green: 0.65, blue: 0.2, alpha: 1))
+        context.setFillColor(back)
         context.fill(CGRect(origin: .zero, size: size))
+        for (colour, rect) in rects {
+            context.setFillColor(colour)
+            context.fill(CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height))
+        }
         let data = NSMutableData()
         let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(destination, context.makeImage()!, nil)
         CGImageDestinationFinalize(destination)
-        return ModelRequest(instructions: "Answer with one lowercase word and nothing else.", text: "What colour fills this image?",
-                            images: [ScreenImage(jpeg: data as Data, pixelSize: size, region: CGRect(origin: .zero, size: size))])
+        return ScreenImage(jpeg: data as Data, pixelSize: size, region: CGRect(origin: .zero, size: size))
     }
 }

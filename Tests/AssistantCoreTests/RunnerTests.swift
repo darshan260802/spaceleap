@@ -7,8 +7,13 @@ private actor FakeDesktop: Desktop {
     var performed: [Command] = []
     var released = 0
     var pictures: [PictureUse] = []
+    var wides: [Bool] = []
+    var closeUps: [CGRect?] = []
     var current = Fixture.snapshot()
     var failing: Command?
+    /// Found in close-ups only.
+    var spots: [ScreenElement] = []
+    func set(spots: [ScreenElement]) { self.spots = spots }
     var onPerform: (@Sendable () async -> Void)?
 
     func set(snapshot: Snapshot) { current = snapshot }
@@ -16,7 +21,16 @@ private actor FakeDesktop: Desktop {
     func set(onPerform action: @escaping @Sendable () async -> Void) { onPerform = action }
 
     func settle() {}
-    func snapshot(closeUp: CGRect?, picture: PictureUse) -> Snapshot { pictures.append(picture); return current }
+    func snapshot(closeUp: CGRect?, picture: PictureUse, wide: Bool) -> Snapshot {
+        pictures.append(picture)
+        wides.append(wide)
+        closeUps.append(closeUp)
+        var now = current
+        if picture == .none { now.overview = nil }
+        if closeUp != nil { now.elements += spots }
+        if let closeUp { now.details = [ScreenImage(jpeg: .init([1]), pixelSize: CGSize(width: closeUp.width * 2, height: closeUp.height * 2), region: closeUp)] }
+        return now
+    }
     func refresh(_ snapshot: Snapshot, for command: Command) -> Snapshot { current }
     func perform(_ command: Command, in snapshot: Snapshot) async throws {
         if command == failing { throw CommandError("moved") }
@@ -67,7 +81,7 @@ private actor Gate {
 @Suite(.timeLimit(.minutes(1))) struct RunnerTests {
     private func runner(_ desktop: FakeDesktop, _ model: FakeModel, allow: Bool = true) -> TaskRunner {
         TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(),
-                   hooks: RunnerHooks(event: { _ in }, confirm: { _ in allow }, ask: { _ in "blue" }), expectTimeout: .milliseconds(50))
+                   hooks: RunnerHooks(event: { _ in }, confirm: { _ in allow }, ask: { _ in "blue" }), drawer: { DrawingProgram.evaluate($0) }, expectTimeout: .milliseconds(50))
     }
 
     @Test func actsBeforeTheReplyEndsAndKeepsOrder() async {
@@ -368,5 +382,175 @@ private actor Gate {
         #expect(await run.value == .done("That's it"))
         #expect(await desktop.performed.count == 2)
         #expect(model.requests[1].text.contains("the user did something"))
+    }
+
+    /// A page with a system message on top, as in the user's first screenshot.
+    private func screen(_ more: [ScreenElement]) -> Snapshot {
+        var snapshot = Fixture.snapshot()
+        snapshot.elements = [ScreenElement(id: "e1", role: "text", label: "The first release of Spaceleap", frame: CGRect(x: 45, y: 213, width: 760, height: 35)),
+                             ScreenElement(id: "e2", role: "menu", label: "RSCode", frame: CGRect(x: 40, y: 0, width: 80, height: 28))] + more
+        return snapshot
+    }
+
+    @Test func aWrongChoiceIsPutRightByName() async {
+        let desktop = FakeDesktop(), model = FakeModel([["circle e1 \"OK button here\"\nanswer \"Press OK\"\n"]])
+        await desktop.set(snapshot: screen([ScreenElement(id: "e7", role: "button", label: "OK", frame: CGRect(x: 551, y: 224, width: 226, height: 28))]))
+        #expect(await runner(desktop, model).run("circle the button I should press") == .done("Press OK"))
+        #expect(await desktop.performed == [.mark(.around(.circle, .element("e7"), "OK button here"))])
+        #expect(await desktop.wides.first == true)
+        #expect(await desktop.pictures.first == .always)
+        #expect(model.requests.count == 1)
+    }
+
+    @Test func aWrongChoiceWithNothingBetterIsSentBack() async {
+        let desktop = FakeDesktop(), model = FakeModel([["circle e2 \"Human face here\"\n"], ["circle 300,40,600,180 \"Human face\"\n"], ["circle zoom 100,80,400,360 \"Human face\"\nanswer \"There\"\n"]])
+        await desktop.set(snapshot: screen([]))
+        #expect(await runner(desktop, model).run("where is the face") == .done("There"))
+        #expect(model.requests[1].text.contains("NOT DRAWN: e2 is menu"))
+        // It had a closer look before drawing, and only the last one was drawn.
+        #expect(await desktop.closeUps[2]?.contains(CGRect(x: 300, y: 40, width: 300, height: 140)) == true)
+        #expect(await desktop.performed == [.mark(.region(.circle, CGRect(x: 100, y: 80, width: 300, height: 280), "Human face", inCloseUp: true))])
+    }
+
+    @Test func aGuessNearSomethingKnownSnapsToIt() async {
+        let desktop = FakeDesktop(), model = FakeModel([["circle 380,50,700,200 \"Human face\"\nanswer \"There\"\n"]])
+        await desktop.set(snapshot: screen([ScreenElement(id: "e9", role: "picture", label: "human face", frame: CGRect(x: 436, y: 58, width: 165, height: 164), source: .text)]))
+        #expect(await runner(desktop, model).run("circle the face") == .done("There"))
+        #expect(await desktop.performed == [.mark(.around(.circle, .element("e9"), "Human face"))])
+        #expect(model.requests.count == 1)
+    }
+
+    @Test func beingSureTwiceIsRespected() async {
+        let desktop = FakeDesktop(), model = FakeModel([["point e2 \"Your editor\"\n"], ["point e2 \"Your editor\"\nanswer \"There\"\n"]])
+        await desktop.set(snapshot: screen([]))
+        #expect(await runner(desktop, model).run("where is my editor") == .done("There"))
+        #expect(await desktop.performed.count == 1)
+    }
+
+    @Test func movesInAGameStayUp() async {
+        let desktop = FakeDesktop(), model = FakeModel([["write g1.5 \"X\"\nwrite g1.1 \"O\"\nanswer \"Your turn\"\n"]])
+        #expect(await runner(desktop, model).run("X in the center of the board") == .done("Your turn"))
+        #expect(await desktop.performed == [.mark(.write(.cell("g1", 5), "X", size: nil), lasts: true), .mark(.write(.cell("g1", 1), "O", size: nil), lasts: true)])
+    }
+
+    @Test func aGameBeginsWithoutTheModel() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([])
+        let plan = try #require(Instant.plan(for: "draw a tic tac toe board", app: { _ in nil }))
+        #expect(await runner(desktop, model).run("draw a tic tac toe board", plans: [plan]) == .done("You’re X. Where do you want it?"))
+        #expect(await desktop.performed == [.clearMarks, .mark(.grid(nil, columns: 3, rows: 3), lasts: true)])
+        #expect(model.requests.isEmpty)
+    }
+
+    @Test func aPlanWithOnlyAnAnswerIsFine() async {
+        let desktop = FakeDesktop(), model = FakeModel([])
+        #expect(await runner(desktop, model).run("center", plans: [LocalPlan(steps: [], summary: "X is already there")]) == .done("X is already there"))
+        #expect(await desktop.performed.isEmpty)
+        #expect(model.requests.isEmpty)
+    }
+
+    private func drawn(_ desktop: FakeDesktop) async -> [Artwork] { await desktop.performed.compactMap { if case .mark(.picture(let picture), _) = $0 { picture } else { nil } } }
+
+    /// The user asked for a piano, and Finder opened and an old YouTube result was reported.
+    @Test func aPictureCannotTurnIntoSomethingElse() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["open \"Finder\"\n", "done \"Opened YouTube in Brave\"\n"], ["canvas(1000, 600)\nrect(100, ", "100, 800, 400, 'white')"]])
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) },
+                                earlier: [JournalEntry("open youtube", "done: YouTube is open in Brave")])
+        #expect(await runner.run("Draw a piano") == .done(Sketch.finished))
+        #expect(await desktop.performed.count == 1)
+        #expect(await drawn(desktop).first?.parts.count == 1)
+        #expect(model.requests.allSatisfy { !$0.text.contains("YouTube") && $0.images.isEmpty })
+    }
+
+    @Test func aModelThatNeverDrawsIsReported() async {
+        let desktop = FakeDesktop(), model = FakeModel([["done \"Opened YouTube\"\n"]])
+        guard case .failed = await runner(desktop, model).run("draw a piano") else { Issue.record("claimed success"); return }
+        #expect(await desktop.performed.isEmpty)
+        #expect(model.requests.count == 3)
+    }
+
+    @Test func aBrokenProgramGoesBackWithTheReason() async {
+        let desktop = FakeDesktop(), model = FakeModel([["canvas()\nrect(10, 10, wide, 20)"], ["```js\ncanvas()\nrect(100, 100, 800, 300)\n```"]])
+        #expect(await runner(desktop, model).run("draw a box") == .done(Sketch.finished))
+        #expect(model.requests[1].text.contains("line 2: ReferenceError") && model.requests[1].text.contains("rect(10, 10, wide, 20)"))
+        #expect(await drawn(desktop).count == 1)
+    }
+
+    /// The user's line stopped two thirds of the way across. What can be measured is measured, and the better attempt is kept.
+    @Test func aDrawingThatRunsOffTheScreenIsCorrectedOnce() async {
+        let good = "line(screen.left + 50, screen.top + 50, screen.right - 50, screen.bottom - 50)"
+        let desktop = FakeDesktop(), model = FakeModel([["line(0, 0, 3000, 800)"], [good], ["never asked"]])
+        #expect(await runner(desktop, model).run("draw a diagonal line") == .done(Sketch.finished))
+        #expect(model.requests.count == 2 && model.requests[1].text.contains("outside the screen, which is 1280 by 832"))
+        #expect(await drawn(desktop).map { $0.parts[0].path.boundingBox } == [CGRect(x: 50, y: 50, width: 1180, height: 732)])
+    }
+
+    @Test func aDrawingCanBeChanged() async {
+        let desktop = FakeDesktop(), model = FakeModel([["draw\n"], ["canvas()\ncircle(500, 300, 200, 'red')"]])
+        var screen = Fixture.snapshot()
+        screen.drawings = [Drawing(id: "s1", kind: "picture", rect: .zero, lasts: true, source: "circle(500, 300, 77)")]
+        await desktop.set(snapshot: screen)
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) },
+                                earlier: [JournalEntry("draw a ball", "done: " + Sketch.finished)])
+        #expect(await runner.run("make it red") == .done(Sketch.finished))
+        #expect(model.requests.last?.text.contains("circle(500, 300, 77)") == true)
+    }
+
+    @Test func theModelDecidesWhatIsADrawing() async {
+        // It sounds like one, but isn't.
+        var desktop = FakeDesktop(), model = FakeModel([["other"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        #expect(await runner(desktop, model).run("open my drawing in the editor") == .done("ok"))
+        #expect(await desktop.performed == [.click(.click, .element("e1"))])
+        // It doesn't sound like one, but is.
+        desktop = FakeDesktop()
+        model = FakeModel([["draw 100,100 820,620\n"], ["[e1, e3].forEach((b, i) => text(i + 1, b.left - 20, b.centerY))"]])
+        #expect(await runner(desktop, model).run("number the buttons") == .done(Sketch.finished))
+        #expect(await drawn(desktop).first?.parts.map(\.words) == ["1", "2"])
+        #expect(!model.requests[1].instructions.contains("single word other"))
+    }
+
+    /// Right after a drawing, "where's my battery icon" went to the drawing tool, and the level was read off a picture.
+    @Test func aQuestionAfterADrawingIsNotADrawing() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["answer \"It is at 100%\"\n"]])
+        var screen = Fixture.snapshot()
+        screen.facts = "Sunday 27 December 2026 at 7:25 AM. Battery 100%, charging"
+        var icon = ScreenElement(id: "e9", role: "icon", label: "Battery", value: "100%", frame: CGRect(x: 1100, y: 4, width: 28, height: 24))
+        icon.place = "menu bar"
+        screen.elements += [icon, ScreenElement(id: "e10", role: "icon", label: "Clock", value: "Sun 27 Dec 7:25 AM", frame: CGRect(x: 1150, y: 4, width: 120, height: 24))]
+        await desktop.set(snapshot: screen)
+        let last = [JournalEntry("draw a line", "done: " + Sketch.finished)]
+        func after() -> TaskRunner {
+            TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, earlier: last)
+        }
+        // Pointed at from its real name, without a model.
+        let plan = try #require(Instant.plan(for: "where's my battery icon", app: { _ in nil }))
+        #expect(await after().run("where's my battery icon", plans: [plan]) == .done("Here it is"))
+        #expect(await desktop.performed == [.mark(.around(.point, .element("e9"), "This one"))])
+        #expect(model.requests.isEmpty)
+        #expect(await after().run("what's the percentage left") == .done("It is at 100%"))
+        #expect(model.requests.count == 1 && model.requests[0].text.contains("Battery 100%, charging") && model.requests[0].text.contains("e9 icon \"Battery\" = \"100%\""))
+    }
+
+    /// "Where is my battery" once told instead of showing, then circled the icons next to it and started over.
+    @Test func aRoughGuessBecomesAChoiceByNumber() async {
+        let desktop = FakeDesktop(), model = FakeModel([["answer \"It is at 100%\"\n"], ["circle 900,10,960,60 \"Battery\"\n"], ["circle e31 \"Battery\"\n"]])
+        await desktop.set(spots: [ScreenElement(id: "e30", role: ScreenElement.markRole, label: "", frame: CGRect(x: 930, y: 4, width: 24, height: 20)), ScreenElement(id: "e31", role: ScreenElement.markRole, label: "", frame: CGRect(x: 980, y: 4, width: 28, height: 20))])
+        #expect(await runner(desktop, model).run("where is my battery") == .done("Here it is"))
+        #expect(await desktop.performed == [.mark(.around(.circle, .element("e31"), "Battery"))])
+        #expect(model.requests.count == 3 && model.requests[1].text.contains("the user wants to see it") && model.requests[2].text.contains("Choose by id"))
+        // The close-up reaches the real thing, although the guess was beside it.
+        #expect(await desktop.closeUps.last??.contains(CGRect(x: 980, y: 4, width: 28, height: 20)) == true)
+    }
+
+    @Test func aPositionAfterTheNumbersTakesTheNearestThing() async {
+        let desktop = FakeDesktop(), model = FakeModel([["circle 900,10,960,60 \"Battery\"\n"], ["circle 978,2,1004,28 \"Battery\"\n"]])
+        await desktop.set(spots: [ScreenElement(id: "e31", role: ScreenElement.markRole, label: "", frame: CGRect(x: 980, y: 4, width: 28, height: 20))])
+        #expect(await runner(desktop, model).run("where is my battery") == .done("Here it is"))
+        #expect(await desktop.performed == [.mark(.around(.circle, .element("e31"), "Battery"))])
+    }
+
+    @Test func thePictureOfTheScreenIsOnlySentWhenAskedFor() async {
+        let desktop = FakeDesktop(), model = FakeModel([["look"], ["rect(seen(640, 416, 740, 516))"]])
+        #expect(await runner(desktop, model).run("draw a frame around the dog") == .done(Sketch.finished))
+        #expect(await desktop.pictures == [.none, .always])
     }
 }

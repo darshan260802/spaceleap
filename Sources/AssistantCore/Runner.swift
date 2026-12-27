@@ -8,7 +8,8 @@ public protocol Desktop: Sendable {
     func settle() async throws
     /// Reads the screen. `closeUp` adds a full-resolution crop of that area. A picture costs the model about half a second,
     /// so `.ifNeeded` leaves it out when the elements describe the window well.
-    func snapshot(closeUp: CGRect?, picture: PictureUse) async throws -> Snapshot
+    /// `wide` reads every visible window and what macOS can recognise in the picture, not just the app in front.
+    func snapshot(closeUp: CGRect?, picture: PictureUse, wide: Bool) async throws -> Snapshot
     /// Same elements, but with the app, focus and anything under a coordinate target read again right now.
     func refresh(_ snapshot: Snapshot, for command: Command) async -> Snapshot
     /// Checks the target is still where it was, then acts. Throws `CommandError` when it is not.
@@ -61,6 +62,8 @@ public actor TaskRunner {
     private let maxTurns: Int
     private let expectTimeout: Duration
     private let watchTimeout: Duration
+    /// Runs a drawing program, away from everything else.
+    private let drawer: @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output
 
     private var journal: [JournalEntry] = []
     private var steering: [String] = []
@@ -83,8 +86,16 @@ public actor TaskRunner {
     private var actionCount = 0
     private var emptyDones = 0
     private var hasGivenUp = false
+    /// The last thing done was drawing on the screen.
+    private var endedWithMark = false
+    private var hasOnlyTold = false
     private var request = ""
     private var refusedGuess: String?
+    /// The user wants to be shown something, or to have something drawn.
+    private var isShowing = false
+    private var makesLast = false
+    private var doubted: Set<String> = []
+    private var zooms = 0
     private var startSite: String?
     /// The learned task being repeated, so a correction can undo the lesson.
     public private(set) var lessonID: String?
@@ -98,12 +109,13 @@ public actor TaskRunner {
     private var startApp = ""
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
-                earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(90)) {
+                drawer: @escaping @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output, earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(900)) {
         self.desktop = desktop
         self.model = model
         self.prompt = prompt
         self.rules = rules
         self.hooks = hooks
+        self.drawer = drawer
         self.earlier = earlier
         self.metrics = metrics
         self.maxTurns = maxTurns
@@ -138,6 +150,8 @@ public actor TaskRunner {
     /// The first plan that suits the current app and site is tried. If any part of it doesn't fit, the model takes over from there.
     public func run(_ task: String, plans: [LocalPlan] = []) async -> Outcome {
         request = task
+        isShowing = Showing.isAsked(task)
+        makesLast = Showing.shouldLast(task)
         let outcome: Outcome
         let started = ContinuousClock.now
         do {
@@ -145,7 +159,10 @@ public actor TaskRunner {
                 metrics.record(.local, since: started)
                 outcome = result
             } else {
-                outcome = try await loop(task)
+                if Sketch.isLikely(task), let drawn = try await sketch(task, mayDecline: true) { outcome = drawn } else {
+                    trailIssue = steering.isEmpty ? nil : "you changed it along the way"
+                    outcome = try await loop(task)
+                }
                 metrics.record(.task, since: started)
             }
         }
@@ -169,7 +186,7 @@ public actor TaskRunner {
 
     private func follow(_ plans: [LocalPlan]) async throws -> Outcome? {
         try await waitWhilePaused()
-        let now = try await desktop.snapshot(closeUp: nil, picture: .none)
+        let now = try await desktop.snapshot(closeUp: nil, picture: .none, wide: false)
         let suited = plans.first {
             ($0.startApp == nil || $0.startApp == now.bundleID) && ($0.startSite == nil || $0.startSite == now.site)
                 && (!$0.opensPage || $0.needsNoPage == (now.page == nil))
@@ -194,7 +211,7 @@ public actor TaskRunner {
         if plan.opensPage { return try await pageChanged() ? .done(plan.summary) : nil }
         if let app = plan.endApp {
             try await desktop.settle()
-            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none)
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none, wide: false)
             guard snapshot.bundleID == app else { return nil }
         }
         return steering.isEmpty ? .done(plan.summary) : nil
@@ -203,7 +220,7 @@ public actor TaskRunner {
     private func pageChanged() async throws -> Bool {
         let deadline = ContinuousClock.now + .milliseconds(2500)
         repeat {
-            let now = try await desktop.snapshot(closeUp: nil, picture: .none)
+            let now = try await desktop.snapshot(closeUp: nil, picture: .none, wide: false)
             if let page = now.page, page != beforeClick {
                 snapshot = now
                 return true
@@ -214,9 +231,9 @@ public actor TaskRunner {
     }
 
     private func picture(for task: String) -> PictureUse {
-        let visual: Set<String> = ["picture", "photo", "image", "colour", "color", "icon", "looks", "look", "see", "red", "green", "blue", "yellow", "draw", "chart", "graph", "map"]
+        let visual: Set<String> = ["picture", "photo", "image", "colour", "color", "icon", "looks", "look", "see", "red", "green", "blue", "yellow", "draw", "chart", "graph", "map", "what", "what's", "describe", "explain", "read", "this", "these"]
         let isVisual = !visual.isDisjoint(with: Instant.normal(task).split(separator: " ").map(String.init))
-        return wantsPicture || lastTurnFailed || closeUp != nil || isVisual ? .always : .ifNeeded
+        return wantsPicture || lastTurnFailed || closeUp != nil || isVisual || isShowing ? .always : .ifNeeded
     }
 
     /// Reads the screen until the step's target is there. Later steps get a moment for their target to appear.
@@ -224,7 +241,7 @@ public actor TaskRunner {
         let deadline = ContinuousClock.now + (waits ? .milliseconds(1500) : .zero)
         repeat {
             let started = ContinuousClock.now
-            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none)
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: .none, wide: step.isShowing)
             metrics.record(.snapshot, since: started)
             if let line = step.resolved(in: snapshot) {
                 var stream = CommandStream()
@@ -233,6 +250,55 @@ public actor TaskRunner {
             guard ContinuousClock.now < deadline else { return nil }
             try await Task.sleep(for: .milliseconds(80))
         } while true
+    }
+
+    // MARK: Pictures
+
+    /// Draws what was asked for. Nil when the model says the request is about something else.
+    private func sketch(_ task: String, mayDecline: Bool) async throws -> Outcome? {
+        while !holds.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        trailIssue = "it was a drawing"
+        var wishes = [task], hasLooked = false
+        while true {
+            wishes += steering
+            steering = []
+            // Most drawings aren't about the screen, so the picture is only taken when the model asks for it.
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: hasLooked ? .always : .none, wide: hasLooked)
+            let brief = Sketch.Brief(wishes: wishes, snapshot: snapshot, space: prompt.coordinates, mayDecline: mayDecline)
+            let result: Sketch.Result
+            do { result = try await Sketch.make(brief, send: written, run: drawer) }
+            catch is Changed { continue }
+            // Speech may still be adding to the request.
+            while !holds.isEmpty, steering.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+            try Task.checkCancellation()
+            guard steering.isEmpty else { continue }
+            switch result {
+            case .other:
+                steering = Array(wishes.dropFirst())
+                return nil
+            case .look: hasLooked = true
+            case .picture(let picture, _):
+                await hooks.event(.step("Drawing"))
+                try await desktop.perform(.mark(.picture(picture), lasts: true), in: snapshot)
+                return .done(Sketch.finished)
+            case .nothing(let reason): return .failed("The model didn’t manage to draw it (\(reason)). Try again, or choose another model in Settings.")
+            }
+        }
+    }
+
+    /// The request changed while its reply was being written.
+    private struct Changed: Error {}
+
+    private func written(_ request: ModelRequest) async throws -> String {
+        await hooks.event(.thinking)
+        var text = ""
+        for try await more in interruptible(model.stream(request)) {
+            text += more
+            if text.utf8.count > 60_000 { break }
+        }
+        try Task.checkCancellation()
+        guard steering.isEmpty else { throw Changed() }
+        return text
     }
 
     // MARK: Loop
@@ -248,7 +314,7 @@ public actor TaskRunner {
             try await desktop.settle()
             metrics.record(.settle, since: settleStart)
             let readStart = ContinuousClock.now
-            snapshot = try await desktop.snapshot(closeUp: closeUp, picture: picture(for: task))
+            snapshot = try await desktop.snapshot(closeUp: closeUp, picture: picture(for: task), wide: isShowing)
             if startApp.isEmpty {
                 startApp = snapshot.bundleID
                 startSite = snapshot.site
@@ -264,6 +330,8 @@ public actor TaskRunner {
             do {
                 if case .finish(let outcome) = try await turn(task) { return outcome }
                 dropped = 0
+                // What was asked for is on the screen. Another turn would only draw it again, since models can't see drawings.
+                if isShowing, endedWithMark, progressed, journal.last?.outcome == "ok", steering.isEmpty { return .done("Here it is") }
             } catch let error as ProviderError where error.isRetryable {
                 dropped += 1
                 guard dropped < 3 else { throw error }
@@ -322,7 +390,7 @@ public actor TaskRunner {
         // The user did something in between, so the plan may no longer fit the screen.
         if pauseCount != turnPauseCount || !steering.isEmpty { return .replan }
 
-        let command: Command
+        var command: Command
         switch line.result {
         case .success(let value): command = value
         case .failure(let error): return fail(line, error.description)
@@ -336,6 +404,12 @@ public actor TaskRunner {
         case .answer(let text):
             // A question back to the user is an offer or an ask, not an answer.
             if isOffer(text) { return acceptOffer(text) }
+            if actionCount == 0, !hasOnlyTold, Showing.wantsPlace(request) {
+                hasOnlyTold = true
+                wantsPicture = true
+                journal.append(JournalEntry(line.source, "NOT SENT YET: the user wants to see it. If it is on the screen, mark it with point, circle or box and then answer. If it isn't, send the same answer again"))
+                return .replan
+            }
             return .finish(.done(text))
         case .ask(let question):
             if isOffer(question) { return acceptOffer(question) }
@@ -381,6 +455,9 @@ public actor TaskRunner {
             journal.append(JournalEntry(line.source, "close-up attached"))
             progressed = true
             return .replan
+        case .draw:
+            guard let drawn = try await sketch(request, mayDecline: false) else { return .replan }
+            return .finish(drawn)
         case .watch:
             await hooks.event(.step(command.summary(in: snapshot)))
             trailIssue = "you did part of it"
@@ -404,6 +481,13 @@ public actor TaskRunner {
             if kind != .gone { isProven = true }
             return .next
         default: break
+        }
+
+        if case .mark(let mark, let lasts) = command {
+            switch try checked(mark, line) {
+            case .draw(let better): command = .mark(better, lasts: lasts || makesLast)
+            case .again: return .replan
+            }
         }
 
         for id in command.elementIDs where snapshot.element(id) == nil { return fail(line, "\(id) is not on the current list") }
@@ -438,7 +522,9 @@ public actor TaskRunner {
             }
         }
 
-        await hooks.event(.step(command.summary(in: snapshot)))
+        // A drawing is announced once it is there.
+        let isMark = if case .mark = command { true } else { false }
+        if !isMark { await hooks.event(.step(command.summary(in: snapshot))) }
         metrics.record(.dispatch, since: arrived)
         let started = ContinuousClock.now
         do {
@@ -447,6 +533,8 @@ public actor TaskRunner {
             return fail(line, error.description)
         }
         metrics.record(.action, since: started)
+        if isMark { await hooks.event(.step(command.summary(in: snapshot))) }
+        endedWithMark = isMark
         actionCount += 1
         record(command)
         // Opening an app checks for itself that the app came forward.
@@ -522,6 +610,43 @@ public actor TaskRunner {
         return false
     }
 
+    private enum Checked { case draw(Mark), again }
+
+    /// Looks twice before pointing at something. A drawing in the wrong place is worse than one that comes a second later.
+    private func checked(_ mark: Mark, _ line: ParsedLine) throws -> Checked {
+        switch mark {
+        case .around(let shape, .element(let id), let label):
+            guard let element = snapshot.element(id), Showing.contradicts(label, element), doubted.insert("\(id) \(label)").inserted else { return .draw(mark) }
+            // The right thing may be on the list under its own name.
+            if let better = Reflex.pick(Showing.core(label), from: snapshot.elements, isShowing: true) { return .draw(.around(shape, .element(better.id), label)) }
+            wantsPicture = true
+            progressed = true
+            journal.append(JournalEntry(line.source, "NOT DRAWN: \(id) is \(element.role) \"\(element.label.prefix(60))\", which doesn't look like \"\(label)\". Find the right id, or use the edges of what you see in the picture, X,Y,X2,Y2. Send the same line again only if you are sure"))
+            return .again
+
+        case .region(let shape, let area, let label, let inCloseUp):
+            func place(_ point: CGPoint) -> CGPoint? {
+                inCloseUp ? snapshot.screenPoint(inCloseUp: point, space: prompt.coordinates) : snapshot.screenPoint(fromModel: point, space: prompt.coordinates)
+            }
+            guard let from = place(area.origin), let to = place(CGPoint(x: area.maxX, y: area.maxY)) else { return .draw(mark) }
+            let real = CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+            if let known = Showing.known(label, in: real, from: snapshot.elements) { return .draw(.around(shape, .element(known.id), label)) }
+            // Numbers were offered and it still wrote a position, so take the thing nearest to it.
+            if snapshot.elements.contains(where: { $0.role == ScreenElement.markRole }), let near = Spots.nearest(to: real, among: snapshot.elements) { return .draw(.around(shape, .element(near.id), label)) }
+            // Nothing on the list confirms it, so have a closer look before drawing. Free drawings are nobody's to confirm.
+            guard isShowing, !makesLast, !inCloseUp, zooms < 2, doubted.insert("zoom \(label)").inserted else { return .draw(mark) }
+            zooms += 1
+            wantsPicture = true
+            progressed = true
+            // Wide enough to hold the real thing even when the guess is off by a twelfth of the screen.
+            let whole = snapshot.display.isEmpty ? snapshot.overview?.region ?? real : snapshot.display
+            closeUp = real.insetBy(dx: -max(real.width * 0.9, whole.width * 0.085), dy: -max(real.height * 0.9, whole.height * 0.085)).intersection(whole)
+            journal.append(JournalEntry(line.source, "NOT DRAWN YET: the second image is a close-up of that area. Everything in it has a pink frame and an id. Find \"\(label)\" there and reply \(shape.rawValue) with its id, such as \(shape.rawValue) e231 \"\(label)\". Only if it has no frame, use \(shape.rawValue) zoom X,Y,X2,Y2 \"\(label)\". If it isn't there at all, look elsewhere in the first image"))
+            return .again
+        default: return .draw(mark)
+        }
+    }
+
     /// True once the user has clicked or typed, or said something. Gives up after a while.
     private func userActed() async throws -> Bool {
         let before = pauseCount, deadline = ContinuousClock.now + watchTimeout
@@ -554,7 +679,7 @@ extension Command {
         case .scroll(_, _, let target): ids(target)
         case .type(_, let id): id.map { [$0] } ?? []
         case .fill(_, let id): [id]
-        case .mark(.around(_, let target, _)): ids(target)
+        case .mark(.around(_, let target, _), _): ids(target)
         default: []
         }
     }

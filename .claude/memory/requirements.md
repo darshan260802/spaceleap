@@ -107,6 +107,46 @@ describe the window, after a failure, for visual requests, or when the model say
 - "Stop" always works for anyone. Voice approval needs a sure match, so a short "Allow" isn't enough.
 - Do NOT sign test tools with Spaceleap's id and certificate to borrow its permissions (blocked 2026-12-27). Use the preview id and tests without access.
 
+## Accurate pointing and lasting drawings (2026-12-27, night)
+- User's three screenshots: circles were drawn exactly on the element the model named, but it named the WRONG id. The real target (a system
+  message, a widget, a desktop icon) was not on the list and no picture had been sent. Mapping of coordinates was never the problem.
+- Fix: for "show me" requests (Showing.isAsked) read all visible windows front to back (Scene, Layers), desktop icons, on-screen text and what Vision
+  recognises (faces, people, cats and dogs, codes), and always send a picture. A label sharing no word with its element is refused once
+  (Showing.contradicts). Places given by position are checked in a close-up first. Text reading takes about 0.5 s, so only for these requests.
+- Drawings fade after 25 s, on a click or on the next request. Boards and kept drawings stay through new requests and app switches; they go
+  with "Clear", "Stop", double-Esc, the pill closing (also by itself after 3 quiet minutes), the Clear Drawings menu item or quitting. User disliked them outliving the pill. Commands: grid, write, erase, keep.
+- Tic tac toe is played in Noughts.swift, not by the model. The user is X. It never loses (every game checked).
+- Checked on the user's screenshots and with a preview copy only. Not checked live with the real model, microphone or Accessibility.
+
+## Drawing (2026-12-27)
+- User: "word by word fixes wont help". Never add word lists, hardcoded shapes or per-subject rules for drawing. Solve the general case.
+- The model writes a short JavaScript program (Sketch.swift has the instructions, Program.swift the tools); the app works out positions from the real
+  screen and real elements. DrawingProcess runs it in a second, locked copy of the app (no files or network, 3 s). Sketch.issues measures cut-off,
+  tiny, overlapping or invisible parts and sends them back once.
+- The model decides whether to draw: it can reply `other` or `look` in the drawing tool, or `draw` in the ordinary loop. Sketch.isLikely only saves a step.
+- How a model names places (pixels, 0-1000 grid, fractions) is measured on four spots and saved PER MODEL (settings.pointing). It used to be saved per
+  connection, so switching models mixed them up.
+- Compared on 20 requests with Claude Haiku through the command line: new way better on most, about even or weaker on the solar system and a flowchart,
+  and roughly 1.5 to 2 times slower on pictures. NOT yet tried with the user's Kimi. Settings > Model > Compare Drawings does that; if the new way isn't
+  clearly better there, the user was promised it goes. Remove EarlierDrawing and the window once decided.
+- SVG replies are still accepted. The reader had a stale-index bug that crashed on some replies (fixed, tested).
+- 2026-12-27 "where's my battery icon" right after a drawing: a shortcut sent it to the drawing tool, and menu bar status icons were never listed, only
+  misread as text ("e•"). Now MenuBar.swift lists them for every app, and the date and battery come from macOS ("This Mac:" in the prompt). Don't route
+  by what the last task was. 
+  macOS 27: MenuBarAgent draws ALL icons, in slots inside its windows (one window per display); AXExtrasMenuBar of the apps is empty. Checked live through
+  the app's own log line (`log show --predicate 'subsystem == "app.spaceleap"'`), since the terminal has no Accessibility access.
+- Skydive's model writes picture pixels itself (same units as clicks) and watches live video; its accuracy is the model's. Weak models can't do that, so
+  here a guess is never drawn directly: Marker/Spots number everything in a close-up and the model picks an id.
+- After a drawing the turn ends by itself. Models can't see drawings and used to draw again in a loop.
+- Lessons ("show me how") wait 15 minutes for the user's step.
+
+## Indian English speech (2026-12-27, approach only, nothing built yet)
+- The Mac is set to en_IN and macOS 27 has en-IN models for both Apple recognisers, so the locale is already right.
+- User wants to approve the approach before any work.
+- Small test with macOS's synthetic Indian voice (6 phrases): SpeechTranscriber gave identical text with and without contextualStrings, so the app-name
+  list we pass seems to do nothing. DictationTranscriber did use it. Errors: "Warp" -> "WAP", "board" -> "bond" (en-IN only; en-US got it right).
+- Proposed: measure on the user's own recorded phrases, then fix names by sound and use alternatives, then a second recogniser only if needed.
+
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.
 - Launcher buttons use LauncherButton/SendStyle, not system glass styles, which turn grey while another app is active.

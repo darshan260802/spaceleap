@@ -76,6 +76,13 @@ struct AppSettings: Codable, Equatable {
     var anthropic = ProviderConfig(kind: .anthropic)
     /// Thinking levels each connection accepted when last tested.
     var testedThinking: [String: [Thinking]] = [:]
+    /// How each model names places in a picture. Kept per model, since the next one may do it differently.
+    struct PointingStyle: Codable, Equatable {
+        var space = CoordinateSpace.pixels
+        /// Nil when it was chosen by hand.
+        var isExact: Bool?
+    }
+    var pointing: [String: PointingStyle] = [:]
     var shortcut = Shortcut.controlSpace
     var pointerSpeed = PointerSpeed.fast
     var customInstructions = ""
@@ -103,6 +110,7 @@ struct AppSettings: Codable, Equatable {
         read(.openAI, into: &openAI)
         read(.anthropic, into: &anthropic)
         read(.testedThinking, into: &testedThinking)
+        read(.pointing, into: &pointing)
         read(.shortcut, into: &shortcut)
         read(.pointerSpeed, into: &pointerSpeed)
         read(.customInstructions, into: &customInstructions)
@@ -127,6 +135,12 @@ struct AppSettings: Codable, Equatable {
             case .anthropic: anthropic = newValue
             }
         }
+    }
+
+    /// The current model's own way of naming places.
+    var coordinates: CoordinateSpace {
+        get { pointing[testKey]?.space ?? .pixels }
+        set { pointing[testKey] = PointingStyle(space: newValue) }
     }
 
     /// A test result only applies to the exact address and model it was run on.

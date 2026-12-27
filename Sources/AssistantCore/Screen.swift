@@ -16,6 +16,10 @@ public struct ScreenElement: Sendable, Equatable {
     public var source: Source
     /// Where a link leads. Used locally to tell results from menus and never sent to the model.
     public var destination: URL?
+    /// The window or app it is in, when that isn't the one in front.
+    public var place = ""
+    /// Whose element it is, when that isn't the app in front.
+    public var owner: Int32?
 
     public init(id: String, role: String, label: String, value: String = "", frame: CGRect,
                 isEnabled: Bool = true, isFocused: Bool = false, isSecure: Bool = false, source: Source = .accessibility) {
@@ -30,6 +34,8 @@ public struct ScreenElement: Sendable, Equatable {
         self.source = source
     }
 
+    /// Something found by its outline alone, which has a number but no name.
+    public static let markRole = "unnamed"
     public var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
     public var isTextInput: Bool { ["field", "textarea", "combobox", "search"].contains(role) }
 }
@@ -68,6 +74,32 @@ public enum Site {
 public enum CoordinateSpace: String, Codable, Sendable, CaseIterable {
     case pixels
     case grid1000
+    case fraction
+
+    /// The number that stands for the right and bottom edge.
+    public func extent(of size: CGSize) -> CGSize {
+        switch self {
+        case .pixels: size
+        case .grid1000: CGSize(width: 1000, height: 1000)
+        case .fraction: CGSize(width: 1, height: 1)
+        }
+    }
+
+    public func words(for size: CGSize) -> String {
+        switch self {
+        case .pixels: "pixels of the image, which is \(Int(size.width)) wide and \(Int(size.height)) high"
+        case .grid1000: "a 0-1000 grid over the image, in both directions"
+        case .fraction: "fractions of the image from 0 to 1 with three decimals, in both directions"
+        }
+    }
+
+    /// Some models answer in fractions whatever they are asked for. A place such as 0.82,0.01 can't be anything else.
+    func used(for point: CGPoint) -> CoordinateSpace {
+        point.x <= 1 && point.y <= 1 && (point.x != point.x.rounded() || point.y != point.y.rounded()) ? .fraction : self
+    }
+
+    func round(_ value: CGFloat) -> CGFloat { self == .fraction ? (value * 1000).rounded() / 1000 : value.rounded() }
+    func text(_ point: CGPoint) -> String { self == .fraction ? String(format: "%.3f,%.3f", point.x, point.y) : "\(Int(point.x)),\(Int(point.y))" }
 }
 
 public struct Snapshot: Sendable {
@@ -84,13 +116,20 @@ public struct Snapshot: Sendable {
     /// Other open windows, as "App: title", and running apps without a visible window.
     public var otherWindows: [String] = []
     public var otherApps: [String] = []
+    /// Another app's window, such as a system message, covers part of the one in front.
+    public var isCovered = false
+    public var drawings: [Drawing] = []
+    /// The whole screen this was read from, in global points.
+    public var display = CGRect.zero
+    /// What macOS itself says about the Mac now, such as the time and the battery.
+    public var facts = ""
 
     /// Whether the elements alone describe the window well enough to work without a picture.
     public var isWellDescribed: Bool {
         let controls = elements.filter { ["button", "link", "tab", "checkbox", "switch", "radio", "popup", "field", "search", "textarea", "menuitem"].contains($0.role) }
         let named = controls.count { !$0.label.isEmpty }
         // A browser that hasn't shared its page yet looks like a toolbar with nothing underneath.
-        return named >= 15 && named * 10 >= controls.count * 8 && (page == nil || elements.contains { ["link", "heading"].contains($0.role) })
+        return !isCovered && named >= 15 && named * 10 >= controls.count * 8 && (page == nil || elements.contains { ["link", "heading"].contains($0.role) })
             && !elements.contains { $0.source == .text }
     }
 
@@ -106,6 +145,7 @@ public struct Snapshot: Sendable {
         self.elements = elements
         self.overview = overview
         self.details = details
+        display = overview?.region ?? .zero
     }
 
     public func element(_ id: String) -> ScreenElement? { elements.first { $0.id == id } }
@@ -118,17 +158,25 @@ public struct Snapshot: Sendable {
 
     public func screenPoint(fromModel point: CGPoint, space: CoordinateSpace) -> CGPoint? {
         guard let overview else { return nil }
-        let extent = space == .grid1000 ? CGSize(width: 1000, height: 1000) : overview.pixelSize
+        let extent = space.used(for: point).extent(of: overview.pixelSize)
         guard point.x >= 0, point.y >= 0, point.x <= extent.width, point.y <= extent.height else { return nil }
         return CGPoint(x: overview.region.minX + point.x / extent.width * overview.region.width,
                        y: overview.region.minY + point.y / extent.height * overview.region.height)
     }
 
+    /// From a position in the close-up image to the screen.
+    public func screenPoint(inCloseUp point: CGPoint, space: CoordinateSpace) -> CGPoint? {
+        guard let image = details.first else { return nil }
+        let extent = space.used(for: point).extent(of: image.pixelSize)
+        guard point.x >= 0, point.y >= 0, point.x <= extent.width, point.y <= extent.height else { return nil }
+        return CGPoint(x: image.region.minX + point.x / extent.width * image.region.width, y: image.region.minY + point.y / extent.height * image.region.height)
+    }
+
     public func modelPoint(fromScreen point: CGPoint, space: CoordinateSpace) -> CGPoint? {
         guard let overview, overview.region.contains(point) else { return nil }
-        let extent = space == .grid1000 ? CGSize(width: 1000, height: 1000) : overview.pixelSize
-        return CGPoint(x: ((point.x - overview.region.minX) / overview.region.width * extent.width).rounded(),
-                       y: ((point.y - overview.region.minY) / overview.region.height * extent.height).rounded())
+        let extent = space.extent(of: overview.pixelSize)
+        return CGPoint(x: space.round((point.x - overview.region.minX) / overview.region.width * extent.width),
+                       y: space.round((point.y - overview.region.minY) / overview.region.height * extent.height))
     }
 }
 

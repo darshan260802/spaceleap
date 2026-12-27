@@ -1,9 +1,14 @@
 import CoreGraphics
 import AssistantCore
+import os
 import Vision
 
 /// On-device text recognition, used where an app gives no readable labels.
 enum TextReader {
+    /// False until macOS has prepared the recogniser, which can take half a minute the first time a new version runs.
+    static var isReady: Bool { ready.withLock { $0 } }
+    private static let ready = OSAllocatedUnfairLock(initialState: false)
+
     /// `region` is the part of the screen the image shows, in global points.
     static func read(_ image: CGImage, region: CGRect) -> [ScreenElement] {
         let request = VNRecognizeTextRequest()
@@ -24,6 +29,9 @@ enum TextReader {
         let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         guard let image = context?.makeImage() else { return }
-        _ = read(image, region: CGRect(x: 0, y: 0, width: 64, height: 32))
+        let area = CGRect(x: 0, y: 0, width: 64, height: 32)
+        _ = read(image, region: area)
+        _ = Scene.recognise(image, region: area)
+        ready.withLock { $0 = true }
     }
 }

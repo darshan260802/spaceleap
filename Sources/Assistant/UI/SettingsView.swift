@@ -302,13 +302,23 @@ private struct ModelPage: View {
             }
 
             Section {
+                LabeledContent {
+                    Button("Compare Drawings…") { model.showDrawings() }.disabled(model.settings.provider.model.isEmpty)
+                } label: {
+                    Text("See how this model draws")
+                    Note("Shows the earlier way of drawing next to the new one.")
+                }
+            }
+
+            Section {
                 DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
                     Picker("Screen image width", selection: $model.settings.provider.imageWidth) {
                         ForEach([1024, 1280, 1456], id: \.self) { Text("\($0) pixels").tag($0) }
                     }
-                    Picker("Click coordinates", selection: $model.settings.provider.coordinates) {
+                    Picker("Click coordinates", selection: $model.settings.coordinates) {
                         Text("Pixels").tag(CoordinateSpace.pixels)
                         Text("0 to 1000 grid").tag(CoordinateSpace.grid1000)
+                        Text("Fractions").tag(CoordinateSpace.fraction)
                     }
                     if model.settings.connection != .chatGPT {
                         TextField("API key header name", text: $model.settings.provider.apiKeyHeader, prompt: Text("Default")).autocorrectionDisabled()
@@ -351,6 +361,9 @@ private struct ModelPage: View {
                     .foregroundStyle(report.seesImages ? Theme.accent : Theme.warning)
                 if let api = report.switchedTo { Note("Switched to \(api), which is what this model uses.") }
                 Note(report.seesImages ? "First words in \(report.firstTextMilliseconds) ms" : "\(Brand.name) needs a model that reads images.")
+                if let isExact = model.settings.pointing[model.settings.testKey]?.isExact {
+                    Note(isExact ? "Points accurately" : "This model doesn’t point accurately, so circles and arrows may miss.")
+                }
             case .failed(let message):
                 Label("Didn't connect", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                 Note(message)

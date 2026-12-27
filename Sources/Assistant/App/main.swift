@@ -2,6 +2,9 @@ import AssistantCore
 import AppKit
 import SwiftUI
 
+// A second copy of the app that only runs one drawing program and leaves.
+if CommandLine.arguments.dropFirst().first == DrawingProcess.argument { DrawingProcess.serve() }
+
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel!
     private var panel: LauncherPanel!
@@ -9,6 +12,7 @@ import SwiftUI
     private let ink = Ink()
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
+    private var drawingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.registerFonts()
@@ -16,12 +20,19 @@ import SwiftUI
             ownsKeyboard: { [weak self] in await self?.panel.ownsKeyboard ?? false },
             makeRoom: { [weak self] point in await self?.panel.makeRoom(for: point) },
             draw: { [weak self] request in await self?.draw(request) },
-            clearDrawings: { [weak self] in await self?.ink.clear() }
+            stepAside: { [weak self] in await self?.ink.stepAside() },
+            clearDrawings: { [weak self] in await self?.ink.clear() },
+            erase: { [weak self] name in await self?.ink.erase(name) ?? false },
+            drawings: { [weak self] in await self?.ink.drawings ?? [] }
         ))
         panel = LauncherPanel(model: model)
         model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
+        model.showDrawings = { [weak self] in self?.showDrawings() }
         model.showSettings = { [weak self] in self?.openSetup() }
-        model.clearDrawings = { [weak self] in self?.ink.clear() }
+        model.clearDrawings = { [weak self] all in all ? self?.ink.clear() : self?.ink.clearPassing() }
+        model.drawings = { [weak self] in self?.ink.drawings ?? [] }
+        model.hasLastingDrawings = { [weak self] in self?.ink.hasLasting ?? false }
+        ink.isBusy = { [weak self] in self?.model.phase.isRunning ?? false }
         ink.obstacle = { [weak self] in self?.panel.screenRect }
         model.closeLauncher = { [weak self] in self?.panel.dismiss() }
         model.closeWindows = { [weak self] in
@@ -51,6 +62,8 @@ import SwiftUI
 
     private func draw(_ request: InkRequest) {
         ink.add(request)
+        // Letters written on a board aren't for reading out.
+        if case .text = request.shape { return }
         model.speak(request.label)
     }
 
@@ -64,6 +77,13 @@ import SwiftUI
         settingsWindow?.close()
         let window = window(SettingsView(model: model, page: page), title: "\(Brand.name) Settings")
         settingsWindow = window
+        present(window)
+    }
+
+    private func showDrawings() {
+        drawingsWindow?.close()
+        let window = window(DrawingComparisonView(model: model), title: "Compare Drawings")
+        drawingsWindow = window
         present(window)
     }
 
@@ -119,7 +139,8 @@ import SwiftUI
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
-        let isLast = ![settingsWindow, welcomeWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
+        let isLast = ![settingsWindow, welcomeWindow, drawingsWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
+        if closing === drawingsWindow { model.drawingComparison.stop() }
         if isLast { NSApp.setActivationPolicy(.accessory) }
     }
 
@@ -131,6 +152,7 @@ import SwiftUI
         statusItem.button?.setAccessibilityLabel("\(Brand.name)")
         let menu = NSMenu()
         menu.addItem(item("Open \(Brand.name)", #selector(openLauncher)))
+        menu.addItem(item("Clear Drawings", #selector(clearDrawings)))
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit \(Brand.name)", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
@@ -162,6 +184,7 @@ import SwiftUI
     }
 
     @objc private func openLauncher() { panel.summon() }
+    @objc private func clearDrawings() { ink.clear() }
     @objc private func openSettings() { showSettings(.general) }
 }
 

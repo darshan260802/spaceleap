@@ -24,8 +24,15 @@ import Testing
         ("circle 10,20 \"logo\" \"Here\"", .mark(.around(.circle, .point(CGPoint(x: 10, y: 20), "logo"), "Here"))),
         ("box e2", .mark(.around(.box, .element("e2"), ""))),
         ("arrow 1,2 to 3,4 \"Drag\"", .mark(.line([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4)], isArrow: true, "Drag"))),
-        ("draw 1,2 3,4 5,6", .mark(.line([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4), CGPoint(x: 5, y: 6)], isArrow: false, ""))),
+        ("draw 1,2 3,4 5,6", .draw),
         ("clear", .clearMarks), ("watch", .watch),
+        ("circle 300,80,420,210 \"Face\"", .mark(.region(.circle, CGRect(x: 300, y: 80, width: 120, height: 130), "Face", inCloseUp: false))),
+        ("box zoom 1,2,30,40 \"Logo\" keep", .mark(.region(.box, CGRect(x: 1, y: 2, width: 29, height: 38), "Logo", inCloseUp: true), lasts: true)),
+        ("draw", .draw),
+        ("grid 3x3", .mark(.grid(nil, columns: 3, rows: 3), lasts: true)),
+        ("grid 10,20,310,220 4x2 keep", .mark(.grid(CGRect(x: 10, y: 20, width: 300, height: 200), columns: 4, rows: 2), lasts: true)),
+        ("write g1.5 \"X\"", .mark(.write(.cell("g1", 5), "X", size: nil))), ("write 30,40 \"Hi\" 60 keep", .mark(.write(.at(CGPoint(x: 30, y: 40)), "Hi", size: 60), lasts: true)),
+        ("erase g1.5", .mark(.erase("g1.5"))),
         ("url \"https://a.com\" \"Safari\" new", .url("https://a.com", browser: "Safari", newTab: true)),
         ("url \"https://a.com\" new", .url("https://a.com", browser: nil, newTab: true)),
     ])
@@ -33,7 +40,7 @@ import Testing
         #expect(try CommandParser.parse(line) == expected)
     }
 
-    @Test(arguments: ["click", "click 10,20", "click 10,20 \"\"", "click foo", "type hello", "type \"open", "key cmd+banana", "look 5,5,1,1", "draw 1,2", "arrow e1 to e2", "point \"x\"", "dance e1", "click e1 e2"])
+    @Test(arguments: ["click", "click 10,20", "click 10,20 \"\"", "click foo", "type hello", "type \"open", "key cmd+banana", "look 5,5,1,1", "grid", "grid 3", "grid 0x3", "write \"X\"", "circle zoom e4", "circle 9,9,1,1", "arrow e1 to e2", "point \"x\"", "dance e1", "click e1 e2"])
     func rejects(_ line: String) {
         #expect(throws: CommandError.self) { try CommandParser.parse(line) }
     }

@@ -15,6 +15,9 @@ Try "Search YouTube for lofi songs", "Play the third one", "Open Notes" or "Scro
 It can also show you instead of doing it. Ask "Where is the export button?" or "Show me how to add a signature", and it
 draws on your screen. And it can learn your voice, so it ignores other people, videos and music.
 
+Ask for any drawing, such as "Draw a piano", "Divide the screen into three columns" or "Number these buttons", then "Make it red". Say "Draw a tic tac toe board", then "X in the center", and it plays you. Arrows and circles fade by themselves. Boards, and
+anything you ask it to keep, stay until you say "Clear" or "Stop", or the pill closes.
+
 **[Download the latest version](https://github.com/darshan260802/spaceleap/releases/latest)**, then see [Install](#install).
 This is an early version, so watch it while it works.
 

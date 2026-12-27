@@ -65,7 +65,10 @@ enum TestState: Equatable {
 
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
-    @ObservationIgnored var clearDrawings: () -> Void = {}
+    /// True clears everything, false leaves boards and other lasting drawings up.
+    @ObservationIgnored var clearDrawings: (Bool) -> Void = { _ in }
+    @ObservationIgnored var hasLastingDrawings: () -> Bool = { false }
+    @ObservationIgnored var drawings: () -> [Drawing] = { [] }
     @ObservationIgnored var closeLauncher: () -> Void = {}
     @ObservationIgnored var closeWindows: () -> Void = {}
     @ObservationIgnored private let auth = ChatGPTAuth()
@@ -86,6 +89,8 @@ enum TestState: Equatable {
     @ObservationIgnored private var takeover: Task<Void, Never>?
     @ObservationIgnored private var rest: Task<Void, Never>?
     @ObservationIgnored private var signIn: Task<Void, Never>?
+    /// Models whose pointing was checked since the app opened.
+    @ObservationIgnored private var measured: Set<String> = []
     @ObservationIgnored private var confirmation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var question: CheckedContinuation<String?, Never>?
 
@@ -99,7 +104,10 @@ enum TestState: Equatable {
         registerShortcut()
         voiceProfile = VoiceProfile.load()
         KeyMap.shared.reload()
-        Task.detached(priority: .background) { TextReader.warmUp() }
+        Task.detached(priority: .background) {
+            MenuBar.check()
+            TextReader.warmUp()
+        }
         if settings.connection == .chatGPT { Task { await loadPlan() } }
         // Earlier tasks already show which browser the user wants.
         if settings.browser.isEmpty, let named = learned.browser, let name = AppIndex.exactName(named) { settings.browser = name }
@@ -121,6 +129,7 @@ enum TestState: Equatable {
         permissions.refresh()
         rest?.cancel()
         guard blocker == nil else { return }
+        measurePointing()
         let client = client()
         Task { await desktop.prepare() }
         client.warmUp()
@@ -128,6 +137,8 @@ enum TestState: Equatable {
 
     func launcherClosed() {
         guard !phase.isRunning else { return }
+        // With the pill gone there is nothing left to say "Clear" to.
+        clearDrawings(true)
         stopListening()
         if case .finished = phase { phase = .idle }
         restSoon()
@@ -178,7 +189,7 @@ enum TestState: Equatable {
             return
         }
         rest?.cancel()
-        clearDrawings()
+        clearDrawings(false)
         currentTask = task
         earlier.removeAll { $0.time < .now - 600 }
         closeWindows()
@@ -187,7 +198,7 @@ enum TestState: Equatable {
         var blocked = Set(settings.blockedApps.map(\.id))
         blocked.insert(Bundle.main.bundleIdentifier ?? "app.spaceleap.Spaceleap")
         let hidden = blocked
-        let config = settings.provider
+        let config = settings.provider, coordinates = settings.coordinates
         runID += 1
         let id = runID
         let hooks = RunnerHooks(
@@ -195,14 +206,14 @@ enum TestState: Equatable {
             confirm: { [weak self] reason in await self?.confirm(reason, id) ?? false },
             ask: { [weak self] text in await self?.ask(text, id) }
         )
-        let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: config.coordinates),
-                                rules: RiskRules(blockedApps: blocked, coordinates: config.coordinates), hooks: hooks,
+        let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: coordinates),
+                                rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
                                 earlier: earlier.suffix(6).map(\.entry), metrics: metrics)
         self.runner = runner
         isThinking = true
         phase = .working(isListening ? "Listening" : "Looking at your screen")
 
-        var plans = Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
+        var plans = [Noughts.plan(for: task, on: drawings())].compactMap { $0 } + Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
         if settings.learnsTasks { plans += learned.plans(for: task) }
         if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
         let speed = settings.pointerSpeed, browser = settings.browser
@@ -215,7 +226,7 @@ enum TestState: Equatable {
                 confirmPause()
             }
             await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden, browser: browser)
-            await desktop.set(coordinates: config.coordinates)
+            await desktop.set(coordinates: coordinates)
             let outcome = await runner.run(task, plans: plans)
             if case .done(let text) = outcome, id == runID, settings.learnsTasks {
                 if let lesson = await runner.lesson(for: task, summary: text) {
@@ -237,7 +248,7 @@ enum TestState: Equatable {
 
     func stop() {
         speaker.stop()
-        clearDrawings()
+        clearDrawings(true)
         pauseCheck?.cancel()
         guard phase.isRunning else { return }
         remember("stopped by the user")
@@ -340,7 +351,8 @@ enum TestState: Equatable {
         silence?.cancel()
         guard isListening else { return }
         silence = Task {
-            try? await Task.sleep(for: .seconds(45))
+            // During a game the user is thinking about the next move, not finished.
+            try? await Task.sleep(for: .seconds(hasLastingDrawings() ? 180 : 45))
             guard !Task.isCancelled, !phase.isRunning, draft.isEmpty else { return }
             closeLauncher()
         }
@@ -551,9 +563,7 @@ enum TestState: Equatable {
     }
 
     private func client() -> HTTPModelClient {
-        // Only a level this model has accepted in a test is used on its own initiative.
-        let quick = settings.testedThinking[settings.testKey].flatMap { $0.contains(.low) ? Thinking.low : nil }
-        return HTTPModelClient(config: settings.provider, quick: quick, secret: secret(for: settings.connection))
+        HTTPModelClient(config: settings.provider, quick: quickLevel, secret: secret(for: settings.connection))
     }
 
     func savedKey() -> String { settings.connection == .chatGPT ? "" : Secrets.string(settings.connection.secretName) }
@@ -576,6 +586,7 @@ enum TestState: Equatable {
                 settings.testedThinking[settings.testKey] = report.thinking
                 if !report.thinking.contains(settings.provider.thinking) { settings.provider.thinking = .automatic }
                 testState = .passed(report)
+                if report.seesImages { measurePointing(again: true) }
             } catch {
                 guard settings.testKey == key else { return }
                 testState = .failed(error.localizedDescription)
@@ -583,7 +594,31 @@ enum TestState: Equatable {
         }
     }
 
+    /// Finds out once per model whether it counts places in pixels, on a grid or in fractions. Three small requests, without anything from the screen.
+    private func measurePointing(again: Bool = false) {
+        let key = settings.testKey
+        guard again || (settings.pointing[key] == nil && !measured.contains(key)) else { return }
+        measured.insert(key)
+        let config = settings.provider, secret = secret(for: settings.connection), quick = quickLevel
+        Task {
+            guard let result = await ConnectionTester.pointing(config, quick: quick, secret: secret), settings.testKey == key else { return }
+            settings.pointing[key] = .init(space: result.space, isExact: result.isExact)
+        }
+    }
+
+    /// Only a level this model has accepted in a test is used on its own initiative.
+    private var quickLevel: Thinking? { settings.testedThinking[settings.testKey].flatMap { $0.contains(.low) ? .low : nil } }
+
     func leaveBrowsers() async { await desktop.withdrawFromBrowsers() }
+
+    // MARK: Comparing drawings
+
+    @ObservationIgnored var showDrawings: () -> Void = {}
+    let drawingComparison = DrawingComparison()
+
+    func compareDrawings() {
+        drawingComparison.start(settings.provider, name: settings.provider.model, quick: quickLevel, secret: secret(for: settings.connection))
+    }
 
     // MARK: Comparing speeds
 
@@ -597,11 +632,13 @@ enum TestState: Equatable {
         isComparing = true
         speedError = nil
         speedResults = []
-        let config = settings.provider, secret = secret(for: settings.connection)
+        var config = settings.provider
+        config.coordinates = settings.coordinates
+        let secret = secret(for: settings.connection)
         let levels = thinkingChoices.filter { [.off, .low].contains($0) }
         Task {
             do {
-                let screen = try await desktop.snapshot(closeUp: nil, picture: .always)
+                let screen = try await desktop.snapshot(closeUp: nil, picture: .always, wide: false)
                 try await SpeedComparison.run(config, levels: levels.isEmpty ? [config.thinking] : levels, screen: screen, secret: secret) { results in
                     await MainActor.run { self.speedResults = results }
                 }

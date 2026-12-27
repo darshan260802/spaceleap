@@ -8,10 +8,23 @@ public enum Mark: Sendable, Equatable {
     case around(Shape, Target, String)
     /// A free line through points of the overview image. `isArrow` puts a head on its end.
     case line([CGPoint], isArrow: Bool, String)
+    /// Something seen in the picture that has no id. `inCloseUp` means the numbers are positions in the close-up image.
+    case region(Shape, CGRect, String, inCloseUp: Bool)
+    /// Squares to write in, such as a game board. Without a place it goes in the middle of the screen.
+    case grid(CGRect?, columns: Int, rows: Int)
+    /// Text in a square of a grid, or at a point with a size.
+    case write(Place, String, size: Int?)
+    case erase(String)
+    /// A whole drawing. It takes the place of the one that is up.
+    case picture(Artwork)
+
+    public enum Place: Sendable, Equatable { case cell(String, Int), at(CGPoint) }
 
     public var label: String {
         switch self {
-        case .around(_, _, let label), .line(_, _, let label): label
+        case .around(_, _, let label), .line(_, _, let label), .region(_, _, let label, _): label
+        case .write(_, let text, _): text
+        case .grid, .erase, .picture: ""
         }
     }
 }

@@ -117,6 +117,13 @@ enum AccessibilityReader {
     /// Visible items in the focused window, then the menu bar and any open menu.
     static func read(_ app: FrontApp) -> [AXItem] { readPage(app).items }
 
+    /// What is visible inside one window or panel.
+    static func contents(of node: AXNode, clip: CGRect, limit: Int, for time: Duration) -> [AXItem] {
+        var items: [AXItem] = [], page: URL?
+        walk(node, clip: clip, into: &items, page: &page, limit: limit, deadline: ContinuousClock.now + time)
+        return items
+    }
+
     static func readPage(_ app: FrontApp) -> (items: [AXItem], page: URL?) {
         let deadline = ContinuousClock.now + timeLimit
         var items: [AXItem] = []
