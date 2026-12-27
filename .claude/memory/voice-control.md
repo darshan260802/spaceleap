@@ -77,3 +77,6 @@
   slim solid hills of colour (blue, pink, red, yellow) that rise from it with the voice, all round the bar. Drawn on a Canvas, following the real loudness.
 - To see it: a checker app with an id of its own, `CGWindowListCreateImage` on its own window, fed with a recording.
 - Runner tests must wait with `until`, not for a fixed time. Fixed waits hung on a busy Mac.
+- **Updates from 1.2.0 and 1.3.0 hang at "Installing"** although the new version is already in place: `NSApp.terminate` was called from a main actor task, and
+  `applicationShouldTerminate` waits for another one. Fixed after 1.3.0 by quitting from the run loop. Users of those two have to force quit once.
+  The throwaway update test needs a delegate that answers `.terminateLater`, or it doesn't see this.

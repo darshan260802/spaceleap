@@ -210,6 +210,7 @@ struct UpdateSettings: Codable, Equatable {
         helper.executableURL = URL(filePath: "/bin/sh")
         helper.arguments = ["-c", "for i in $(seq 100); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.2; done; /usr/bin/open \"$2\"", "sh", "\(ProcessInfo.processInfo.processIdentifier)", app.path]
         try? helper.run()
-        NSApp.terminate(nil)
+        // Not from in here: quitting waits for work on the main actor, and that can't start until this has returned.
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
     }
 }
