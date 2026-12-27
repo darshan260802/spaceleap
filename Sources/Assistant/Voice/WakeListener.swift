@@ -11,7 +11,7 @@ import Observation
     /// The sentence is over. Holds what came after the phrase, which may be nothing.
     var onRequest: (SpokenWords) -> Void = { _ in }
 
-    private let microphone = Microphone(isBackground: true)
+    private let microphone = Microphone()
     private var engine: SpeechEngine?
     private var session = 0
     private var hasHeard = false
@@ -27,7 +27,7 @@ import Observation
             // Never asks here: a permission question out of nowhere would be alarming.
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return end(id) }
             do {
-                let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile, strictness: strictness) }.value
+                let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile, strictness: strictness, device: { "background" }) }.value
                 let engine = SpeechEngine(locale: locale, vocabulary: phrases, voice: voice, dropsStrangers: false) { [weak self] signal in
                     Task { @MainActor in self?.receive(signal, phrases, id) }
                 }
@@ -36,7 +36,7 @@ import Observation
                 self.engine = engine
                 let (buffers, feed) = AsyncStream<[Int16]>.makeStream()
                 Task { for await samples in buffers { await engine.feed(samples) } }
-                try await microphone.start(rate: rate) { samples, _ in feed.yield(samples) }
+                try await microphone.start(rate: rate, isPlain: true) { samples, _ in feed.yield(samples) }
             } catch { end(id) }
         }
     }
@@ -104,7 +104,7 @@ import Observation
             let counts = Dictionary(grouping: heard, by: { $0.lowercased() })
             onDone(counts.max { $0.value.count < $1.value.count }!.value[0], Array(Set(heard)).sorted())
         }
-        session.start(locale: locale, vocabulary: [], profile: nil, usesModel: false, second: nil)
+        session.start(.init(locale: locale))
         Task { [weak self] in
             // Starting takes a moment, and only then can it have failed.
             for _ in 0..<40 {

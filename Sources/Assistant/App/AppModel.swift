@@ -1,5 +1,6 @@
 import AppKit
 import AssistantCore
+import AVFoundation
 import Observation
 import ServiceManagement
 
@@ -147,6 +148,10 @@ enum TestState: Equatable {
         updater.settings = { [weak self] in self?.settings.updates ?? UpdateSettings() }
         updater.isQuiet = { [weak self] in self.map { !$0.phase.isRunning && !$0.isListening && $0.draft.isEmpty } ?? true }
         updater.start()
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            prepareTalkKey()
+        }
         KeyMap.shared.reload()
         Task.detached(priority: .background) {
             MenuBar.check()
@@ -397,10 +402,21 @@ enum TestState: Equatable {
         knownNames = Set((names + SoundAlike.sites).flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) })
         speechModels.refresh()
         prepareSpeechModel()
-        voice.start(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe ? voiceProfile : nil, strictness: settings.voice.strictness,
-                    usesModel: settings.voice.usesModel, second: settings.voice.namesLocale)
+        voice.start(setup(names, forKey: talk == .held))
         _ = watchInput()
         waitForSpeech()
+    }
+
+    /// Whoever holds the key is the user, so with it no voice is turned away.
+    private func setup(_ names: [String], forKey: Bool) -> VoiceSession.Setup {
+        VoiceSession.Setup(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe && !forKey ? voiceProfile : nil, strictness: settings.voice.strictness,
+                           usesModel: settings.voice.usesModel, second: settings.voice.namesLocale, isPlain: forKey)
+    }
+
+    /// Gets ready for the first press of the talk key.
+    private func prepareTalkKey() {
+        guard settings.voice.talkKey != .off, blocker == nil, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        voice.prepare(setup([Brand.name] + AppIndex.names(), forKey: true))
     }
 
     /// Loads the downloaded model if it is chosen and there. Apple's recogniser listens until it is ready.
@@ -438,6 +454,7 @@ enum TestState: Equatable {
             stopListening()
             startListening()
         }
+        if (now.talkKey, now.language, now.recogniser, now.namesLanguage) != (old.talkKey, old.language, old.recogniser, old.namesLanguage) { prepareTalkKey() }
         // From now on the key opens the microphone.
         if isListening, talk == .none, now.opening == .waitsForKey, old.opening != .waitsForKey { stopListening() }
     }
@@ -524,8 +541,7 @@ enum TestState: Equatable {
         waking?.cancel()
         guard settings.voice.wakes else { return wake.stop() }
         waking = Task {
-            // Closing and opening the microphone at once would trip over each other.
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, !isListening, !isRecordingVoice, talk == .none, blocker == nil else { return }
             wake.start(phrases: settings.voice.wakePhrases, locale: settings.voice.locale, profile: settings.voice.onlyMe ? voiceProfile : nil, strictness: settings.voice.strictness)
         }
@@ -608,7 +624,7 @@ enum TestState: Equatable {
         let text = words.text, verdict = words.verdict
         if verdict == .stranger {
             // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
-            if !phase.isRunning { letPass("That wasn’t your voice") }
+            if !phase.isRunning { letPass(voiceProfile?.sample(for: Microphone.device.id) == nil ? "I don’t know your voice on this microphone yet" : "That wasn’t your voice") }
         } else { waitForSpeech() }
         if !text.isEmpty { metrics.record(.voice, since: words.quietSince) }
         let runner = runner
@@ -727,6 +743,14 @@ enum TestState: Equatable {
             self?.settings.voice.onlyMe = true
             self?.waitForWakePhrase()
         }
+    }
+
+    func forgetVoice(on device: String) {
+        guard let profile = voiceProfile else { return }
+        let rest = VoiceProfile(samples: profile.samples.filter { $0.device != device })
+        guard !rest.samples.isEmpty else { return forgetVoice() }
+        try? rest.save()
+        voiceProfile = rest
     }
 
     func forgetVoice() {

@@ -4,31 +4,34 @@ import AssistantCore
 import CoreAudio
 import os
 
-/// Captures the microphone. All of it happens on a queue of its own: opening a microphone can take a third of a second, which
+/// Captures the microphone. All of it happens on queues of their own: opening a microphone can take a third of a second, which
 /// would freeze every animation if the interface had to wait for it.
 final class Microphone: @unchecked Sendable {
     typealias OnSamples = @Sendable ([Int16], Float) -> Void
 
     private let queue = DispatchQueue(label: "app.spaceleap.microphone", qos: .userInitiated)
-    private let isBackground: Bool
     /// Changes with every start and stop, so an opening that was overtaken gives up.
     private let turn = OSAllocatedUnfairLock(initialState: 0)
-    private var source: (any SoundSource)?
-
-    /// In the background it waits quietly on the Mac's own microphone.
-    init(isBackground: Bool = false) { self.isBackground = isBackground }
+    private let plainListener = OSAllocatedUnfairLock<Int?>(initialState: nil)
+    private var source: CleanSource?
 
     /// `onSamples` receives mono audio at `rate` and a 0-1 loudness for display.
-    func start(rate: Double, onSamples: @escaping OnSamples) async throws {
+    ///
+    /// `isPlain` leaves out echo cancellation. That changes how everything else on this Mac sounds, which is worth it for long
+    /// listening next to a video, but not for the few seconds a key is held or for waiting in the background.
+    func start(rate: Double, isPlain: Bool = false, onSamples: @escaping OnSamples) async throws {
+        stop()
         let mine = turn.withLock { $0 += 1; return $0 }
+        if isPlain, rate == PlainMicrophone.rate {
+            let listener = try await PlainMicrophone.shared.add(onSamples)
+            if turn.withLock({ $0 }) == mine { plainListener.withLock { $0 = listener } } else { PlainMicrophone.shared.remove(listener) }
+            return
+        }
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
             queue.async { [self] in
-                source?.stop()
-                source = nil
                 guard turn.withLock({ $0 }) == mine else { return done.resume() }
                 do {
-                    let new: any SoundSource = isBackground ? try QuietSource(rate: rate, onSamples: onSamples) : try CleanSource(rate: rate, queue: queue, onSamples: onSamples)
-                    source = new
+                    source = try CleanSource(rate: rate, queue: queue, onSamples: onSamples)
                     done.resume()
                 } catch { done.resume(throwing: error) }
             }
@@ -37,20 +40,23 @@ final class Microphone: @unchecked Sendable {
 
     func stop() {
         turn.withLock { $0 += 1 }
+        if let listener = plainListener.withLock({ old in defer { old = nil }; return old }) { PlainMicrophone.shared.remove(listener) }
         queue.async { [self] in
             source?.stop()
             source = nil
         }
     }
 
+    struct Device: Sendable, Equatable { var id: String; var name: String }
+
+    /// The microphone macOS uses at the moment, such as the one in the headphones just plugged in.
+    static var device: Device { AVCaptureDevice.default(for: .audio).map { Device(id: $0.uniqueID, name: $0.localizedName) } ?? Device(id: "none", name: "No microphone") }
+
     static func loudness(_ level: Float) -> Float { min(1, max(0, (20 * log10(max(level, 1e-6)) + 52) / 40)) }
 }
 
-/// Used only on the microphone's queue.
-private protocol SoundSource { func stop() }
-
-/// With Apple's echo cancellation, so a video playing on this Mac isn't taken for the user.
-private final class CleanSource: SoundSource, @unchecked Sendable {
+/// With Apple's echo cancellation, so a video playing on this Mac isn't taken for the user. Used only on the microphone's queue.
+private final class CleanSource: @unchecked Sendable {
     private let rate: Double
     private let queue: DispatchQueue
     private let onSamples: Microphone.OnSamples
@@ -136,24 +142,95 @@ private final class CleanSource: SoundSource, @unchecked Sendable {
     }
 }
 
-/// For waiting in the background: the Mac's own microphone, since opening the one in headphones spoils the sound of what is
-/// playing, and no echo cancellation, since that changes other sound on the Mac.
-private final class QuietSource: NSObject, SoundSource, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+/// One microphone for everything short or in the background, so holding the talk key while Spaceleap waits for its phrase doesn't
+/// close one and open another.
+private final class PlainMicrophone: @unchecked Sendable {
+    static let shared = PlainMicrophone()
+    static let rate = 16_000.0
+
+    private let queue = DispatchQueue(label: "app.spaceleap.microphone.plain", qos: .userInitiated)
+    private var source: QuietSource?
+    private var listeners: [Int: Microphone.OnSamples] = [:]
+    private var last = 0
+    private var closing: DispatchWorkItem?
+    /// The moment before somebody joined, since people start to speak as they press the key.
+    private var recent: [Int16] = []
+    private var watching: (any NSObjectProtocol)?
+
+    func add(_ listener: @escaping Microphone.OnSamples) async throws -> Int {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Int, any Error>) in
+            queue.async { [self] in
+                closing?.cancel()
+                closing = nil
+                do {
+                    if source?.device != Self.device?.uniqueID { try open() }
+                    last += 1
+                    if !recent.isEmpty { listener(recent, 0) }
+                    listeners[last] = listener
+                    done.resume(returning: last)
+                } catch { done.resume(throwing: error) }
+            }
+        }
+    }
+
+    func remove(_ listener: Int) {
+        queue.async { [self] in
+            listeners[listener] = nil
+            guard listeners.isEmpty, source != nil else { return }
+            // Long enough for whoever listens next to take over.
+            let close = DispatchWorkItem { [weak self] in self?.close() }
+            closing = close
+            queue.asyncAfter(deadline: .now() + 0.8, execute: close)
+        }
+    }
+
+    private func open() throws {
+        close()
+        guard let device = Self.device else { throw CommandError("No microphone is available.") }
+        source = try QuietSource(device: device, rate: Self.rate, queue: queue) { [weak self] samples, level in
+            guard let self else { return }
+            recent += samples
+            let keep = Int(Self.rate * 0.3)
+            if recent.count > keep { recent.removeFirst(recent.count - keep) }
+            for listener in listeners.values { listener(samples, level) }
+        }
+        watching = NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: nil) { [weak self] note in
+            let gone = (note.object as? AVCaptureDevice)?.uniqueID
+            self?.queue.async { if let self, self.source?.device == gone { try? self.open() } }
+        }
+    }
+
+    private func close() {
+        if let watching { NotificationCenter.default.removeObserver(watching) }
+        watching = nil
+        source?.stop()
+        source = nil
+        recent = []
+    }
+
+    /// The microphone macOS uses, unless it is in Bluetooth headphones. Opening that one turns music into the sound of a phone call.
+    private static var device: AVCaptureDevice? {
+        let usual = AVCaptureDevice.default(for: .audio), kinds = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].map { Int32(bitPattern: $0) }
+        guard let usual, kinds.contains(usual.transportType) else { return usual }
+        // A Mac mini has none of its own.
+        return AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
+            .first { $0.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBuiltIn) } ?? usual
+    }
+}
+
+private final class QuietSource: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let device: String
     private let session = AVCaptureSession()
     private let onSamples: Microphone.OnSamples
 
-    init(rate: Double, onSamples: @escaping Microphone.OnSamples) throws {
+    init(device: AVCaptureDevice, rate: Double, queue: DispatchQueue, onSamples: @escaping Microphone.OnSamples) throws {
+        self.device = device.uniqueID
         self.onSamples = onSamples
         super.init()
-        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
-        // A Mac mini has none of its own.
-        guard let device = found.first(where: { $0.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBuiltIn) }) ?? AVCaptureDevice.default(for: .audio) else {
-            throw CommandError("No microphone is available.")
-        }
         let input = try AVCaptureDeviceInput(device: device), output = AVCaptureAudioDataOutput()
         output.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
                                 AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
-        output.setSampleBufferDelegate(self, queue: DispatchQueue(label: "app.spaceleap.microphone.quiet", qos: .userInitiated))
+        output.setSampleBufferDelegate(self, queue: queue)
         guard session.canAddInput(input), session.canAddOutput(output) else { throw CommandError("The microphone is in use.") }
         session.addInput(input)
         session.addOutput(output)
@@ -167,7 +244,8 @@ private final class QuietSource: NSObject, SoundSource, AVCaptureAudioDataOutput
         let size = CMBlockBufferGetDataLength(block)
         var samples = [Int16](repeating: 0, count: size / 2)
         guard !samples.isEmpty, samples.withUnsafeMutableBytes({ CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }) == noErr else { return }
-        onSamples(samples, 0)
+        let sound = ModelPhrase.sound(samples), level = (sound.reduce(0) { $0 + $1 * $1 } / Float(sound.count)).squareRoot()
+        onSamples(samples, Microphone.loudness(level))
     }
 }
 

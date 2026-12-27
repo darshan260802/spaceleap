@@ -55,4 +55,14 @@ import Testing
         #expect(SpeakerCheck.judge(likeness: 0.45, seconds: 2, strictness: .balanced) == .user)
         #expect(SpeakerCheck.judge(likeness: 0.38, seconds: 2, strictness: .balanced) == .stranger && SpeakerCheck.judge(likeness: 0.38, seconds: 2, strictness: .relaxed) == .user)
     }
+
+    /// On a headset everybody seems more alike, the user to themselves as well.
+    @Test func eachMicrophoneHasItsOwnLimit() {
+        func judge(_ likeness: Double, own: Double, _ seconds: Double = 2, _ strictness: SpeakerCheck.Strictness = .balanced) -> SpeakerCheck.Verdict { SpeakerCheck.judge(likeness: likeness, seconds: seconds, own: own, strictness: strictness) }
+        #expect(judge(0.54, own: 0.84) == .stranger && judge(0.72, own: 0.84) == .sure)
+        #expect(judge(0.5, own: 0.7) == .user)
+        #expect(judge(0.55, own: 0.84, 0.8) == .user && judge(0.62, own: 0.84, 2, .strict) == .stranger && judge(0.52, own: 0.84, 2, .relaxed) == .user)
+        // However unsteady the recording was, a voice that is nothing like it stays out.
+        #expect(judge(0.3, own: 0.4) == .stranger && judge(0.9, own: 0.8, 0.2) == .unclear)
+    }
 }

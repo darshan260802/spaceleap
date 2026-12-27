@@ -15,6 +15,8 @@ enum ListeningState: Equatable {
     private(set) var state = ListeningState.off
     private(set) var words = ""
     private(set) var level: Float = 0
+    /// The same, but as it comes in and without telling anybody, for what is drawn every frame.
+    @ObservationIgnored private(set) var loudness: Float = 0
 
     @ObservationIgnored var onBegan: () -> Void = {}
     /// The words so far, while they are being said.
@@ -33,20 +35,52 @@ enum ListeningState: Equatable {
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var lastLevel = ContinuousClock.now
 
-    /// With a profile, only that voice is listened to. With `usesModel`, the downloaded model is used once it is ready.
-    func start(locale: Locale, vocabulary: [String], profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .balanced, usesModel: Bool, second: Locale?) {
+    /// Everything that decides how speech is understood.
+    struct Setup: Equatable {
+        var locale: Locale
+        var vocabulary: [String] = []
+        /// With a profile, only that voice is listened to.
+        var profile: VoiceProfile?
+        var strictness = SpeakerCheck.Strictness.balanced
+        /// Use the downloaded model once it is ready.
+        var usesModel = false
+        var second: Locale?
+        /// For the talk key: no echo cancellation, and kept ready for the next press.
+        var isPlain = false
+    }
+
+    /// An engine that waits for the next press of the talk key. Making one takes about half a second.
+    @ObservationIgnored private var spare: (setup: Setup, engine: SpeechEngine, made: ContinuousClock.Instant)?
+    @ObservationIgnored private var using: Setup?
+    @ObservationIgnored private var made = ContinuousClock.now
+
+    func start(_ setup: Setup) {
         guard !state.isActive else { return }
         session += 1
         let id = session
         state = .starting
         words = ""
+        using = setup
         starting = Task {
-            do { try await open(id, locale: locale, vocabulary: vocabulary, profile: profile, strictness: strictness, usesModel: usesModel, second: second) }
+            do { try await open(id, setup) }
             catch {
                 guard id == session else { return }
+                using = nil
                 stop()
                 state = .failed((error as? CommandError)?.description ?? error.localizedDescription)
             }
+        }
+    }
+
+    /// Makes an engine ahead of time. Doesn't touch the microphone.
+    func prepare(_ setup: Setup) {
+        guard !state.isActive, spare?.setup != setup else { return }
+        Task {
+            guard let new = try? await make(setup, onDownload: {}), new.rate == SpeechDetector.rate else { return }
+            guard spare?.setup != setup, using == nil else { return await new.engine.stop() }
+            let old = spare?.engine
+            spare = (setup, new.engine, .now)
+            await old?.stop()
         }
     }
 
@@ -72,16 +106,37 @@ enum ListeningState: Equatable {
         microphone.stop()
         feed?.finish()
         feed = nil
+        let last = pump
         pump = nil
-        let old = engine
-        engine = nil
-        Task { await old?.stop() }
+        if let old = engine {
+            engine = nil
+            if let using, using.isPlain, spare == nil {
+                spare = (using, old, made)
+                Task {
+                    await last?.value
+                    await old.rest()
+                }
+            } else { Task { await old.stop() } }
+        }
+        using = nil
         state = .off
         words = ""
         level = 0
+        loudness = 0
     }
 
-    private func open(_ id: Int, locale: Locale, vocabulary: [String], profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .balanced, usesModel: Bool, second: Locale?) async throws {
+    private func make(_ setup: Setup, onDownload: @escaping @Sendable () async -> Void) async throws -> (engine: SpeechEngine, rate: Double) {
+        let voice = setup.profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: setup.profile, strictness: setup.strictness) }.value
+        let source = SignalSource()
+        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, usesModel: setup.usesModel, second: setup.second,
+                                  mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
+            Task { @MainActor in self?.receive(signal, from: source.engine) }
+        }
+        source.engine = engine
+        return (engine, try await engine.start(onDownload: onDownload))
+    }
+
+    private func open(_ id: Int, _ setup: Setup) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
         }
@@ -90,22 +145,30 @@ enum ListeningState: Equatable {
         let (buffers, feed) = AsyncStream<[Int16]>.makeStream()
         self.feed = feed
         func listen(at rate: Double) async throws {
-            try await microphone.start(rate: rate) { [weak self] samples, level in
+            try await microphone.start(rate: rate, isPlain: setup.isPlain) { [weak self] samples, level in
                 feed.yield(samples)
                 Task { @MainActor in self?.show(level, id) }
             }
         }
         try await listen(at: SpeechDetector.rate)
         guard id == session else { return }
-        let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile, strictness: strictness) }.value
-        guard id == session else { return }
-        let engine = SpeechEngine(locale: locale, vocabulary: vocabulary, voice: voice, usesModel: usesModel, second: second,
-                                  mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
-            Task { @MainActor in self?.receive(signal, id) }
+        // Whatever is said from here on is heard, even if the words take a moment to appear.
+        state = .on
+        let engine: SpeechEngine, rate: Double
+        // After a long time, or a night asleep, what was prepared may no longer work.
+        if let ready = spare, ready.setup == setup, ready.made.duration(to: .now) < .seconds(1800) {
+            spare = nil
+            (engine, rate, made) = (ready.engine, SpeechDetector.rate, ready.made)
+        } else {
+            if setup.isPlain, let old = spare?.engine {
+                spare = nil
+                Task { await old.stop() }
+            }
+            (engine, rate) = try await make(setup) { [weak self] in await self?.showDownload(id) }
+            made = .now
         }
-        self.engine = engine
-        let rate = try await engine.start { [weak self] in await self?.showDownload(id) }
         guard id == session else { return await engine.stop() }
+        self.engine = engine
         if rate != SpeechDetector.rate { try await listen(at: rate) }
         pump = Task { for await samples in buffers { await engine.feed(samples) } }
         state = .on
@@ -115,6 +178,7 @@ enum ListeningState: Equatable {
 
     private func show(_ new: Float, _ id: Int) {
         guard id == session else { return }
+        loudness = new
         // Sound arrives 50 times a second. The eye needs far fewer updates, and each one redraws the pill.
         guard ContinuousClock.now - lastLevel > .milliseconds(66) else { return }
         lastLevel = .now
@@ -122,8 +186,8 @@ enum ListeningState: Equatable {
         level = new > level ? new : level * 0.5 + new * 0.5
     }
 
-    private func receive(_ signal: SpeechSignal, _ id: Int) {
-        guard id == session else { return }
+    private func receive(_ signal: SpeechSignal, from source: SpeechEngine?) {
+        guard let source, source === engine else { return }
         switch signal {
         case .began: onBegan()
         case .words(let text):
@@ -138,6 +202,9 @@ enum ListeningState: Equatable {
         }
     }
 }
+
+/// Which engine a signal comes from. One that is resting has nothing to say any more.
+@MainActor private final class SignalSource { weak var engine: SpeechEngine? }
 
 /// Optional spoken replies.
 @MainActor final class Speaker {

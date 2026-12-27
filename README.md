@@ -102,7 +102,9 @@ Choose these under **Settings > Voice**:
 | **Hands-free** | Type or record a phrase, such as "Hey buddy". You can go on in the same breath: "Hey buddy, open my calendar." |
 
 - **Hands-free keeps the microphone on** while Spaceleap waits, so macOS shows its orange dot. Nothing heard is kept or leaves your Mac. It is off at first.
-- **Only listen to me** learns your voice from three sentences. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
+- **Holding the key leaves your music alone.** It uses the Mac's own microphone when your headphones are on Bluetooth.
+- **Only listen to me** learns your voice from three sentences. Do this once for each microphone you use, such as your headphones and your Mac:
+  the same voice sounds different on each. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
   lock: voices can be alike, and anyone may still say the opening phrase or "Stop".
 - **Approve steps by voice** lets you say "Go ahead" or "Send it" when Spaceleap asks. A plain "yes" isn't enough.
 

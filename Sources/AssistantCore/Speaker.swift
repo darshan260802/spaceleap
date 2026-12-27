@@ -33,11 +33,29 @@ public enum SpeakerCheck {
         return likeness >= limit + 0.1 && seconds >= 0.8 ? .sure : .user
     }
 
-    static func limit(for seconds: Double) -> Double {
-        guard let next = limits.firstIndex(where: { $0.seconds >= seconds }) else { return limits[limits.count - 1].likeness }
-        if next == 0 { return limits[0].likeness }
-        let low = limits[next - 1], high = limits[next]
-        return low.likeness + (high.likeness - low.likeness) * (seconds - low.seconds) / (high.seconds - low.seconds)
+    /// How much less alike a short phrase is to the learned voice than one of two seconds.
+    private static let shortness: [(seconds: Double, less: Double)] = [(0.4, 0.24), (0.5, 0.2), (0.8, 0.1), (1, 0.06), (1.5, 0.03), (2, 0), (3, -0.03)]
+
+    /// For a voice learned on the microphone now in use. `own` is how alike the user's own sentences were on it.
+    ///
+    /// A headset or a far microphone colours every voice the same way, so on it strangers seem alike too, and one limit for all
+    /// microphones lets them in. The user is more alike to themselves there as well, and a limit that hangs from that works on each.
+    public static func judge(likeness: Double, seconds: Double, own: Double, strictness: Strictness) -> Verdict {
+        guard seconds >= limits[0].seconds else { return .unclear }
+        let slack: Double = switch strictness { case .strict: 0.18; case .balanced: 0.26; case .relaxed: 0.34 }
+        let limit = max(limit(for: seconds) - 0.12, own - slack - value(at: seconds, in: shortness.map { ($0.seconds, $0.less) }))
+        if likeness < limit { return .stranger }
+        return likeness >= limit + 0.08 && seconds >= 0.8 ? .sure : .user
+    }
+
+    static func limit(for seconds: Double) -> Double { value(at: seconds, in: limits.map { ($0.seconds, $0.likeness) }) }
+
+    /// Between two entries, a value in proportion. Beyond the ends, the last one.
+    private static func value(at seconds: Double, in table: [(Double, Double)]) -> Double {
+        guard let next = table.firstIndex(where: { $0.0 >= seconds }) else { return table[table.count - 1].1 }
+        if next == 0 { return table[0].1 }
+        let low = table[next - 1], high = table[next]
+        return low.1 + (high.1 - low.1) * (seconds - low.0) / (high.0 - low.0)
     }
 }
 

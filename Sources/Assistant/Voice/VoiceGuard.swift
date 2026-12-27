@@ -3,13 +3,44 @@ import AVFoundation
 import Foundation
 import Observation
 
-/// What is remembered about the user's voice: numbers only, never a recording.
-struct VoiceProfile: Codable, Sendable {
-    var print: [Float]
-    var created: Date
+/// What is remembered about the user's voice: numbers only, never a recording. One sample for each microphone it was learned on,
+/// because the same voice sounds different through a headset and through the Mac.
+struct VoiceProfile: Codable, Sendable, Equatable {
+    struct Sample: Codable, Sendable, Equatable, Identifiable {
+        /// Empty for one learned before samples belonged to a microphone.
+        var device: String
+        var name: String
+        var print: [Float]
+        /// How alike the user's own sentences were. Nil in the old kind.
+        var own: Double?
+        var created: Date
+        var id: String { device }
+    }
+
+    var samples: [Sample]
+
+    init(samples: [Sample]) { self.samples = samples }
+
+    private enum Keys: String, CodingKey { case samples, print, created }
+
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: Keys.self)
+        if let found = try saved.decodeIfPresent([Sample].self, forKey: .samples) { samples = found; return }
+        samples = [Sample(device: "", name: "Earlier recording", print: try saved.decode([Float].self, forKey: .print), own: nil, created: try saved.decode(Date.self, forKey: .created))]
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var saved = encoder.container(keyedBy: Keys.self)
+        try saved.encode(samples, forKey: .samples)
+    }
+
+    func sample(for device: String) -> Sample? { samples.first { $0.device == device && $0.own != nil } }
+
+    /// A new sample takes the place of the one from the same microphone.
+    func adding(_ sample: Sample) -> VoiceProfile { VoiceProfile(samples: samples.filter { $0.device != sample.device } + [sample]) }
 
     private static let name = "voice-profile"
-    static func load() -> VoiceProfile? { Secrets.read(name).flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) } }
+    static func load() -> VoiceProfile? { Secrets.read(name).flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }.flatMap { $0.samples.isEmpty ? nil : $0 } }
     func save() throws { try Secrets.write(try JSONEncoder().encode(self), Self.name) }
     static func forget() throws { try Secrets.write(nil, name) }
 }
@@ -19,16 +50,19 @@ final class VoiceGuard: Sendable {
     private let model: VoicePrint
     /// What all voices share. Taking it out leaves what is particular to one, which halves the mistakes.
     private let common: [Float]
-    private let user: [Float]?
+    private let profile: VoiceProfile?
     private let strictness: SpeakerCheck.Strictness
+    /// The microphone in use right now. Asked each time, since headphones come and go in the middle of a sentence.
+    private let device: @Sendable () -> String
 
-    init(profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .strict) throws {
+    init(profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .strict, device: @escaping @Sendable () -> String = { Microphone.device.id }) throws {
         self.strictness = strictness
+        self.device = device
         guard let folder = Bundle.main.url(forResource: "Voice", withExtension: nil) else { throw CommandError("The voice model is missing.") }
         model = try VoicePrint(model: folder.appending(path: "CamPlusPlus.mlmodelc"))
         common = try Data(contentsOf: folder.appending(path: "CommonVoice.f32")).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         guard common.count == 192 else { throw CommandError("The voice model is damaged.") }
-        user = profile?.print
+        self.profile = profile
     }
 
     func describe(_ samples: [Float]) -> [Float]? {
@@ -36,9 +70,35 @@ final class VoiceGuard: Sendable {
     }
 
     func judge(_ samples: [Float]) -> SpeakerCheck.Verdict {
-        guard let user else { return .sure }
+        guard let profile, !profile.samples.isEmpty else { return .sure }
         guard let heard = describe(samples) else { return .unclear }
-        return SpeakerCheck.judge(likeness: Double(VoicePrint.likeness(user, heard)), seconds: Double(samples.count) / VoicePrint.rate, strictness: strictness)
+        let seconds = Double(samples.count) / VoicePrint.rate
+        func likeness(_ sample: VoiceProfile.Sample) -> Double { Double(VoicePrint.likeness(sample.print, heard)) }
+        if let known = profile.sample(for: device()), let own = known.own {
+            return SpeakerCheck.judge(likeness: likeness(known), seconds: seconds, own: own, strictness: strictness)
+        }
+        // A microphone it hasn't been taught on. The closest of the others has to do.
+        return SpeakerCheck.judge(likeness: profile.samples.map(likeness).max()!, seconds: seconds, strictness: strictness)
+    }
+
+    /// Learns from the sentences read aloud. Nil when too little was said.
+    func learn(_ takes: [[Float]]) -> (print: [Float], own: Double, leastAlike: Float)? {
+        let prints = takes.compactMap(describe)
+        guard prints.count == takes.count, prints.count >= 2 else { return nil }
+        func sum(_ some: [[Float]]) -> [Float] { VoicePrint.unit((0..<192).map { place in some.reduce(0) { $0 + $1[place] } }) }
+        // Each sentence, two seconds at a time, against the other sentences. That is what listening will be like.
+        var alike: [Double] = []
+        let span = Int(2 * VoicePrint.rate), step = Int(0.75 * VoicePrint.rate)
+        for (index, take) in takes.enumerated() {
+            let others = sum(prints.enumerated().filter { $0.offset != index }.map(\.element))
+            for start in stride(from: 0, through: max(0, take.count - span), by: step) {
+                if let part = describe(Array(take[start..<min(take.count, start + span)])) { alike.append(Double(VoicePrint.likeness(part, others))) }
+            }
+        }
+        var least: Float = 1
+        for (index, one) in prints.enumerated() { for other in prints[(index + 1)...] { least = min(least, VoicePrint.likeness(one, other)) } }
+        guard !alike.isEmpty else { return nil }
+        return (sum(prints), alike.reduce(0, +) / Double(alike.count), least)
     }
 }
 
@@ -65,11 +125,13 @@ final class VoiceGuard: Sendable {
     @ObservationIgnored private var gate = VoiceGate()
     @ObservationIgnored private var takes: [[Float]] = []
     @ObservationIgnored private var session = 0
+    @ObservationIgnored private var device = Microphone.Device(id: "", name: "")
 
     func start(onDone: @escaping @MainActor @Sendable (VoiceProfile) -> Void) {
         session += 1
         let id = session
         takes = [[]]
+        device = Microphone.device
         gate = VoiceGate()
         state = .reading(0, progress: 0, again: false)
         Task {
@@ -112,22 +174,20 @@ final class VoiceGuard: Sendable {
     }
 
     private func learn(_ id: Int, _ onDone: @escaping @MainActor @Sendable (VoiceProfile) -> Void) {
+        let device = Microphone.device
         microphone.stop()
+        guard device == self.device else { return fail("The microphone changed on the way. Please start again.") }
         state = .working
         let takes = takes
         self.takes = []
         Task {
             let result = await Task.detached { () -> Result<VoiceProfile, CommandError> in
                 guard let voice = try? VoiceGuard(profile: nil) else { return .failure(CommandError("The voice model couldn't be opened.")) }
-                let prints = takes.compactMap { voice.describe($0) }
-                guard prints.count == takes.count else { return .failure(CommandError("I couldn't hear enough. Please try again.")) }
+                guard let learned = voice.learn(takes) else { return .failure(CommandError("I couldn't hear enough. Please try again.")) }
                 // If the three don't sound like one person, there was noise or someone else speaking.
-                for (index, one) in prints.enumerated() {
-                    for other in prints[(index + 1)...] where VoicePrint.likeness(one, other) < 0.42 {
-                        return .failure(CommandError("That didn't sound the same each time. Please try again somewhere quieter."))
-                    }
-                }
-                return .success(VoiceProfile(print: VoicePrint.unit((0..<192).map { place in prints.reduce(0) { $0 + $1[place] } }), created: .now))
+                guard learned.leastAlike >= 0.42 else { return .failure(CommandError("That didn't sound the same each time. Please try again somewhere quieter.")) }
+                let sample = VoiceProfile.Sample(device: device.id, name: device.name, print: learned.print, own: learned.own, created: .now)
+                return .success((VoiceProfile.load() ?? VoiceProfile(samples: [])).adding(sample))
             }.value
             guard id == session else { return }
             switch result {

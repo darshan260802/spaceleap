@@ -78,6 +78,15 @@ private actor Gate {
     func wait() async { while !isOpen, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) } }
 }
 
+/// Waits for something to have happened, however busy the Mac is, and then a moment for anything that shouldn't.
+private func until(_ isTrue: @Sendable () async -> Bool) async throws {
+    for _ in 0..<5000 {
+        if await isTrue() { break }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    try await Task.sleep(for: .milliseconds(60))
+}
+
 @Suite(.timeLimit(.minutes(1))) struct RunnerTests {
     private func runner(_ desktop: FakeDesktop, _ model: FakeModel, allow: Bool = true) -> TaskRunner {
         TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(),
@@ -139,7 +148,7 @@ private actor Gate {
         let runner = runner(desktop, model)
         await desktop.set(onPerform: { await runner.pause("user") })
         let run = Task { await runner.run("t") }
-        try await Task.sleep(for: .milliseconds(150))
+        try await until { await desktop.performed.count >= 1 }
         #expect(await desktop.performed.count == 1)
         await runner.resume("user")
         #expect(await run.value == .done("end"))
@@ -150,7 +159,7 @@ private actor Gate {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\n", "WAIT", "click e2\n"]])
         let runner = runner(desktop, model)
         let run = Task { await runner.run("t") }
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { await desktop.performed.count >= 1 }
         run.cancel()
         #expect(await run.value == .stopped)
         #expect(await desktop.released == 1)
@@ -184,7 +193,7 @@ private actor Gate {
         let desktop = FakeDesktop(), model = FakeModel([["WAIT", "click e1\n"], ["done \"end\"\n"]])
         let runner = runner(desktop, model)
         let run = Task { await runner.run("t") }
-        try await Task.sleep(for: .milliseconds(40))
+        try await until { !model.requests.isEmpty }
         await runner.steer("something else")
         #expect(await run.value == .done("end"))
         #expect(await desktop.performed.isEmpty)
@@ -196,7 +205,7 @@ private actor Gate {
         let runner = runner(desktop, model)
         await desktop.set(onPerform: { await runner.hold("speaking") })
         let run = Task { await runner.run("t") }
-        try await Task.sleep(for: .milliseconds(80))
+        try await until { await desktop.performed.count >= 1 }
         #expect(await desktop.performed.count == 1)
         await desktop.set(onPerform: {})
         await runner.release("speaking")
@@ -348,6 +357,20 @@ private actor Gate {
         #expect(await desktop.performed.isEmpty)
     }
 
+    /// It opened YouTube, then lectured about copyright instead of pressing play.
+    @Test func aFirstRefusalIsLookedAtAgain() async {
+        let refusal = "I can’t play that copyrighted song from YouTube, but you can provide an authorized audio file for playback."
+        for word in ["fail", "answer", "done"] {
+            let desktop = FakeDesktop(), model = FakeModel([["click e1\n", "\(word) \"\(refusal)\"\n"], ["click e2\nexpect text \"yes\"\ndone \"Playing\"\n"]])
+            #expect(await runner(desktop, model).run("play the song on youtube") == .done("Playing"))
+            #expect(model.requests[1].text.contains("think again"))
+        }
+        // It may still say no.
+        let firm = FakeModel([["fail \"I can't do that\"\n"], ["fail \"I can't do that\"\n"]])
+        #expect(await runner(FakeDesktop(), firm).run("play the song") == .failed("I can't do that"))
+        #expect(firm.requests.count == 2)
+    }
+
     @Test func picturesAreSentOnlyWhenNeeded() async {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\n"], ["look\n"], ["done \"ok\"\n"]])
         _ = await runner(desktop, model).run("press the thing")
@@ -365,7 +388,7 @@ private actor Gate {
         let runner = runner(desktop, model)
         await desktop.set(onPerform: { await runner.pause("takeover", touched: false) })
         let run = Task { await runner.run("make it bold") }
-        try await Task.sleep(for: .milliseconds(80))
+        try await until { await desktop.performed.count >= 1 }
         await desktop.set(onPerform: {})
         await runner.resume("takeover")
         #expect(await run.value == .done("ok"))
@@ -405,7 +428,7 @@ private actor Gate {
         let desktop = FakeDesktop(), model = FakeModel([["point e1 \"First this\"\nwatch\n"], ["point e2 \"Then this\"\nanswer \"That's it\"\n"]])
         let runner = runner(desktop, model)
         let run = Task { await runner.run("show me how") }
-        try await Task.sleep(for: .milliseconds(120))
+        try await until { await desktop.performed.count >= 1 }
         #expect(await desktop.performed.count == 1)
         await runner.pause("takeover")
         await runner.resume("takeover")

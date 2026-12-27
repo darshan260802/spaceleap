@@ -355,6 +355,9 @@ private struct WakeSection: View {
 private struct VoicePage: View {
     @Bindable var model: AppModel
     @LocalState private var languages: [Locale] = []
+    @LocalState private var microphone = Microphone.device
+
+    private var isKnown: Bool { model.voiceProfile?.sample(for: microphone.id) != nil }
 
     private var strictnessNote: String {
         switch model.settings.voice.strictness {
@@ -428,21 +431,35 @@ private struct VoicePage: View {
                     }
                     .disabled(!model.settings.voice.onlyMe)
                 }
-                LabeledContent {
-                    HStack {
-                        if model.voiceProfile != nil { Button("Forget") { model.forgetVoice() } }
-                        Button(model.voiceProfile == nil ? "Learn My Voice…" : "Learn Again…") { model.learnVoice() }
+                ForEach(model.voiceProfile?.samples ?? []) { sample in
+                    LabeledContent {
+                        Button("Forget \(sample.name)", systemImage: "minus.circle") { model.forgetVoice(on: sample.device) }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    } label: {
+                        Text(sample.name)
+                        Note((sample.device == microphone.id ? "In use now. " : "") + "Learned \(sample.created.formatted(date: .abbreviated, time: .omitted))")
                     }
+                }
+                LabeledContent {
+                    Button(model.voiceProfile == nil ? "Learn My Voice…" : isKnown ? "Record Again…" : "Add This Microphone…") { model.learnVoice() }
                 } label: {
-                    Text("Your voice")
+                    Text(model.voiceProfile == nil ? "Your voice" : isKnown ? "Improve this one" : "\(microphone.name) is new")
                     if case .failed(let problem) = model.learner.state { Text(problem).font(.ui(12)).foregroundStyle(Theme.warning) }
-                    else { Note(model.voiceProfile == nil ? "Read three sentences, about 20 seconds." : "Learned \(model.voiceProfile!.created.formatted(date: .abbreviated, time: .omitted))") }
+                    else { Note(isKnown || model.voiceProfile == nil ? "Read three sentences, about 20 seconds, with \(microphone.name)." : "Your voice sounds different on each microphone. Read three sentences with this one, so I know you on it too.") }
                 }
             }
         } header: { Text("Who to listen to").font(.ui(13, .semibold)) } footer: {
-            Note("Ignores other people, videos and music. “Stop” still works for anyone. In a noisy room, also turn on Voice Isolation: click the microphone in the menu bar while \(Brand.name) listens.")
+            Note("Add each microphone you use, such as your headphones and your Mac. Ignores other people, videos and music. “Stop” still works for anyone. In a noisy room, also turn on Voice Isolation: click the microphone in the menu bar while \(Brand.name) listens.")
         }
         .onDisappear { if case .reading = model.learner.state { model.learner.cancel() } }
+        .task {
+            // Headphones may be plugged in while this page is open.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                let now = Microphone.device
+                if now != microphone { microphone = now }
+            }
+        }
 
         Section {
             Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)

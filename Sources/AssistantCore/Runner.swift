@@ -432,6 +432,7 @@ public actor TaskRunner {
         case .answer(let text):
             // A question back to the user is an offer or an ask, not an answer.
             if isOffer(text) { return acceptOffer(text) }
+            if isRefusal(text), Showing.isInstruction(request), !hasGivenUp { return doubt(line) }
             if actionCount == 0, !hasOnlyTold, Showing.wantsPlace(request) {
                 hasOnlyTold = true
                 wantsPicture = true
@@ -448,6 +449,7 @@ public actor TaskRunner {
             return .replan
         case .done(let text):
             if isOffer(text) { return acceptOffer(text) }
+            if isRefusal(text), !hasGivenUp { return doubt(line) }
             // Small models sometimes report success without having done anything. Once is worth a challenge;
             // a second time it may be right, for example when the thing was already done.
             if actionCount == 0, emptyDones == 0 {
@@ -468,6 +470,7 @@ public actor TaskRunner {
                 journal.append(JournalEntry(line.source, "REJECTED: nothing has been tried yet. If what is needed is in another window or app, switch to it with open and carry on"))
                 return .replan
             }
+            if isRefusal(text), !hasGivenUp { return doubt(line) }
             return .finish(.failed(text))
         case .ignore:
             guard prompt.isHeard, actionCount == 0 else {
@@ -634,6 +637,21 @@ public actor TaskRunner {
             let sentence = part.trimmingCharacters(in: .whitespaces)
             return !sentence.contains(" or ") && openings.contains { sentence.hasPrefix($0) }
         }
+    }
+
+    /// "I can't play that copyrighted song", with the play button on the screen.
+    private func isRefusal(_ text: String) -> Bool {
+        let plain = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        return ["i can't", "i cannot", "i can not", "i won't", "i'm unable", "i am unable", "i'm not able", "i'm sorry", "sorry,", "unable to"].contains { plain.hasPrefix($0) }
+    }
+
+    /// The first refusal is often a misunderstanding of what is being asked, so it is looked at once more. A second one stands.
+    private func doubt(_ line: ParsedLine) -> Flow {
+        hasGivenUp = true
+        trailIssue = "it needed a second try"
+        wantsPicture = true
+        journal.append(JournalEntry(line.source, "NOT SENT YET: think again. You only press the buttons the user would press in their own apps. If the thing asked for can be done that way, look at the screen and carry on. If it really can't or shouldn't be done, say so again in one short sentence, without advice"))
+        return .replan
     }
 
     private func acceptOffer(_ text: String) -> Flow {

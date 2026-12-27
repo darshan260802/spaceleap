@@ -10,6 +10,8 @@ actor Transcriber {
 
     private var helper: Helper?
     private(set) var isReady = false
+    /// Ready, or will be in a moment. What is said meanwhile is kept and read then.
+    var isComing: Bool { isReady || helper != nil }
     private var model: URL?
     private var names: [String] = []
     private var failures = 0
@@ -52,6 +54,7 @@ actor Transcriber {
     }
 
     func read(_ samples: [Float], clean: Bool = true) async throws -> String {
+        for _ in 0..<80 where !isReady && helper != nil { try await Task.sleep(for: .milliseconds(50)) }
         guard isReady, let helper else { throw CommandError("The speech model isn't ready.") }
         do { return try await helper.ask(TranscriberProcess.question(samples, clean: clean), limit: 8) }
         catch {

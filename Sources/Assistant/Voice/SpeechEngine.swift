@@ -68,6 +68,8 @@ actor SpeechEngine {
     /// Prepared ahead of time, so the first word of a phrase never waits.
     private var spare: Task<ApplePhrase, any Error>?
     private var phrase = 0
+    /// Words of phrases up to this one no longer count.
+    private var forgotten = 0
     private var secondReader: SecondReader?
     /// What the second reader heard of the request so far, along with `carried`.
     private var carriedSecond = ""
@@ -135,6 +137,26 @@ actor SpeechEngine {
         if setup != nil { secondReader = reader } else { await reader.stop() }
     }
 
+    /// Forgets what was heard and stays ready, so the next time it can listen at once.
+    func rest() {
+        phrase += 1
+        forgotten = phrase
+        current?.cancel()
+        current = nil
+        isOpen = false
+        gate = SpeechGate(pause: Self.pause)
+        loudness = VoiceGate(pause: Self.pause)
+        turn = PhraseBook()
+        pending = []
+        lead = []
+        sound = []
+        carried = []
+        carriesAll = false
+        carriedSecond = ""
+        certainty = .sure
+        isFlushed = false
+    }
+
     /// Ends what is being said now, without waiting for quiet. False when there is nothing left to come.
     func flush() async -> Bool {
         isFlushed = true
@@ -159,7 +181,7 @@ actor SpeechEngine {
 
     /// The downloaded model for this phrase, or Apple's recogniser while that isn't ready.
     private func reader(for id: Int) async throws -> (any PhraseReader)? {
-        if usesModel, setup?.format.sampleRate == 16_000, await Transcriber.shared.isReady { return ModelPhrase(phrase: id, onWords: onWords) }
+        if usesModel, setup?.format.sampleRate == 16_000, await Transcriber.shared.isComing { return ModelPhrase(phrase: id, onWords: onWords) }
         let ready = spare
         prepareSpare()
         let apple = try await ready?.value
@@ -243,7 +265,7 @@ actor SpeechEngine {
     private func heard(_ words: String, isFinal: Bool, phrase id: Int) {
         guard setup != nil else { return }
         // A late result from the last phrase must not overwrite what is being said now.
-        guard isFinal || id == phrase else { return }
+        guard isFinal || id == phrase, id > forgotten else { return }
         turn.update(words, isFinal: isFinal, phrase: id)
         if id != muted { onSignal(.words(Self.presentable(turn.text))) }
     }

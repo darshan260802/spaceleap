@@ -63,3 +63,17 @@
   checksum, a tag such as v1.2.0 equal to the version in Info.plist, and the SAME certificate. Notes are shown up to "## Install".
   Checked with a throwaway app: good, damaged, forged and mislabelled downloads.
 - **Border while listening:** one ring of flowing colour with waves that follow the voice. Asked for after Siri and One UI. All Core Animation.
+
+## Round four (2026-12-28), 1.3.0
+- **One voice sample per microphone.** A voice learned on headphones isn't known on the Mac. Several samples with one limit let strangers in (44% on a simulated
+  headset), because a microphone colours every voice alike. So each sample keeps `own`, how alike the user's sentences were there, and its limit hangs from
+  that. With the real code: owner 136 of 136 on both, others 6% on the Mac and 22% on the headset. The key held means it is the user: no check.
+- **Talk key:** it built a new engine (about 200 ms) and opened the echo-cancelling microphone on every press, which also disturbed the user's music. Now the
+  engine rests and is reused (0.01 ms), and one plain microphone is shared with the wake phrase and stays open 0.8 s between them. Never the one in
+  Bluetooth headphones. Live mode still cancels echo.
+- **Refusals:** a small model said it "can't play that copyrighted song" with the play button on screen. The prompt now says what Spaceleap does (press
+  buttons), and a first refusal is looked at once more. A second one stands. In games against real people it asks once about the site's rules.
+- **Border while listening, final:** the user rejected a glow, two arcs, a flowing ring and strands. What they want is Samsung's player: a thin plain line, and
+  slim solid hills of colour (blue, pink, red, yellow) that rise from it with the voice, all round the bar. Drawn on a Canvas, following the real loudness.
+- To see it: a checker app with an id of its own, `CGWindowListCreateImage` on its own window, fed with a recording.
+- Runner tests must wait with `until`, not for a fixed time. Fixed waits hung on a busy Mac.

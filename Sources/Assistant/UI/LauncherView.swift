@@ -47,7 +47,7 @@ struct LauncherView: View {
         .background { Sky(mood: mood, isPaused: !model.isOnScreen).opacity(0.86).clipShape(.rect(cornerRadius: 31)) }
         .glassEffect(.regular, in: .rect(cornerRadius: 31))
         .overlay { RoundedRectangle(cornerRadius: 31).strokeBorder(Theme.horizon, lineWidth: 1).allowsHitTesting(false) }
-        .overlay { ListeningGlow(isOn: isListening, level: model.voice.level, radius: 31).allowsHitTesting(false) }
+        .overlay { ListeningGlow(isOn: isListening, radius: 31) { model.voice.loudness } }
         .overlay(alignment: .top) { MoveHandle(isShown: isUnderPointer, isFree: $isFree, move: move, drop: dropped, reset: putBack) }
         .scaleEffect(isFree ? 1.015 : 1)
         .offset(x: shake)
