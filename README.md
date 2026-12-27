@@ -9,7 +9,7 @@
   ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-required-black)
   [![MIT licence](https://img.shields.io/github/license/darshan260802/spaceleap?color=black)](LICENSE)
 
-  [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Privacy](#privacy) · [FAQ](#faq)
+  [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
 https://github.com/user-attachments/assets/92646c3c-dfd8-474b-a02d-5ab374137863
@@ -25,7 +25,9 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Does things for you** in ordinary Mac apps and on websites, one visible step at a time.
 - **Shows you instead**, when you'd rather do it yourself. It points at the right button and waits for you to press it.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
-- **Listens as you speak**, with speech turned into text on your Mac. It can learn your voice and ignore everyone else.
+- **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore everyone else.
+- **Understands mixed languages.** Say "Play Arz Kiya Hai on YouTube", or a whole request in Hindi or Gujarati.
+- **Lets you choose the speech model.** Use a compatible one that is already on your Mac, or download one that fits its memory.
 - **Answers simple requests at once.** Opening apps and sites, searching, scrolling and finding a button need no AI model.
 - **Remembers tasks** that went well, so the next time is quicker.
 - **Uses the model you want**, from OpenAI, Anthropic or any compatible service, including one on your own Mac.
@@ -51,6 +53,7 @@ Needs a Mac with Apple silicon and macOS 26 or later.
 |---|---|
 | Open something | "Open Notes" · "Go to GitHub" |
 | Search and pick | "Search YouTube for lofi songs", then "Play the third one" |
+| Mix languages | "Play Arz Kiya Hai on YouTube" · "Meri saari notification dikhao" |
 | Get a task done | "Make a new note called Groceries and add milk and eggs" |
 | Find something | "Where is the export button?" · "Where's my battery?" |
 | Learn how | "Show me how to add a signature" |
@@ -94,6 +97,33 @@ Then press **Test Connection**. It checks that the model reads images and which 
 - **For accuracy**, choose a stronger model. Small models make more mistakes in long tasks.
 - Your provider may charge for what you use.
 
+## Choose how it hears you
+
+Speech is always turned into text on your Mac. Apple's recogniser works at once, with nothing to download. Under **Settings > Voice >
+Recognition** you can pick another:
+
+| Recogniser | Download | Good to know |
+|---|---|---|
+| **Apple** | None | The default. Works in every language macOS can recognise. |
+| **Cohere Transcribe 2** | 2.35 GB, or 1.4 GB on Macs with less than 16 GB of memory | Better with names and accents. Spaceleap picks the size for you. |
+| **Cohere 2 Nano** | 528 MB | Smaller and quicker, a little less accurate. |
+| **Found on this Mac** | None | Compatible models that another app already downloaded. |
+
+**Models you already have.** Spaceleap looks in the shared Hugging Face folder (`~/.cache/huggingface/hub`), where many apps keep their
+downloads. If Cohere Transcribe 2 or Nano is there, it is used where it is instead of being downloaded again. Other models are listed if they:
+
+- are speech recognition models in **GGUF** format that [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) can run, such as Parakeet, and
+- understand English.
+
+Models in other formats, such as MLX or Core ML, can't be used, and neither can files kept in other folders. Spaceleap never changes or removes
+another app's files.
+
+**Good to know**
+- These models are used for **English** only. While one is loading, or if it stops working, Apple's recogniser takes over.
+- **Also understand** adds a second language to English, such as Hindi and Gujarati, using Apple's recogniser. It is on by default if your Mac's
+  region is India, or if Hindi or Gujarati is one of its languages.
+- The model for speech is separate from the [AI model](#choose-a-model) that carries out your requests.
+
 ## Privacy
 
 There is no Spaceleap server, no account and no analytics.
@@ -136,10 +166,8 @@ Or [build it yourself](#build-from-source).
 Quit and reopen Spaceleap. If that doesn't help, remove it from the list in System Settings > Privacy & Security, then add it again.
 
 ### It mishears me
-Under **Settings > Voice**, choose your own kind of English or another language. For English you can also switch Recognition to **Cohere
-Transcribe 2**, which copes better with names and accents. It is an extra download of 1.4 or 2.35 GB, depending on your Mac's memory, and
-runs on your Mac. **Cohere 2 Nano** is a smaller one of 528 MB. Speech models that other apps already downloaded are found and used where
-they are. **Also understand** lets you mix another language, such as Hindi or Gujarati, into English. Spaceleap also compares unusual words with the names of your apps and popular sites by their sound.
+Under **Settings > Voice**, choose your own kind of English or another language, and [try another recogniser](#choose-how-it-hears-you).
+Spaceleap also compares unusual words with the names of your apps and popular sites by their sound.
 
 ### It points at the wrong thing
 That is usually the model. Press **Test Connection** to see whether yours points accurately, or try a stronger one.
