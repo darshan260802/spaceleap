@@ -137,6 +137,7 @@ describe the window, after a failure, for visual requests, or when the model say
   the app's own log line (`log show --predicate 'subsystem == "app.spaceleap"'`), since the terminal has no Accessibility access.
 - Skydive's model writes picture pixels itself (same units as clicks) and watches live video; its accuracy is the model's. Weak models can't do that, so
   here a guess is never drawn directly: Marker/Spots number everything in a close-up and the model picks an id.
+- "Let the model choose positions" (Settings > Model, PixelInk.swift) is Skydive's way. The user decided to KEEP it for better models. Off by default.
 - After a drawing the turn ends by itself. Models can't see drawings and used to draw again in a loop.
 - Lessons ("show me how") wait 15 minutes for the user's step.
 
@@ -145,7 +146,16 @@ describe the window, after a failure, for visual requests, or when the model say
 - User wants to approve the approach before any work.
 - Small test with macOS's synthetic Indian voice (6 phrases): SpeechTranscriber gave identical text with and without contextualStrings, so the app-name
   list we pass seems to do nothing. DictationTranscriber did use it. Errors: "Warp" -> "WAP", "board" -> "bond" (en-IN only; en-US got it right).
+- 2026-12-27 "github" always became "get up". Built: SoundAlike.swift compares by sound with app and site names, only where a request must name one
+  ("open X", "search X for", "on X"). Literal things on screen win. Typed text is never changed. Apple's dictation recogniser with a name list was no better.
 - Proposed: measure on the user's own recorded phrases, then fix names by sound and use alternatives, then a second recogniser only if needed.
+
+## ChatGPT's Instant (2026-12-27, read from ChatGPT.app 26.1218, Contents/Resources/webview.asar)
+- Instant = no thinking: the app maps the lane "instant" to reasoning effort "none". Its other names: min -> low, standard -> medium, extended -> high, zero -> none.
+- We send the same: reasoning.effort "none" (shown as Instant). Accepted in the user's own tests by gpt-6-luna, gpt-6.1-terra and gpt-5.6-luna, though the
+  model list only names low and up.
+- Separate from that is Fast: service tier id "priority", about 1.5-2x speed for more usage. Built as the Fast switch (`service_tier: "priority"`), off by default,
+  only for ChatGPT plans and api.openai.com. Not yet tried live.
 
 ## Working notes
 - Command Line Tools lack the SwiftUI macro plugin: use `@LocalState`, not `@State`. Tests need the plugin path in scripts/test.sh.

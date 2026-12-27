@@ -16,12 +16,14 @@ enum SpeedComparison {
         let full = PromptBuilder(coordinates: config.coordinates).request(task: "This is a speed check. Reply with exactly: answer \"ready\"", journal: [], snapshot: screen)
         var plain = full
         plain.images = []
-        let ways = levels.flatMap { level in [(level, full, "with picture"), (level, plain, "without picture")] }
+        var ways = levels.flatMap { level in [(level, full, "with picture", false), (level, plain, "without picture", false)] }
+        if config.offersFast { ways += levels.map { ($0, full, "with picture, Fast", true) } }
         var results = ways.map { SpeedResult(id: "Thinking \($0.0.title), \($0.2)") }
         for _ in 0..<3 {
             for (index, way) in ways.enumerated() {
                 var config = config
                 config.thinking = way.0
+                config.isFast = way.3
                 let start = ContinuousClock.now
                 var first: Int?
                 for try await _ in HTTPModelClient(config: config, secret: secret).stream(way.1) {

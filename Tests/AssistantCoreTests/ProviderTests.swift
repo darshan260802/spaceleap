@@ -3,6 +3,34 @@ import Testing
 @testable import AssistantCore
 
 @Suite struct ProviderTests {
+    @Test func fastIsOnlySentWhereItExists() throws {
+        func tier(_ kind: ProviderKind, _ base: String? = nil, fast: Bool = true) throws -> String? {
+            var config = ProviderConfig(kind: kind, baseURL: base, model: "m")
+            config.isFast = fast
+            let sent = try #require(try RequestBuilder.build(ModelRequest(instructions: "i", text: "t"), config: config, secret: "x").httpBody)
+            return (try JSONSerialization.jsonObject(with: sent) as? [String: Any])?["service_tier"] as? String
+        }
+        #expect(try tier(.chatGPT) == "priority" && tier(.responses) == "priority" && tier(.chatCompletions) == "priority")
+        #expect(try tier(.chatGPT, fast: false) == nil && tier(.chatCompletions, "https://example.com/v1") == nil && tier(.anthropic) == nil)
+    }
+
+    /// Settings from before Fast existed must open, or the address and model would be lost.
+    @Test func olderSettingsStillOpen() throws {
+        let saved = #"{"kind":"chatCompletions","baseURL":"https://example.com/v1","model":"kimi","apiKeyHeader":"","thinking":"off","extraFields":"","imageWidth":1280,"coordinates":"pixels"}"#
+        var config = try JSONDecoder().decode(ProviderConfig.self, from: Data(saved.utf8))
+        #expect(config.model == "kimi" && config.thinking == .off && !config.isFast)
+        config.isFast = true
+        #expect(try JSONDecoder().decode(ProviderConfig.self, from: JSONEncoder().encode(config)).isFast)
+    }
+
+    /// What ChatGPT's own app sends for Instant.
+    @Test(arguments: [ProviderKind.chatGPT, .responses]) func instantMeansNoThinking(_ kind: ProviderKind) throws {
+        let config = ProviderConfig(kind: kind, model: "gpt-6.1-terra", thinking: .off)
+        let sent = try #require(try RequestBuilder.build(ModelRequest(instructions: "i", text: "t"), config: config, secret: "x").httpBody)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect((body["reasoning"] as? [String: String]) == ["effort": "none"])
+    }
+
     let request = ModelRequest(instructions: "rules", text: "task", images: [Fixture.snapshot().overview!])
 
     func build(_ config: ProviderConfig) throws -> (URLRequest, [String: Any]) {

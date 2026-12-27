@@ -548,6 +548,38 @@ private actor Gate {
         #expect(await desktop.performed == [.mark(.around(.circle, .element("e31"), "Battery"))])
     }
 
+    /// "Open GitHub" was written down as "Open get up".
+    @Test func aMisheardNameIsPutRightUnlessItIsOnTheScreen() async throws {
+        let heard = "Open get up.", meant = try #require(SoundAlike.corrected(heard, names: SoundAlike.sites))
+        let literal = try #require(Instant.plan(for: heard, app: { _ in nil }))
+        var desktop = FakeDesktop(), model = FakeModel([])
+        #expect(await runner(desktop, model).run(heard, plans: [literal], corrected: (meant, Web.plans(for: meant))) == .done("GitHub is open"))
+        #expect(await desktop.performed == [.url("https://github.com/", browser: nil, newTab: false)] && model.requests.isEmpty)
+        // A button that really says so comes first.
+        desktop = FakeDesktop()
+        var screen = Fixture.snapshot()
+        screen.elements.append(ScreenElement(id: "e9", role: "button", label: "Get up", frame: CGRect(x: 10, y: 10, width: 50, height: 20)))
+        await desktop.set(snapshot: screen)
+        #expect(await runner(desktop, model).run(heard, plans: [literal], corrected: (meant, Web.plans(for: meant))) == .done("Opened get up"))
+        // Without a known address the model gets the right name.
+        desktop = FakeDesktop()
+        model = FakeModel([["url \"https://vercel.com\"\ndone \"Vercel is open\"\n"]])
+        #expect(await runner(desktop, model).run("open for sale", plans: [], corrected: ("open Vercel", [])) != .stopped)
+        #expect(model.requests[0].text.contains("TASK\nopen Vercel"))
+    }
+
+    /// The Skydive way: positions go straight from the model to the screen.
+    @Test func positionsCanComeFromTheModel() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["line 0,0,5000,10\n"], ["Sure:\ncircle 640, 416,50 red width 6\n", "arrow 10,10,100,100\nlabel 600,300 white size 20 : \"Here: it is\"\nplatter 1,1,9,9\n"]])
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, drawsByPosition: true)
+        let plan = try #require(Instant.plan(for: "where is bold", app: { _ in nil }))
+        #expect(await runner.run("where is bold", plans: [plan]) == .done(Sketch.finished))
+        #expect(model.requests.count == 2 && model.requests.allSatisfy { !$0.images.isEmpty && !$0.text.contains("e1 button") } && model.requests[1].text.contains("outside the picture"))
+        let picture = try #require(await drawn(desktop).first)
+        #expect(picture.isOnScreen && picture.size == CGSize(width: 1280, height: 832) && picture.parts.map(\.tag) == ["circle", "line", "polyline", "text", "rect"])
+        #expect(picture.parts[0].path.boundingBox == CGRect(x: 590, y: 366, width: 100, height: 100) && picture.parts[3].words == "Here: it is")
+    }
+
     @Test func thePictureOfTheScreenIsOnlySentWhenAskedFor() async {
         let desktop = FakeDesktop(), model = FakeModel([["look"], ["rect(seen(640, 416, 740, 516))"]])
         #expect(await runner(desktop, model).run("draw a frame around the dog") == .done(Sketch.finished))

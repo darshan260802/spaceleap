@@ -29,6 +29,8 @@ public enum RunnerEvent: Sendable, Equatable {
     case step(String)
     case note(String)
     case paused(Bool)
+    /// A misheard name was put right, so this is what the request says now.
+    case heard(String)
 }
 
 public struct RunnerHooks: Sendable {
@@ -63,6 +65,8 @@ public actor TaskRunner {
     private let expectTimeout: Duration
     private let watchTimeout: Duration
     /// Runs a drawing program, away from everything else.
+    /// The model writes positions itself, as Skydive's does. See PixelInk.
+    private let drawsByPosition: Bool
     private let drawer: @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output
 
     private var journal: [JournalEntry] = []
@@ -89,7 +93,8 @@ public actor TaskRunner {
     /// The last thing done was drawing on the screen.
     private var endedWithMark = false
     private var hasOnlyTold = false
-    private var request = ""
+    /// What is being worked on, with any misheard name put right.
+    public private(set) var request = ""
     private var refusedGuess: String?
     /// The user wants to be shown something, or to have something drawn.
     private var isShowing = false
@@ -109,13 +114,14 @@ public actor TaskRunner {
     private var startApp = ""
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
-                drawer: @escaping @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output, earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(900)) {
+                drawer: @escaping @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output, earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(900), drawsByPosition: Bool = false) {
         self.desktop = desktop
         self.model = model
         self.prompt = prompt
         self.rules = rules
         self.hooks = hooks
         self.drawer = drawer
+        self.drawsByPosition = drawsByPosition
         self.earlier = earlier
         self.metrics = metrics
         self.maxTurns = maxTurns
@@ -148,10 +154,26 @@ public actor TaskRunner {
     public func resume(_ reason: String) { pauseReasons.remove(reason) }
 
     /// The first plan that suits the current app and site is tried. If any part of it doesn't fit, the model takes over from there.
-    public func run(_ task: String, plans: [LocalPlan] = []) async -> Outcome {
+    /// `corrected` is the same request with a name put right by its sound. It is used when nothing is called what was literally heard.
+    public func run(_ task: String, plans: [LocalPlan] = [], corrected: (task: String, plans: [LocalPlan])? = nil) async -> Outcome {
+        guard let corrected else { return await run(as: task, plans) }
+        let literal = plans.filter { $0.steps.contains { $0.target != nil } }
+        request = task
+        do { if !literal.isEmpty, let result = try await follow(literal) { await desktop.releaseAll(); return result } }
+        catch is CancellationError { await desktop.releaseAll(); return .stopped }
+        catch {}
+        if Task.isCancelled { return .stopped }
+        await hooks.event(.heard(corrected.task))
+        trailIssue = nil
+        lessonID = nil
+        return await run(as: corrected.task, corrected.plans)
+    }
+
+    private func run(as task: String, _ plans: [LocalPlan]) async -> Outcome {
         request = task
         isShowing = Showing.isAsked(task)
         makesLast = Showing.shouldLast(task)
+        let plans = drawsByPosition ? plans.filter { !$0.steps.contains(where: \.isShowing) } : plans
         let outcome: Outcome
         let started = ContinuousClock.now
         do {
@@ -159,7 +181,7 @@ public actor TaskRunner {
                 metrics.record(.local, since: started)
                 outcome = result
             } else {
-                if Sketch.isLikely(task), let drawn = try await sketch(task, mayDecline: true) { outcome = drawn } else {
+                if Sketch.isLikely(task) || (drawsByPosition && Showing.wantsPlace(task)), let drawn = try await sketch(task, mayDecline: true) { outcome = drawn } else {
                     trailIssue = steering.isEmpty ? nil : "you changed it along the way"
                     outcome = try await loop(task)
                 }
@@ -258,7 +280,7 @@ public actor TaskRunner {
     private func sketch(_ task: String, mayDecline: Bool) async throws -> Outcome? {
         while !holds.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         trailIssue = "it was a drawing"
-        var wishes = [task], hasLooked = false
+        var wishes = [task], hasLooked = drawsByPosition
         while true {
             wishes += steering
             steering = []
@@ -266,7 +288,7 @@ public actor TaskRunner {
             snapshot = try await desktop.snapshot(closeUp: nil, picture: hasLooked ? .always : .none, wide: hasLooked)
             let brief = Sketch.Brief(wishes: wishes, snapshot: snapshot, space: prompt.coordinates, mayDecline: mayDecline)
             let result: Sketch.Result
-            do { result = try await Sketch.make(brief, send: written, run: drawer) }
+            do { result = drawsByPosition ? try await PixelInk.make(brief, send: written) : try await Sketch.make(brief, send: written, run: drawer) }
             catch is Changed { continue }
             // Speech may still be adding to the request.
             while !holds.isEmpty, steering.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
@@ -614,6 +636,7 @@ public actor TaskRunner {
 
     /// Looks twice before pointing at something. A drawing in the wrong place is worse than one that comes a second later.
     private func checked(_ mark: Mark, _ line: ParsedLine) throws -> Checked {
+        if drawsByPosition { return .draw(mark) }
         switch mark {
         case .around(let shape, .element(let id), let label):
             guard let element = snapshot.element(id), Showing.contradicts(label, element), doubted.insert("\(id) \(label)").inserted else { return .draw(mark) }

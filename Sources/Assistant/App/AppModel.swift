@@ -208,14 +208,15 @@ enum TestState: Equatable {
         )
         let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: coordinates),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
-                                earlier: earlier.suffix(6).map(\.entry), metrics: metrics)
+                                earlier: earlier.suffix(6).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition)
         self.runner = runner
         isThinking = true
         phase = .working(isListening ? "Listening" : "Looking at your screen")
 
-        var plans = [Noughts.plan(for: task, on: drawings())].compactMap { $0 } + Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
-        if settings.learnsTasks { plans += learned.plans(for: task) }
-        if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
+        let plans = plans(for: task)
+        // Only speech is misheard. What was typed is meant as it is.
+        let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
+        let corrected = meant.map { (task: $0, plans: self.plans(for: $0)) }
         let speed = settings.pointerSpeed, browser = settings.browser
         // Thinking starts now, but acting waits until the user has clearly finished. A plain instruction needs no such wait.
         let waits = isListening && (plans.isEmpty || plans.contains(where: \.isOpenEnded))
@@ -227,15 +228,23 @@ enum TestState: Equatable {
             }
             await desktop.configure(imageWidth: config.imageWidth, speed: speed, hidden: hidden, browser: browser)
             await desktop.set(coordinates: coordinates)
-            let outcome = await runner.run(task, plans: plans)
+            let outcome = await runner.run(task, plans: plans, corrected: corrected)
             if case .done(let text) = outcome, id == runID, settings.learnsTasks {
-                if let lesson = await runner.lesson(for: task, summary: text) {
+                if let lesson = await runner.lesson(for: runner.request, summary: text) {
                     learned.add(lesson)
                     learned.note = nil
                 } else if let issue = await runner.trailIssue, issue != "it was already known" { learned.note = "“\(task)” wasn't learned: \(issue)." }
             }
             finish(outcome, id)
         }
+    }
+
+    /// What can be done for these words without asking the model.
+    private func plans(for task: String) -> [LocalPlan] {
+        var plans = [Noughts.plan(for: task, on: drawings())].compactMap { $0 } + Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
+        if settings.learnsTasks { plans += learned.plans(for: task) }
+        if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
+        return plans
     }
 
     /// Everything ends at once: actions, listening and speaking.
@@ -510,6 +519,9 @@ enum TestState: Equatable {
             leaps += 1
             phase = .working(text)
         case .note(let text): phase = .working(text)
+        case .heard(let text):
+            spoken.correct(to: text)
+            currentTask = text
         case .paused(let value): phase = value ? .paused : .working("Looking at your screen")
         }
     }
@@ -648,9 +660,9 @@ enum TestState: Equatable {
         }
     }
 
-    /// ChatGPT plan thinking levels are undocumented, so they appear only after a test accepts them.
+    /// Until a test shows what a model accepts, every level can be tried. ChatGPT's own app uses the same ones.
     var thinkingChoices: [Thinking] {
-        settings.testedThinking[settings.testKey] ?? (settings.connection == .chatGPT ? [.automatic] : Thinking.allCases)
+        settings.testedThinking[settings.testKey] ?? Thinking.allCases
     }
 
     // MARK: ChatGPT plan

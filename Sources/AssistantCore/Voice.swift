@@ -127,6 +127,7 @@ public struct SpokenRequest: Sendable, Equatable {
     }
 
     public mutating func acted() { hasActed = true }
+    public mutating func correct(to words: String) { text = words }
 }
 
 /// Small talk answered on the spot, without the model.

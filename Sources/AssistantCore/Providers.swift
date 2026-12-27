@@ -5,6 +5,7 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable {
 }
 
 public enum Thinking: String, Codable, Sendable, CaseIterable {
+    /// `off` is what ChatGPT calls Instant. Its app turns Instant into the effort "none", and Light, Medium and High into low, medium and high.
     case automatic, off, low, medium, high
 }
 
@@ -19,6 +20,14 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
     public var extraFields: String
     public var imageWidth: Int
     public var coordinates: CoordinateSpace
+    /// OpenAI's quicker service for more usage. Optional, so settings saved before it existed still open.
+    private var fast: Bool?
+    public var isFast: Bool {
+        get { fast == true }
+        set { fast = newValue ? true : nil }
+    }
+    /// Only OpenAI's own service is known to have it. Others may refuse the whole request.
+    public var offersFast: Bool { kind == .chatGPT || (kind != .anthropic && URL(string: baseURL)?.host() == "api.openai.com") }
 
     public init(kind: ProviderKind, baseURL: String? = nil, model: String = "", apiKeyHeader: String = "", thinking: Thinking = .automatic,
                 extraFields: String = "", imageWidth: Int = 1280, coordinates: CoordinateSpace = .pixels) {
@@ -148,6 +157,7 @@ public enum RequestBuilder {
             planRestricted.forEach { body[$0] = nil }
             body["store"] = false
         }
+        if config.isFast, config.offersFast { body["service_tier"] = "priority" }
         body["stream"] = true
 
         var result = URLRequest(url: try url(base: config.kind == .chatGPT ? ProviderKind.chatGPT.defaultBaseURL : config.baseURL, path: config.kind.path))

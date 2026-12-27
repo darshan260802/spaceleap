@@ -270,8 +270,14 @@ private struct ModelPage: View {
                 Picker("Thinking", selection: $model.settings.provider.thinking) {
                     ForEach(model.thinkingChoices, id: \.self) { Text($0.title).tag($0) }
                 }
+                if model.settings.provider.offersFast {
+                    Toggle(isOn: $model.settings.provider.isFast) {
+                        Text("Fast")
+                        Note("Quicker replies from OpenAI, up to twice as fast. Usually counts more toward your usage.")
+                    }
+                }
                 testRow
-            } footer: { Note("Automatic uses Low when a test shows the model accepts it, and thinks longer after a mistake. Testing sends a few very short requests.") }
+            } footer: { Note("Instant answers without thinking first, like Instant in ChatGPT. Automatic uses Low when a test shows the model accepts it, and thinks longer after a mistake. Testing sends a few very short requests.") }
 
             Section {
                 LabeledContent {
@@ -307,6 +313,10 @@ private struct ModelPage: View {
                 } label: {
                     Text("See how this model draws")
                     Note("Shows the earlier way of drawing next to the new one.")
+                }
+                Toggle(isOn: $model.settings.drawsByPosition) {
+                    Text("Let the model choose positions")
+                    Note("For models that are very good at positions. The model writes each one itself when it draws or shows you something. With other models, leave this off.")
                 }
             }
 
@@ -418,7 +428,7 @@ extension Thinking {
     var title: String {
         switch self {
         case .automatic: "Automatic"
-        case .off: "Off"
+        case .off: "Instant"
         case .low: "Low"
         case .medium: "Medium"
         case .high: "High"

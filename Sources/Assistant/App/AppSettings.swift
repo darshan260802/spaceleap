@@ -90,6 +90,8 @@ struct AppSettings: Codable, Equatable {
     /// The browser for new pages. Empty uses the Mac's default.
     var browser = ""
     var hasFinishedWelcome = false
+    /// The model writes positions itself instead of choosing from what the app found.
+    var drawsByPosition = false
     var blockedApps = [
         BlockedApp(id: "com.apple.Passwords", name: "Passwords"),
         BlockedApp(id: "com.apple.keychainaccess", name: "Keychain Access"),
@@ -117,6 +119,7 @@ struct AppSettings: Codable, Equatable {
         read(.learnsTasks, into: &learnsTasks)
         read(.browser, into: &browser)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
+        read(.drawsByPosition, into: &drawsByPosition)
         read(.blockedApps, into: &blockedApps)
     }
 
