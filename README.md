@@ -12,7 +12,7 @@
   [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
-https://github.com/user-attachments/assets/92646c3c-dfd8-474b-a02d-5ab374137863
+https://github.com/user-attachments/assets/76833d7b-22f3-46cd-9b8e-b8f5fb8e3abd
 
 Press **Control-Space** and talk. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
 change course, or say "Stop". It asks before it sends, buys or deletes anything.
