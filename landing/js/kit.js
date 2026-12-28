@@ -3,20 +3,40 @@
   const TAU = Math.PI * 2, { rest, moods, EASED, skySpeed, leap } = Face;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  /// How quickly each part answers, in seconds, and how firmly it settles. The same springs as in the app's FaceAnimator.swift.
+  const springs = { eyeOpen: [0.16, 0.9], eyeSize: [0.24, 0.6], eyeArch: [0.22, 0.8], lookX: [0.2, 0.78], lookY: [0.2, 0.78], tilt: [0.42, 0.52], drop: [0.36, 0.6], scale: [0.34, 0.5], moonSpeed: [0.7, 1], moonReach: [0.5, 0.6], smile: [0.28, 0.7], glow: [0.4, 1], curious: [0.3, 0.6], blush: [0.5, 1] };
+  const lengths = { nod: 0.5, giggle: 0.9, startle: 0.45, dizzy: 2.4 };
+  /// Small movements laid over whatever it is doing. `p` runs from 0 to 1.
+  function gesture(kind, p, pose) {
+    const fade = 1 - p, arc = Math.sin(p * Math.PI);
+    if (kind === "nod") { pose.lookY += 0.7 * Math.sin(p * TAU) * fade + 0.3 * arc; pose.drop += 0.03 * Math.sin(p * TAU); }
+    if (kind === "giggle") { pose.tilt += 9 * Math.sin(p * TAU * 3) * fade; pose.stretch *= 1 + 0.05 * Math.sin(p * TAU * 4) * fade; pose.eyeArch = Math.max(pose.eyeArch, Math.min(1, arc * 3)); pose.smile = Math.max(pose.smile, Math.min(1, arc * 2)); pose.blush = Math.max(pose.blush, arc); }
+    if (kind === "startle") { pose.stretch *= 1 + 0.13 * Math.exp(-p * 5) * Math.cos(p * 9); pose.eyeSize *= 1 + 0.16 * arc; pose.drop -= 0.05 * arc; }
+    if (kind === "dizzy") { pose.lookX = Math.cos(p * TAU * 3) * 0.9 * arc; pose.lookY = Math.sin(p * TAU * 3) * 0.7 * arc; pose.tilt += 14 * Math.sin(p * TAU * 2) * fade; }
+  }
+  const pointer = { x: 0, y: 0, at: -9 };
+  addEventListener("pointermove", (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.at = performance.now() / 1000; }, { passive: true });
+
   class Live {
-    constructor() { Object.assign(this, { pose: { ...rest }, mood: "idle", level: 0, look: null, closed: 0, since: 0, last: 0, leapAt: -9, blinkAt: 2, speed: 9, distance: 0, glance: { x: 0, y: 0, until: 1.2 } }); }
-    set(mood) { if (mood !== this.mood) { this.mood = mood; this.since = this.last; } }
+    constructor() { Object.assign(this, { pose: { ...rest }, mood: "idle", level: 0, look: null, closed: 0, since: 0, last: 0, leapAt: -9, blinkAt: 2, speed: 9, distance: 0, glance: { x: 0, y: 0, until: 1.2 }, speeds: {}, acts: [], pokes: [] }); }
+    set(mood) { if (mood === this.mood) return; if (mood === "asking") this.act("startle"); if (this.mood === "listening") this.act("nod"); this.mood = mood; this.since = this.last; }
+    act(kind) { this.acts.push([kind, this.last]); }
+    /// Once is a tickle. Four times in a row makes it dizzy.
+    poke() { this.pokes = [...this.pokes.filter((at) => at > this.last - 3), this.last]; if (this.pokes.length > 3) { this.pokes = []; this.act("dizzy"); } else this.act("giggle"); }
+    /// Follows the visitor's pointer for a while after it moved. `box` is where the character is on the page.
+    watch(box) { const dx = pointer.x - box.x, dy = pointer.y - box.y, far = Math.hypot(dx, dy) || 1, pull = Math.min(1, far / 160); this.drawn = this.last - pointer.at < 2.2 ? { x: (dx / far) * pull, y: (dy / far) * pull } : null; }
     leap() { this.leapAt = this.last; }
     /// `now` is in seconds. `look` pins the gaze to {x, y} from -1 to 1.
     step(now) {
       const dt = Math.min(0.05, Math.max(0, now - this.last)); this.last = now;
       const { pose, mood } = this, target = { ...rest, ...moods[mood] }, age = now - this.since, loud = mood === "listening" ? this.level : 0;
       if (!still) {
-        if (mood === "idle" && !this.look) {
+        const breath = Math.sin(now * 1.9); target.scale += breath * 0.012; target.drop += breath * 0.008;
+        if (this.drawn && !this.look && mood !== "working" && mood !== "thinking") { target.lookX += this.drawn.x * 0.9; target.lookY += this.drawn.y * 0.9; target.tilt += this.drawn.x * 4; }
+        else if (mood === "idle" && !this.look) {
           if (now > this.glance.until) { const away = Math.random() < 0.4; this.glance = { x: away ? Math.random() * 1.2 - 0.6 : 0, y: away ? Math.random() * 0.6 - 0.3 : 0, until: now + 1.2 + Math.random() * 2.3 }; }
           target.lookX += this.glance.x; target.lookY += this.glance.y;
         }
-        if (mood === "idle") target.drop += Math.sin(now * 1.5) * 0.012;
         if (mood === "listening") { target.scale += loud * 0.09; target.eyeSize += loud * 0.16; target.glow += loud * 0.6; }
         if (mood === "thinking") { target.lookX = Math.cos(pose.moonAngle) * 0.85; target.lookY = -0.35 + Math.sin(pose.moonAngle) * 0.4; }
         if (mood === "working") target.lookX = Math.sin(now * 2.1) * 0.55;
@@ -24,12 +44,14 @@
         if (mood === "happy") target.drop -= Math.abs(Math.sin(age * 7)) * 0.07 * Math.max(0, 1 - age / 1.2);
       }
       if (this.look) { target.lookX = this.look.x; target.lookY = this.look.y; }
-      const ease = 1 - Math.exp(-dt * 11);
-      for (const key of EASED) pose[key] += (target[key] - pose[key]) * ease;
+      // Small steps keep the springs steady when a frame comes late.
+      for (let left = dt; left > 0; left -= 1 / 120) { const slice = Math.min(left, 1 / 120); for (const key of EASED) { const [answer, firm] = springs[key], w = TAU / answer, v = (this.speeds[key] ?? 0) + (w * w * (target[key] - pose[key]) - 2 * w * firm * (this.speeds[key] ?? 0)) * slice; this.speeds[key] = v; pose[key] += v * slice; } }
       if (!still) pose.moonAngle = (pose.moonAngle + dt * pose.moonSpeed * TAU) % TAU;
       this.speed += ((still ? 0 : skySpeed[mood]) - this.speed) * (1 - Math.exp(-dt * 3.5)); this.distance += this.speed * dt;
       const shown = { ...pose };
       if (!still && now - this.leapAt < 0.62) leap((now - this.leapAt) / 0.62, shown);
+      this.acts = this.acts.filter(([kind, at]) => now - at < lengths[kind]);
+      if (!still) for (const [kind, at] of this.acts) gesture(kind, (now - at) / lengths[kind], shown);
       if (now > this.blinkAt + 0.16) this.blinkAt = now + 1.8 + Math.random() * 3.4;
       if (!still && now > this.blinkAt) shown.eyeOpen *= Math.abs(1 - (now - this.blinkAt) / 0.08);
       shown.eyeOpen *= 1 - this.closed;
@@ -60,6 +82,7 @@
       const $ = (s) => root.querySelector(s);
       this.canvas = $("canvas"); this.line = $("b"); this.sub = $("small"); this.form = $("form"); this.input = $("input"); this.choice = $(".choice"); this.bars = [...root.querySelectorAll(".mic i")]; this.stop = $("[data-stop]");
       this.stop?.addEventListener("click", stopped);
+      if (face) this.canvas.addEventListener("click", (e) => { if (e.offsetX < this.canvas.offsetHeight) this.live.poke(); });
       $("[data-yes]").addEventListener("click", () => this.answer?.(true)); $("[data-no]").addEventListener("click", () => this.answer?.(false));
       if (typed) {
         $("[data-keys]").addEventListener("click", () => this.typing(this.form.hidden));
@@ -74,7 +97,7 @@
     settle() { this.choice.hidden = true; root(this, "is-asking", false); this.answer = null; }
     frame(now) {
       this.live.level = 0.35 + 0.35 * Math.sin(now * 9) * Math.sin(now * 5.3);
-      const pose = this.live.step(now), { g, width, height } = fit(this.canvas);
+      const { g, width, height, box } = fit(this.canvas); this.live.watch({ x: box.left + height / 2, y: box.top + height / 2 }); const pose = this.live.step(now);
       const night = g.createLinearGradient(0, 0, width, height); night.addColorStop(0, "#1d1d1d"); night.addColorStop(0.5, "#0d0d0d"); night.addColorStop(1, "#050505"); g.fillStyle = night; g.fillRect(0, 0, width, height);
       g.fillStyle = Face.radial(g, height * 0.5, height / 2, 0, height * 2, [[0, `rgba(242,85,31,${0.2 * pose.glow + 0.08})`], [1, "rgba(242,85,31,0)"]]); g.fillRect(0, 0, width, height);
       Face.stars(g, this.stars, width, height, this.live.distance, this.live.speed, 1);
@@ -104,7 +127,7 @@
     <g class="p" stroke="#92400e" stroke-width="2.500" fill="#7dd3fc"><path d="M220 167h41v35h-41zM240.500 167v35M220 184.500h41"/><path d="M319 167h41v35h-41zM339.500 167v35M319 184.500h41"/></g>
     <g class="p"><rect x="276" y="181" width="28" height="61" fill="#7c2d12" stroke="#431407" stroke-width="2"/><circle cx="298" cy="213" r="2.500" fill="#fbbf24"/></g><g class="p"><rect x="476" y="190" width="15" height="53" fill="#8b5a2b"/><circle cx="484" cy="156" r="40.500" fill="#16a34a"/></g>
     <g class="p" fill="#15803d"><circle cx="151" cy="240" r="15"/><circle cx="180" cy="237" r="19"/><circle cx="401" cy="237" r="19"/><circle cx="433" cy="240" r="15"/></g><g class="p">${flowers}</g></g></svg>`;
-  const pointer = '<svg class="pointer" viewBox="0 0 28 40" aria-hidden="true"><path d="M3 2v29l7-6.500 4.800 11.200 5-2.200-4.700-10.800H25z" fill="#0b0b0b" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/></svg>';
+  const arrow = '<svg class="pointer" viewBox="0 0 28 40" aria-hidden="true"><path d="M3 2v29l7-6.500 4.800 11.200 5-2.200-4.700-10.800H25z" fill="#0b0b0b" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/></svg>';
 
-  window.Kit = { Live, Pill, fit, still, notes, mail, write, house, pointer, loop: (fn) => { const tick = (ms) => { fn(ms / 1000); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }, release: "https://github.com/darshan260802/spaceleap/releases/latest" };
+  window.Kit = { Live, Pill, fit, still, notes, mail, write, house, pointer: arrow, loop: (fn) => { const tick = (ms) => { fn(ms / 1000); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }, release: "https://github.com/darshan260802/spaceleap/releases/latest" };
 })();

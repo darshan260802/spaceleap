@@ -4,16 +4,16 @@
   const TAU = Math.PI * 2, RING = (-22 * Math.PI) / 180;
   const INK = "23,8,3", BODY = "242,85,31", SHADE = "140,42,12";
 
-  const rest = { eyeOpen: 1, eyeSize: 1, eyeArch: 0, lookX: 0, lookY: 0, tilt: 0, drop: 0, scale: 1, stretch: 1, moonSpeed: 0.08, moonReach: 1, smile: 0, glow: 0.3, curious: 0, moonAngle: 0.6 };
+  const rest = { eyeOpen: 1, eyeSize: 1, eyeArch: 0, lookX: 0, lookY: 0, tilt: 0, drop: 0, scale: 1, stretch: 1, moonSpeed: 0.08, moonReach: 1, smile: 0, glow: 0.3, curious: 0, blush: 0, moonAngle: 0.6 };
   const moods = {
     idle: { smile: 0.35 },
     listening: { eyeSize: 1.16, glow: 0.5, moonSpeed: 0.14, lookY: -0.1, smile: 0.2 },
     thinking: { moonSpeed: 0.85, eyeOpen: 0.9, tilt: -4, glow: 0.45 },
     working: { moonSpeed: 0.45, eyeOpen: 0.62, eyeSize: 1.05, smile: 0.15, glow: 0.4 },
     asking: { tilt: 11, curious: 0.2, lookX: 0.2, lookY: -0.25, moonSpeed: 0.05, glow: 0.5 },
-    happy: { eyeArch: 1, smile: 1, moonSpeed: 0.7, glow: 0.75, scale: 1.04 },
+    happy: { eyeArch: 1, smile: 1, moonSpeed: 0.7, glow: 0.75, scale: 1.05, blush: 0.8 },
   };
-  const EASED = ["eyeOpen", "eyeSize", "eyeArch", "lookX", "lookY", "tilt", "drop", "scale", "moonSpeed", "moonReach", "smile", "glow", "curious"];
+  const EASED = ["eyeOpen", "eyeSize", "eyeArch", "lookX", "lookY", "tilt", "drop", "scale", "moonSpeed", "moonReach", "smile", "glow", "curious", "blush"];
   const skySpeed = { idle: 9, listening: 9, thinking: 120, working: 420, asking: 9, happy: 60 };
 
   const seeded = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -95,16 +95,18 @@
     const sx = pose.lookX * r * 0.2, sy = pose.lookY * r * 0.2, arch = Math.min(1, Math.abs(pose.eyeArch));
     g.lineCap = "round";
     for (const side of [-1, 1]) {
-      const growth = pose.eyeSize * (1 + side * pose.curious), w = r * 0.27 * growth, h = Math.max(r * 0.07, r * 0.56 * growth * pose.eyeOpen), x = side * r * 0.37 + sx, y = -r * 0.04 + sy;
-      if (arch < 0.999) {
-        g.fillStyle = `rgba(${INK},${1 - arch})`; g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, Math.min(w, h) / 2); g.fill();
-        if (pose.eyeOpen > 0.5) { g.fillStyle = `rgba(255,255,255,${0.9 * (1 - arch)})`; disc(g, x - w * 0.14, y - h * 0.24, w * 0.17); g.fill(); }
-      }
-      if (arch > 0.02) {
-        const half = r * 0.21, rise = r * 0.26;
-        g.strokeStyle = `rgba(${INK},${arch})`; g.lineWidth = r * 0.15; g.beginPath(); g.moveTo(x - half, y + rise * 0.35); g.quadraticCurveTo(x, y - rise * 1.3, x + half, y + rise * 0.35); g.stroke();
+      const growth = pose.eyeSize * (1 + side * pose.curious), w = r * 0.27 * growth, x = side * r * 0.37 + sx, y = -r * 0.04 + sy;
+      // One shape at a time: the eye closes, then opens again as a smile, so the two are never seen together.
+      if (arch < 0.5) {
+        const open = pose.eyeOpen * (1 - arch * 2), tall = Math.max(r * 0.07, r * 0.56 * growth * open);
+        g.fillStyle = `rgb(${INK})`; g.beginPath(); g.roundRect(x - w / 2, y - tall / 2, w, tall, Math.min(w, tall) / 2); g.fill();
+        if (open > 0.5) { g.fillStyle = "rgba(255,255,255,.9)"; disc(g, x - w * 0.14, y - tall * 0.24, w * 0.17); g.fill(); }
+      } else {
+        const half = r * 0.21, rise = r * 0.26 * (arch - 0.5) * 2;
+        g.strokeStyle = `rgb(${INK})`; g.lineWidth = r * 0.15; g.beginPath(); g.moveTo(x - half, y + rise * 0.35); g.quadraticCurveTo(x, y - rise * 1.3, x + half, y + rise * 0.35); g.stroke();
       }
     }
+    if (pose.blush > 0.02) for (const side of [-1, 1]) { const bx = side * r * 0.6 + pose.lookX * r * 0.12, by = r * 0.28; g.fillStyle = radial(g, bx, by, 0, r * 0.2, [[0, `rgba(255,205,179,${0.75 * Math.min(1, pose.blush)})`], [1, "rgba(255,205,179,0)"]]); disc(g, bx, by, r * 0.2); g.fill(); }
     const strength = Math.min(1, Math.abs(pose.smile) * 1.6);
     if (strength <= 0.05) return;
     const x = pose.lookX * r * 0.12, y = r * 0.46 + pose.lookY * r * 0.08, half = r * (0.12 + 0.1 * Math.abs(pose.smile));

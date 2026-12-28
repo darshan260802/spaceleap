@@ -75,7 +75,7 @@
 </section>
 
 <section class="block drawings">
-  <div class="pair"><h2>It draws, too.</h2><p>Each of these came from one sentence, drawn with Claude Haiku, a small and quick model. The model describes the picture, and Spaceleap works out exact positions on your screen.</p></div>
+  <div class="pair"><h2>It draws, too.</h2><p>Each of these came from one sentence, drawn with Claude Haiku, a small and quick model. The model describes the picture, and Spaceleap works out exact positions on your screen. Got a drawing app or site open? It paints there instead, on your canvas, with the app’s own brush.</p></div>
   <img src="assets/drawings.webp" width="1900" height="764" loading="lazy" alt="A bicycle, a house with a garden, a weekly calendar, a clock, a cat and a snowflake, all drawn by Spaceleap">
 </section>
 
@@ -91,16 +91,17 @@
     <div><dt>Change course</dt><dd>Just say it while Spaceleap works. “No, the other one.”</dd></div>
     <div><dt>Take over</dt><dd>Click or type in another app. It carries on when you pause.</dd></div>
     <div><dt>Clean the screen</dt><dd>Say “Clear” to remove its drawings.</dd></div>
+    <div><dt>Stop the questions</dt><dd>Hold the shield on the bar for a second. It won’t ask again until the bar closes.</dd></div>
   </dl>
-  <div class="moods" id="moods"><p>Its face tells you what it’s doing.</p><ul>
+  <div class="moods" id="moods"><p>Its face tells you what it’s doing. It watches your pointer, and it’s ticklish.</p><ul>
     <li><canvas data-mood="idle"></canvas>Idle</li><li><canvas data-mood="listening"></canvas>Listening</li><li><canvas data-mood="thinking"></canvas>Thinking</li><li><canvas data-mood="working"></canvas>Working</li><li><canvas data-mood="asking"></canvas>Asking</li><li><canvas data-mood="happy"></canvas>Done</li>
   </ul></div>
 </section>
 
 <section class="night" id="film">
   <h2>Watch the film.</h2>
-  <video controls playsinline preload="none" poster="assets/film.webp" width="1920" height="1080" aria-label="Spaceleap launch film, 37 seconds, with sound"><source src="assets/film.mp4" type="video/mp4"></video>
-  <p>37 seconds, with sound. The apps in it are simplified, and the task is shortened.</p>
+  <video controls playsinline preload="none" poster="assets/film.webp" width="1920" height="1080" aria-label="Spaceleap launch film, 1 minute 46 seconds, with sound"><source src="assets/film.mp4" type="video/mp4"></video>
+  <p>1 minute 46 seconds, with sound. The apps in it are simplified, and the tasks are shortened.</p>
 </section>
 
 <section class="block" id="hear">
@@ -238,6 +239,8 @@
     <details><summary>Does the microphone stay on?</summary><p>Not unless you ask it to. It turns off after 45 seconds of quiet when nothing is running. If you turn on opening by a phrase, it stays on to hear the phrase, and macOS shows its orange dot. Nothing heard then is kept or leaves your Mac.</p></details>
     <details><summary>How do I update?</summary><p>From version 1.2.0 on, Spaceleap looks for new versions and asks whether to install them. If you have an older one, download this version once and replace it. Your settings and permissions stay.</p></details>
     <details><summary>Can I approve steps by voice?</summary><p>Yes, but it’s off at first, because anyone your Mac can hear could say “Allow”. Turn on Approve steps by voice under Settings, Voice. Saying “No” always works.</p></details>
+    <details><summary>Can it stop asking me?</summary><p>Yes. Point at the bar and hold the shield for about a second. Spaceleap then sends, buys and deletes without asking until the bar closes, you click the shield, or you press Esc twice. To always allow it, use Settings, Control. It still doesn’t type into password fields or touch apps you’ve blocked.</p></details>
+    <details><summary>Can I limit how long it thinks?</summary><p>Yes. There’s no limit at first, and the bar counts the seconds. To set one, open Settings, Model.</p></details>
     <details><summary>How do I uninstall it?</summary><p>Quit Spaceleap and move it to the Bin. To remove its data too, run these in Terminal:</p><p><code class="line">rm -r ~/Library/Application\ Support/app.spaceleap.Spaceleap</code><code class="line">defaults delete app.spaceleap.Spaceleap</code></p></details>
     <details><summary>Can I build it myself?</summary><p>Yes, with Apple’s Command Line Tools. Xcode isn’t needed.</p><p><code class="line">git clone https://github.com/darshan260802/spaceleap.git</code><code class="line">cd spaceleap &amp;&amp; ./scripts/build-app.sh</code></p></details>
   </div>

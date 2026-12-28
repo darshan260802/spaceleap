@@ -13,7 +13,7 @@ const seen = new Set(), watcher = new IntersectionObserver((list) => list.forEac
 Kit.loop((now) => {
   const box = pill.root.getBoundingClientRect(); Opening.frame(now, box); if (!Opening.done && scrollY < 40) return;
   pill.live.look = arrow.style.opacity === "1" ? { x: limit((at.x - box.left) / 420), y: limit((at.y - box.top) / 420) } : null; pill.frame(now); arrow.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  if (seen.has($("#moods"))) for (const { canvas, live } of faces) { const { g, width } = Kit.fit(canvas); Face.draw(g, live.step(now), width / 2, width / 2, width * 0.92); }
+  if (seen.has($("#moods"))) for (const { canvas, live } of faces) { const { g, width, box } = Kit.fit(canvas); live.watch({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); Face.draw(g, live.step(now), width / 2, width / 2, width * 0.92); }
   if (seen.has(dusk.canvas)) { const { g, width: w, height: h } = Kit.fit(dusk.canvas); Face.stars(g, dusk.stars, w, h, now * 9, 9, 1.2); Face.draw(g, dusk.live.step(now), w / 2, h / 2, h * 0.96); }
 });
 

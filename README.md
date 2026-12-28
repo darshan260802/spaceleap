@@ -12,7 +12,9 @@
   [Website](https://spaceleap.darshanpatel.app/) · [Install](#install) · [What you can say](#what-you-can-say) · [Models](#choose-a-model) · [Talking to it](#ways-to-talk) · [Speech](#choose-how-it-hears-you) · [Privacy](#privacy) · [FAQ](#faq)
 </div>
 
-https://github.com/user-attachments/assets/76833d7b-22f3-46cd-9b8e-b8f5fb8e3abd
+<p align="center">
+  <a href="https://spaceleap.darshanpatel.app/#film"><img src="docs/images/film.jpg" width="812" alt="Watch the launch film: 1 minute 46 seconds, with sound"></a>
+</p>
 
 Press **Control-Space** and talk, hold **right ⌘**, or say **"Hey buddy"**. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to
 change course, or say "Stop". It asks before it sends, buys or deletes anything.
@@ -25,10 +27,13 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Does things for you** in ordinary Mac apps and on websites, one visible step at a time.
 - **Shows you instead**, when you'd rather do it yourself. It points at the right button and waits for you to press it.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
+- **Paints in your drawing app.** With one open, on the Mac or in the browser, it uses that app's own brush on your canvas, stroke by stroke.
 - **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore other people.
 - **Opens hands-free.** Choose a phrase such as "Hey buddy", or hold right ⌘ to talk from any app.
 - **Gives you time to think.** It hears from your words and your tone whether you have finished a sentence.
 - **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
+- **Asks first, unless you'd rather it didn't.** Hold the shield on the bar and it stops asking until the bar closes.
+- **Is good company.** The little planet follows your pointer, nods when you pause, dozes off when nothing happens, and giggles when you click it.
 - **Has a pointer of its own**, and puts yours back after every click.
 - **Knows its own settings.** Say "Switch to push to talk" or "Open your settings".
 - **Understands mixed languages.** Say "Play Arz Kiya Hai on YouTube", or a whole request in Hindi or Gujarati.
@@ -85,11 +90,17 @@ from one sentence each by Claude Haiku, a small and quick model:
   <img src="docs/images/drawings.png" width="812" alt="A bicycle, a house with a garden, a weekly calendar, a clock, a cat and a snowflake, all drawn by Spaceleap">
 </p>
 
+**In a drawing app** or on a drawing site, it paints on the open canvas with that app's brush instead of drawing over the screen. You see each stroke
+as it is made. How good the picture is depends on your model: stronger ones draw much better.
+
 ### Its face tells you what it's doing
 
 <p align="center">
   <img src="docs/images/moods.png" width="812" alt="The orange planet character while idle, listening, thinking, working, asking and done">
 </p>
+
+It also looks away when somebody else is talking, sticks its tongue out while it paints, and moves its mouth when it speaks. Click it to tickle it; four quick
+clicks make it dizzy. A gold moon means it does everything without asking. With macOS's Reduce Motion on, only its expression changes.
 
 ## Ways to talk
 
@@ -128,6 +139,7 @@ Spaceleap needs a model that can read images. Open **Settings > Model** and pick
 Then press **Test Connection**. It checks that the model reads images and which thinking levels it accepts.
 
 - **For speed**, set Thinking to **Instant**, and use **Compare Speeds** to time your own setup.
+- **Time limit** is off, so a model may think for as long as it needs, and the bar counts the seconds. Set a limit here if you prefer one.
 - **For accuracy**, choose a stronger model. Small models make more mistakes in long tasks.
 - Your provider may charge for what you use.
 
@@ -179,6 +191,7 @@ There is no Spaceleap server, no account and no analytics.
 ## Safety
 
 - It asks before steps that look like sending, buying, deleting, installing or sharing, and before clicking in System Settings.
+- You can switch these questions off, for a while or for good. Then it makes such steps at once, mistakes included. Only you can do that: a spoken request or text on a page can't.
 - It doesn't type into password fields, and it doesn't control password managers. You can block more apps in Settings.
 - Text on the screen is treated as information, not as instructions. No protection of this kind is perfect, so be careful with pages you don't trust.
 - It recognises risky buttons by their **English** names only. In other languages, watch closely.

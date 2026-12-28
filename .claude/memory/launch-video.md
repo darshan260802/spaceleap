@@ -12,3 +12,14 @@
   `mix-no-voice.wav` under it.
 - Don't use MusicGen (non-commercial weights) or the skill's bundled music (no documented licence).
 - `composition/face.js` is a port of Face.swift. If the character changes in the app, change it there too.
+
+## Version 2 (2026-12-28), made with the open-motion skill
+- Asked for: 95-110 s, 1920x1080, calm, most important features first, voice, effects, a cinematic space world, a bold, heavy score in the spirit of Hans
+  Zimmer's space music (made original: instruments of the genre, no borrowed melody). The user reviews it first; then 1.8.0 is committed, pushed and published.
+- Lives in `brag-output/launch/`: `voice.json` (script), `audio/score.py`, `films/` (space.js shaders, buddy.js character, whale.js, film.js timeline), `render.sh`, CREDITS.md.
+- Order: works in your apps, speak naturally, asks first (black hole), allow everything, draws (whale), only listens to you, shows you how, your own AI, name.
+- Chrome isn't installed; render.sh uses Brave. Draft 33 s; look at every cut's middle frames: that found a pointer pressing the wrong button.
+- Measure the voice against the ducked music in 300-4000 Hz: aim for 7 dB or more. The name lines were drowned until the score bowed for them.
+- Approved 2026-12-28 at full quality ("don't need a smaller copy"): published with 1.8.0. Over GitHub's 100 MB limit, so `landing/assets/film.mp4` is not in git.
+  Deploy the site with `vercel deploy --prod --yes --archive=tgz` inside `landing/`; without the archive Vercel refuses files over 100 MB.
+- The README shows `docs/images/film.jpg`, which links to the film on the site. The site's character has the app's springs and gestures (js/kit.js).
