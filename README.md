@@ -13,7 +13,7 @@
 </div>
 
 <p align="center">
-  <a href="https://spaceleap.darshanpatel.app/#film"><img src="docs/images/film.jpg" width="812" alt="Watch the launch film: 1 minute 46 seconds, with sound"></a>
+  <a href="https://spaceleap.darshanpatel.app/#film"><img src="docs/images/film.jpg" width="812" alt="Watch the launch film: 1 minute 40 seconds, with sound"></a>
 </p>
 
 Press **Control-Space** and talk, hold **right ⌘**, or say **"Hey buddy"**. Spaceleap reads your screen, moves the pointer, clicks and types. Speak while it works to

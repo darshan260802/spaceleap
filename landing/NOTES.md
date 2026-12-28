@@ -20,8 +20,8 @@ Asked for on 2026-12-27. All landing page files, including this memory, stay in 
 Address: https://spaceleap.darshanpatel.app/ (also spaceleap.vercel.app). Vercel, deployed from this folder with the command line (`vercel deploy --prod` inside `landing/`). `.vercelignore` keeps these notes and `designs/` off the site.
 
 ## The film
-`assets/film.mp4` is the full 1080p60 launch film (109 MB, asked for at full quality on 2026-12-28). GitHub refuses files over 100 MB, so it isn't in git: it is a copy of
-`brag-output/launch/spaceleap-launch.mp4` and must be there before deploying. It loads only when someone presses play.
+`assets/film.mp4` is the full 1080p60 launch film (111 MB, asked for at full quality on 2026-12-28). GitHub refuses files over 100 MB, so it isn't in git: it is a copy of
+`brag-output/trailer/spaceleap-trailer.mp4` and must be there before deploying. It loads only when someone presses play.
 
 ## On each release
 Nothing. `js/release.js` links to GitHub's permanent address for the newest `Spaceleap.dmg` and fills in the version, size and checksum. So every release

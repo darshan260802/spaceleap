@@ -23,3 +23,12 @@
 - Approved 2026-12-28 at full quality ("don't need a smaller copy"): published with 1.8.0. Over GitHub's 100 MB limit, so `landing/assets/film.mp4` is not in git.
   Deploy the site with `vercel deploy --prod --yes --archive=tgz` inside `landing/`; without the archive Vercel refuses files over 100 MB.
 - The README shows `docs/images/film.jpg`, which links to the film on the site. The site's character has the app's springs and gestures (js/kit.js).
+
+## Version 3, the trailer (2026-12-28), in `brag-output/trailer/`
+- User on version 2: good, but the buttons at the start overlapped, the wavy beam looked poor, the voice wasn't natural enough ("ChatGPT" sounded wrong). Wanted: a
+  Marvel-style trailer, 90-100 s, open-motion only (not brag), "dum dum" beats that keep rising, music at the level of Hans Zimmer. Approved ("bro cooked") and put on the website and README the same day.
+- Music uses real CC0 recordings in `brag-output/samples` (VSCO 2 CE, VCSL; fetch by git sparse checkout, GitHub's raw server is throttled). File names give the wrong
+  octave for most: strings, brass and quiet organ sound 12 higher. 96 BPM in 12/8, bar = 2.5 s; every cut sits on a bar.
+- Voice: Qwen3-TTS through mlx-audio (VoiceDesign for a reference, then Base to clone it line by line). Write the name as "Space Leap." Check takes with a transcriber.
+- Measure, since nobody can hear it here: drums at least 5 dB above what surrounds them at 45-160 Hz, voice 6 dB clear at 300-4000 Hz, loudness per bar must climb.
+- `films/part1.js` + `part2.js` are joined by `join.sh`. `lanes()` in part2 proves no two buttons touch.
