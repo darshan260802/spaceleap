@@ -322,11 +322,12 @@ enum TestState: Equatable {
         hooks.own = { [weak self] action in await self?.perform(action) }
         hooks.memory = { [weak self] action in await self?.perform(action) }
         hooks.save = { [weak self] question, details in await self?.askToSave(details, question, id) ?? false }
-        hooks.recall = { [weak self] in await self?.memory.details ?? [] }
-        // Only speech is misheard. What was typed is meant as it is.
-        let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
-        let notes = settings.remembers ? memory.notes(for: meant ?? task, recent: earlier.first?.time ?? .now) : nil
-        let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain, notes: notes),
+        // These go straight to the keeper and never wait for the interface, nor the interface for them.
+        let keeper = memory.keeper, recent = earlier.first?.time ?? .now
+        hooks.recall = { await keeper.savedDetails() }
+        hooks.notes = { await keeper.notes(for: $0, recent: recent) }
+        hooks.search = { await keeper.search($0) }
+        let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
                                 earlier: earlier.suffix(10).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition, thinkingLimit: settings.thinkingLimit > 0 ? .seconds(settings.thinkingLimit * 60) : nil)
         self.runner = runner
@@ -335,6 +336,8 @@ enum TestState: Equatable {
 
         let plans = plans(for: task)
         Self.log.notice("Task \(id) began")
+        // Only speech is misheard. What was typed is meant as it is.
+        let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
         let corrected = meant.map { (task: $0, plans: self.plans(for: $0)) }
         let speed = settings.pointerSpeed, browser = settings.browser, ownPointer = settings.usesOwnPointer
         // Thinking starts now, but acting waits until the user has clearly finished. Letting go of the talk key says it at once.
@@ -356,28 +359,30 @@ enum TestState: Equatable {
                     learned.note = nil
                 } else if let issue = await runner.trailIssue, issue != "it was already known" { learned.note = "“\(task)” wasn't learned: \(issue)." }
             }
-            if id == runID, let notes { await keep(outcome, runner, used: notes.shown) }
+            guard id == runID else { return }
             finish(outcome, id)
+            // The user has the result by now, so this holds up nothing.
+            await keep(outcome, runner)
         }
     }
 
     /// Notes what was asked. A way the user taught is kept in their own words if the model didn't write it down.
-    private func keep(_ outcome: Outcome, _ runner: TaskRunner, used: Set<UUID>) async {
-        let request = await runner.request, taught = await runner.hasLearned ? nil : Teaching.steps(in: runner.guidance)
+    private func keep(_ outcome: Outcome, _ runner: TaskRunner) async {
+        let request = await runner.request, used = await runner.used, taught = await runner.hasLearned ? nil : Teaching.steps(in: runner.guidance)
         // It may have been switched off, by the task itself.
         guard settings.remembers else { return }
         switch outcome {
         case .done:
-            memory.finished(request, worked: true, used: used)
-            if let taught { _ = perform(.learn(request, steps: taught)) }
-        case .failed: memory.finished(request, worked: false, used: used)
+            await memory.keeper.finished(request, worked: true, used: used)
+            if let taught { _ = await perform(.learn(request, steps: taught)) }
+        case .failed: await memory.keeper.finished(request, worked: false, used: used)
         case .stopped, .overheard: break
         }
     }
 
-    private func perform(_ action: MemoryAction) -> String? {
+    private func perform(_ action: MemoryAction) async -> String? {
         guard settings.remembers else { return "the memory is switched off" }
-        let problem = memory.perform(action)
+        let problem = await memory.keeper.perform(action)
         // A quick way learned earlier must not get ahead of the one just taught.
         if problem == nil, case .learn(let task, _) = action { learned.plans(for: task).compactMap(\.lessonID).forEach(learned.forget) }
         return problem
@@ -385,22 +390,22 @@ enum TestState: Equatable {
 
     /// Also what the model still has in its open conversation, and the requests of the last half hour.
     func forgetEverything() {
-        memory.forgetEverything()
+        Task { [keeper = memory.keeper] in await keeper.forgetEverything() }
         learned.forgetAll()
         earlier = []
         if settings.connection == .claudeCode, !phase.isRunning { Task { await ClaudeSessions.shared.forget() } }
     }
 
-    /// Without `notes` this is only for its instructions, which must be the same as the ones a task is sent with.
-    private func prompt(isHeard: Bool, notes: Notes? = nil) -> PromptBuilder {
+    /// What is remembered is filled in by the runner, once it knows that the model is needed.
+    private func prompt(isHeard: Bool) -> PromptBuilder {
         PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, own: ownSettings,
-                      notes: settings.remembers ? notes ?? Notes() : nil)
+                      notes: settings.remembers ? Notes() : nil)
     }
 
     /// What can be done for these words without asking the model.
     private func plans(for task: String) -> [LocalPlan] {
         // The user taught a way of their own for this. Only what was learned from doing it that way may be quicker.
-        if settings.remembers, memory.memory.way(for: task) != nil { return settings.learnsTasks ? learned.plans(for: task) : [] }
+        if settings.remembers, memory.hasWay(for: task) { return settings.learnsTasks ? learned.plans(for: task) : [] }
         var plans = [Noughts.plan(for: task, on: drawings())].compactMap { $0 } + Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
         if settings.learnsTasks { plans += learned.plans(for: task) }
         if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
@@ -1138,7 +1143,7 @@ enum TestState: Equatable {
         asksToSave = false
         guard let answer, id == runID else { return false }
         if PersonalDetail.isYes(answer) {
-            do { try memory.save(details); return true } catch { announce("I couldn’t save that"); return false }
+            do { try await memory.keeper.save(details); return true } catch { announce("I couldn’t save that"); return false }
         }
         // "Use my work email instead" is no answer to this, but it matters for the task.
         if answer.split(separator: " ").count > 3 { await runner?.steer(answer) }

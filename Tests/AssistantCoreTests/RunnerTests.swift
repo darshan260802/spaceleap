@@ -418,6 +418,21 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(await runner.guidance == ["click on Export instead"])
     }
 
+    /// Simple requests never touch the memory. The others get what fits, and can look for more.
+    @Test func theMemoryIsOnlyReadWhenTheModelIsNeeded() async {
+        actor Asked { var tasks: [String] = []; func add(_ task: String) { tasks.append(task) } }
+        let asked = Asked(), model = FakeModel([["recall \"seats\"\n"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        var hooks = RunnerHooks(event: { _ in }, confirm: { _ in true }, ask: { _ in nil })
+        hooks.notes = { await asked.add($0); return Notes(facts: ["Likes tea"]) }
+        hooks.search = { _ in Notes(facts: ["Prefers window seats"]) }
+        func make() -> TaskRunner { TaskRunner(desktop: FakeDesktop(), model: model, prompt: PromptBuilder(notes: Notes()), rules: RiskRules(), hooks: hooks, drawer: { _ in throw CommandError("no") }, expectTimeout: .milliseconds(50)) }
+        _ = await make().run("scroll down", plans: [LocalPlan(steps: [Step("scroll down 12")], summary: "ok")])
+        #expect(await asked.tasks.isEmpty && model.requests.isEmpty)
+        #expect(await make().run("book it") == .done("ok"))
+        #expect(await asked.tasks == ["book it"])
+        #expect(model.requests[0].text.contains("- Likes tea") && model.requests[1].text.contains("- Prefers window seats"))
+    }
+
     /// Remembering is all that was asked, but noting something must not pass for doing a task.
     @Test func rememberingIsEnoughOnlyWhenItWasAsked() async {
         let kept = Kept(), asked = FakeModel([["remember \"Likes tea\"\ndone \"Got it\"\n"]])

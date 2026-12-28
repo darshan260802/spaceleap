@@ -21,8 +21,16 @@ Design: ../../docs/superpowers/specs/2026-12-28-memory-design.md
 - Files: memory.json (0600). Personal details are in secrets.sealed under "personal-details".
 - Notes go with the task text. Never put them in the instructions: that would restart Claude Code's session and lose the provider's cache.
 
+## Finding by meaning (2026-12-28)
+- User's rule: performance and smoothness are the main goal. Milliseconds are fine, anything more isn't; if something can't be done that way, explain why. Research and confirm
+  before building when they ask for it.
+- Numbers and reasons are in the design doc. Don't fill the prompt: each instruction the model reads costs time in every task, code costs almost nothing.
+- Checked with Claude Sonnet and made-up data: remembers, learns after being taught and after "this is how we do it", recalls saved details, saves new ones, answers "what do you
+  know about me", ignores orders to remember inside a mail.
+- The test facts and requests are made up by Claude, so real use will differ.
+
 ## Not checked live
-- With a real model: whether it notes the right things by itself. With the real voice: how often the user's own short "Stop" is refused.
+- Whether it notices facts by itself over weeks of real use. With the real voice: how often the user's own short "Stop" is refused.
 - The double press and the stop key on the real keyboard, and staying awake on battery.
 
 ## Session mistakes

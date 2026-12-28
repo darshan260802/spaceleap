@@ -52,6 +52,10 @@ public struct RunnerHooks: Sendable {
     /// Asks the user whether to keep personal details, and keeps them after a yes. Returns whether they said yes.
     public var save: @Sendable (_ question: String, [PersonalDetail]) async -> Bool = { _, _ in false }
     public var recall: @Sendable () async -> [PersonalDetail] = { [] }
+    /// What the memory holds that fits a task. Only asked for when a task goes to the model.
+    public var notes: @Sendable (_ task: String) async -> Notes = { _ in Notes() }
+    /// Looks through the whole memory.
+    public var search: @Sendable (_ words: String) async -> Notes = { _ in Notes() }
 
     public init(event: @escaping @Sendable (RunnerEvent) async -> Void, confirm: @escaping @Sendable (String) async -> Bool,
                 ask: @escaping @Sendable (String) async -> String?) {
@@ -75,7 +79,7 @@ public actor TaskRunner {
 
     private let desktop: any Desktop
     private let model: any ModelClient
-    private let prompt: PromptBuilder
+    private var prompt: PromptBuilder
     private let rules: RiskRules
     private let hooks: RunnerHooks
     private let metrics: Metrics
@@ -144,6 +148,8 @@ public actor TaskRunner {
     public private(set) var guidance: [String] = []
     /// The way this task was done has been kept already.
     public private(set) var hasLearned = false
+    /// The remembered entries that fitted the task.
+    public var used: Set<UUID> { prompt.notes?.shown ?? [] }
     private var hasNoted = false
     private var refusedSaving = false
     private var wantsPicture = false
@@ -377,6 +383,7 @@ public actor TaskRunner {
 
     private func loop(_ task: String) async throws -> Outcome {
         var stuckTurns = 0, dropped = 0
+        if prompt.notes != nil { prompt.notes = await hooks.notes(task) }
         for _ in 0..<maxTurns {
             // While the user may still be speaking the model can already think. Only acting waits.
             try await waitWhilePaused(minds: false)
@@ -580,7 +587,11 @@ public actor TaskRunner {
             journal.append(JournalEntry("save " + details.map(\.label).joined(separator: ", "), isSaved ? "the user said yes, saved" : "the user said no. Don't ask again, and carry on with the task"))
             progressed = true
             return .next
-        case .recall:
+        case .recall(let words?):
+            journal.append(JournalEntry(line.source, await hooks.search(words).found))
+            progressed = true
+            return .replan
+        case .recall(nil):
             let details = await hooks.recall()
             journal.append(JournalEntry("recall", details.isEmpty ? "nothing is saved. Ask the user for what you need" : details.map { "\($0.label): \($0.value)" }.joined(separator: "; ")))
             progressed = true

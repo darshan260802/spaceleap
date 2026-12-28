@@ -16,6 +16,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 cp -R Resources/Voice "$APP/Contents/Resources/Voice"
+cp -R Resources/Memory "$APP/Contents/Resources/Memory"
 # The speech engine. Only the part for this kind of Mac, and without its headers.
 ENGINE="$APP/Contents/Frameworks/CTranscribe.framework"
 mkdir -p "$APP/Contents/Frameworks"

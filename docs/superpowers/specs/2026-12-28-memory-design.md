@@ -37,6 +37,33 @@ Not wanted: a server, extra waiting, background reading of the screen.
 - `memory.json`, readable by this user only, written in one step. A damaged file is set aside, not overwritten.
 - Settings > Memory: on or off, see, edit and forget. Learned tasks move there.
 
+## Finding by meaning (approved 2026-12-28)
+The user: save everything, send only what is relevant, ship it inside the app, and nothing may cost more than milliseconds.
+- Everything is kept (limits of 10,000 facts, 2,000 ways and 20,000 requests only guard against a runaway). At most 1,600 characters of facts go with a task, and past 500 only
+  those that have something to do with it. The model is told how many are left out and can look through all of them with `recall "topic"`.
+- "What do you know about me?" gets an overview of up to 12,000 characters instead of a search, newest first, and says when that isn't all.
+- `Meaning`: potion-base-8M (MIT) with one byte per number, 7.7 MB, in Resources/Memory, made by scripts/meaning/make.sh. Plain Swift, no neural network to run.
+- The working model writes topic words next to each fact, also in Hindi. That is what makes mixed-language requests work, since the small model knows English only.
+- `MemoryKeeper` is an actor: nothing of this runs on the main thread. It is asked only once a task needs the model, saving goes on beside it, and the result is shown before
+  anything is noted.
+
+| 200 made-up facts | Right fact sent, of 63 | Hindi mixed in, of 8 |
+| --- | --- | --- |
+| Shared words, then recent (first version) | 19 | 3 |
+| Meaning only | 53 | 6 |
+| Meaning, topic words and shared words (built) | 62 | 8 |
+
+Apple's own models were far weaker (top ten: 9 and 11, against 42). MiniLM found 57 without topics, but is three times as large and needs Core ML.
+
+| Time, optimised build, M5 | 200 facts | 1,000 | 10,000 |
+| --- | --- | --- | --- |
+| Find for a task | 0.1 ms | 0.2 ms | 2.3 ms |
+| Remember one more | 0.7 ms | 0.7 ms | 1.8 ms |
+| Read at start, in the background | 14 ms | 26 ms | 267 ms |
+
+First word from Claude Sonnet, 16 pairs side by side: 1,057 ms with the memory, 1,087 ms without, so no difference that can be measured. The first, longer wording of the
+instructions seemed to add about 0.1 s and was cut by a third.
+
 ## Stopping
 - "Stop" is checked like any other words. One too short to recognise (under 0.4 s of speech) is not acted on, and the bar names the stop key.
 - A task that ends while the user is away stays on the bar. The microphone still closes after 45 seconds.

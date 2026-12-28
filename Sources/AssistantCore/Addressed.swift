@@ -37,7 +37,7 @@ public enum Addressed {
         let plain = Instant.normal(text), words = plain.split(separator: " ").map(String.init)
         guard let first = words.first else { return .no }
         // "This is how we do it" has a "we" in it, but it is said to whoever is being taught.
-        if Teaching.isLasting(text) { return care == .relaxed ? .yes : .unsure }
+        if Teaching.isLasting(text) || MemoryQuestion.isAboutUser(text) { return care == .relaxed ? .yes : .unsure }
         let isPersonal = words.contains(where: personal.contains) || chat.contains { (spoken + " ").hasPrefix($0) }
         let isCommand = commands.contains(first), corrects = corrections.contains { (spoken + " ").hasPrefix($0) || spoken.hasSuffix(" instead") }
         if isKnown, !isPersonal { return .yes }

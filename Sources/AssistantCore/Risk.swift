@@ -32,6 +32,7 @@ public struct RiskRules: Sendable {
 
     public func assess(_ command: Command, in snapshot: Snapshot) -> Risk {
         switch command {
+        // Those about the memory never touch the Mac.
         case .say, .ask, .answer, .done, .fail, .ignore, .own, .memory, .save, .recall, .wait, .mark, .clearMarks, .watch, .draw: return .safe
         case .url(let raw, _, _):
             guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {

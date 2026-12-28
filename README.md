@@ -72,7 +72,7 @@ Needs a Mac with Apple silicon and macOS 26 or later.
 | Draw | "Draw a house with a garden", then "Make the roof blue" |
 | Mark up the screen | "Divide the screen into three columns" · "Number these buttons" |
 | Play | "Draw a tic tac toe board", then "X in the center" |
-| Teach it | "Remember that I prefer window seats" · after showing it the steps, "This is how we do it" |
+| Teach it | "Remember that I prefer window seats" · after showing it the steps, "This is how we do it" · "What do you know about me?" |
 | Change Spaceleap itself | "Switch to push to talk" · "Open your voice settings" · "Turn on spoken replies" |
 
 You can also click the bar and type.
@@ -182,7 +182,8 @@ There is no Spaceleap server, no account and no analytics.
 - Your speech. Only the text of your request goes further.
 - Your voice, if you let it learn it. It keeps numbers that describe the voice, sealed by your Mac's security chip, and no recording.
 - Your keys and sign-in, sealed the same way.
-- What it has learned about you and your tasks. See, change or forget it under **Settings > Memory**.
+- What it has learned about you and your tasks. See, change or forget it under **Settings > Memory**. A small model inside the app finds what fits a request, so
+  there is nothing to download and nothing to wait for.
 - Your name, email address and the like, saved only after you say yes, and sealed like your keys.
 - What it hears while it waits for your phrase. It is forgotten at once.
 
@@ -268,5 +269,5 @@ Bug reports and ideas are welcome in [Issues](https://github.com/darshan260802/s
 Spaceleap is available under the [MIT licence](LICENSE).
 
 It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`), the CAM++ voice model from 3D-Speaker
-(Apache License 2.0), Silero VAD and transcribe.cpp (MIT), Smart Turn (BSD 2-Clause, all in `Resources/Voice`). The optional speech model is Cohere Transcribe 2
+(Apache License 2.0), Silero VAD and transcribe.cpp (MIT), Smart Turn (BSD 2-Clause, all in `Resources/Voice`), and potion-base-8M (MIT, in `Resources/Memory`). The optional speech model is Cohere Transcribe 2
 (Apache License 2.0), downloaded from Hugging Face. Spaceleap is not affiliated with Apple, OpenAI, Anthropic or Cohere.

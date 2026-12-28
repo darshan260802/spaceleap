@@ -65,6 +65,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model.stopAll()
         Task {
+            await model.memory.keeper.flush()
             await model.leaveBrowsers()
             NSApp.reply(toApplicationShouldTerminate: true)
         }

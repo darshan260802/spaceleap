@@ -65,8 +65,8 @@ public enum Command: Sendable, Equatable {
     case memory(MemoryAction)
     /// Personal details to keep, once the user has said yes.
     case save([PersonalDetail])
-    /// Asks for the values of the saved personal details.
-    case recall
+    /// Asks for the values of the saved personal details, or for what is remembered about something.
+    case recall(String?)
 
     /// Short text for the launcher. Typed content is left out on purpose.
     public func summary(in snapshot: Snapshot) -> String {
@@ -100,7 +100,8 @@ public enum Command: Sendable, Equatable {
         case .own(.update): "Checking for a new version"
         case .memory(.forget): "Forgetting"
         case .memory, .save: "Remembering"
-        case .recall: "Looking up your details"
+        case .recall(nil): "Looking up your details"
+        case .recall: "Thinking back"
         case .watch: "Your turn. I’ll watch."
         case .draw: "Drawing"
         case .stroke, .shade: "Drawing in \(snapshot.appName)"
@@ -281,7 +282,7 @@ public enum CommandParser {
             if case .word(let value)? = tokens.first, OwnSettings.pages.contains(value.lowercased()) { page = value.lowercased(); tokens.removeFirst() }
             command = .own(.open(page: page))
         case "update": command = .own(.update)
-        case "remember": command = .memory(.remember(try text()))
+        case "remember": command = .memory(.remember(try text(), topics: tokens.isEmpty ? "" : try text()))
         case "forget": command = .memory(.forget(try text()))
         case "learn":
             let task = try text()
@@ -292,7 +293,7 @@ public enum CommandParser {
             var details: [PersonalDetail] = []
             while !tokens.isEmpty { details.append(PersonalDetail(try text(), try text())) }
             command = .save(try PersonalDetail.checked(details))
-        case "recall": command = .recall
+        case "recall": command = .recall(tokens.isEmpty ? nil : try text())
         case "watch": command = .watch
         case "say": command = .say(try text())
         case "ask": command = .ask(try text())
