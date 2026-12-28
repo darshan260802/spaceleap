@@ -15,6 +15,8 @@ enum ListeningState: Equatable {
     private(set) var state = ListeningState.off
     private(set) var words = ""
     private(set) var level: Float = 0
+    /// Somebody else is speaking, and the user isn't.
+    private(set) var hearsOther = false
     /// The same, but as it comes in and without telling anybody, for what is drawn every frame.
     @ObservationIgnored private(set) var loudness: Float = 0
 
@@ -121,6 +123,7 @@ enum ListeningState: Equatable {
             } else { Task { await old.stop() } }
         }
         using = nil
+        hearsOther = false
         state = .off
         words = ""
         level = 0
@@ -191,14 +194,18 @@ enum ListeningState: Equatable {
     private func receive(_ signal: SpeechSignal, from source: SpeechEngine?) {
         guard let source, source === engine else { return }
         switch signal {
-        case .began: onBegan()
+        case .began:
+            hearsOther = false
+            onBegan()
         case .words(let text):
             words = text
             onWords(text)
         case .turn(let spoken):
             words = ""
             onTurn(spoken)
-        case .other: onOther()
+        case .other:
+            hearsOther = true
+            onOther()
         case .failed(let message):
             stop()
             state = .failed(message)

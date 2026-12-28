@@ -26,7 +26,7 @@
 A phrase ends at 0.28 s of quiet. A friend's voice fills the user's pauses, so both became one phrase, judged as one voice and removed as a whole.
 Two people at exactly the same moment still can't be separated.
 
-## Built (2026-12-28), waiting for the user's own test
+## Built (2026-12-28), confirmed by the user the same day and merged into local `main` (not pushed)
 - `VoicePieces` (Core) judges 1.5 s windows and cuts at the longest pause nearby; `VoiceGuard.sort`, `SpeechEngine.followSpeaker` (every 0.7 s of speech) and
   `passOn` use it, so a friend who goes on talking doesn't hold up the user's request. A phrase with parts removed is read again without them.
 - Checked with two synthetic voices through the real engine (Apple's recogniser): user then friend, friend then user, each alone. All gave exactly the user's

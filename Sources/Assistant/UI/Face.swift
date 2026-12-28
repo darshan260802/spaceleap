@@ -306,6 +306,9 @@ enum FaceArtist {
 struct Sky: View {
     var mood: Mood = .idle
     var isPaused = false
+    /// The user's voice, which lights the stars it passes.
+    var voice: VoiceTrace?
+    var isCalm = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalFaceState private var flight = Flight()
 
@@ -313,10 +316,10 @@ struct Sky: View {
         ZStack {
             // The colours never change, so they are drawn once. Only the stars are redrawn, and slowly while they drift.
             Canvas { canvas, area in SkyArtist.backdrop(in: &canvas, area: area) }.drawingGroup()
-            TimelineView(.animation(minimumInterval: speed > 30 ? 1 / 30 : 1 / 12, paused: isPaused || reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: speed > 30 || !isCalm ? 1 / 30 : 1 / 12, paused: isPaused || reduceMotion)) { context in
                 Canvas { canvas, area in
                     flight.move(to: speed, at: context.date.timeIntervalSinceReferenceDate)
-                    SkyArtist.stars(in: &canvas, area: area, distance: flight.distance, speed: flight.speed)
+                    SkyArtist.stars(in: &canvas, area: area, distance: flight.distance, speed: flight.speed, voice: voice)
                 }
             }
         }
@@ -359,7 +362,7 @@ enum SkyArtist {
         canvas.fill(whole, with: .radialGradient(Gradient(colors: [.white.opacity(0.07), .clear]), center: CGPoint(x: area.width * 0.86, y: 0), startRadius: 0, endRadius: area.width * 0.42))
     }
 
-    static func stars(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double) {
+    static func stars(in canvas: inout GraphicsContext, area: CGSize, distance: Double, speed: Double, voice: VoiceTrace? = nil) {
         var random = Steady(seed: 7)
         let count = Int(min(90, max(30, area.width * area.height / 700)))
         for _ in 0..<count {
@@ -367,9 +370,10 @@ enum SkyArtist {
             let span = area.width + 60
             let place = CGPoint(x: (x * span - distance * depth).truncatingRemainder(dividingBy: span), y: y * area.height)
             let left = (place.x < 0 ? place.x + span : place.x) - 30
-            let width = 0.6 + depth * 1.1, trail = min(46, speed * depth * 0.075)
+            let lit = voice?.earlier(min(1, max(0, left / area.width))) ?? 0
+            let width = 0.6 + depth * 1.1 + lit * 0.5, trail = min(46, speed * depth * 0.075)
             // Streaks run behind the words, so they are fainter than resting stars.
-            let colour = Color.white.opacity((0.2 + depth * 0.55) * (trail < 1.5 ? 1 : 0.45))
+            let rest = 0.2 + depth * 0.55, colour = Color.white.opacity((rest + (1 - rest) * 0.8 * lit) * (trail < 1.5 ? 1 : 0.45))
             if trail < 1.5 {
                 canvas.fill(Path(ellipseIn: CGRect(x: left, y: place.y, width: width, height: width)), with: .color(colour))
             } else {

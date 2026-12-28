@@ -14,6 +14,7 @@ struct LauncherView: View {
     @FocusState private var isFocused: Bool
     @LocalState private var isTyping: Bool
     @LocalState private var isUnderPointer = false
+    @LocalState private var trace = VoiceTrace()
     @LocalState private var isFree = false
     @LocalState private var shake: CGFloat = 0
 
@@ -32,7 +33,7 @@ struct LauncherView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Face(mood: mood, level: model.voice.level, size: 46, isPaused: !model.isOnScreen, leaps: model.leaps)
+            Face(mood: mood, level: level, size: 46, isPaused: !model.isOnScreen, leaps: model.leaps)
             ZStack(alignment: .leading) {
                 if isTyping { field.transition(.move(edge: .trailing).combined(with: .opacity)) }
                 else { message.transition(.opacity) }
@@ -44,10 +45,10 @@ struct LauncherView: View {
         .padding(.leading, 10).padding(.trailing, 13).padding(.vertical, 8)
         .frame(width: 520)
         .frame(minHeight: 62)
-        .background { Sky(mood: mood, isPaused: !model.isOnScreen).opacity(0.86).clipShape(.rect(cornerRadius: 31)) }
+        .background { Sky(mood: mood, isPaused: !model.isOnScreen, voice: isListening ? trace : nil, isCalm: level < 0.05).opacity(0.86).clipShape(.rect(cornerRadius: 31)) }
         .glassEffect(.regular, in: .rect(cornerRadius: 31))
         .overlay { RoundedRectangle(cornerRadius: 31).strokeBorder(Theme.horizon, lineWidth: 1).allowsHitTesting(false) }
-        .overlay { ListeningGlow(isOn: isListening, radius: 31) { model.voice.loudness } }
+        .overlay { Starlight(isOn: isListening, isCalm: level < 0.05, radius: 31, voice: trace) { model.voice.hearsOther ? 0 : model.voice.loudness } }
         .overlay(alignment: .top) { MoveHandle(isShown: isUnderPointer, isFree: $isFree, move: move, drop: dropped, reset: putBack) }
         .scaleEffect(isFree ? 1.015 : 1)
         .offset(x: shake)
@@ -178,6 +179,8 @@ struct LauncherView: View {
     // MARK: Buttons
 
     private var isListening: Bool { model.voice.state == .on }
+    /// How loud the user is. Somebody else's voice moves nothing, which shows that it isn't listened to.
+    private var level: Float { model.voice.hearsOther ? 0 : model.voice.level }
     private var hasDraft: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var isConfirming: Bool { if case .confirming = model.phase { true } else { false } }
 
@@ -213,12 +216,14 @@ struct LauncherView: View {
     private var micButton: some View {
         Button { isListening ? model.stopListening() : model.startListening() } label: {
             Group {
-                if isListening { Waveform(level: model.voice.level) }
-                else if model.voice.state.isActive { ProgressView().controlSize(.small) }
-                else { Image(systemName: "mic.fill").font(.system(size: 14)) }
+                if model.voice.state.isActive, !isListening { ProgressView().controlSize(.small) }
+                else { Image(systemName: isListening ? "mic.fill" : "mic.slash.fill").font(.system(size: 14)) }
             }
+            .foregroundStyle(isListening ? .white : Theme.faint)
             .frame(width: 32, height: 32)
-            .background(.primary.opacity(0.1), in: .circle)
+            // Only says whether the microphone is on. What it hears is shown by the character and the edge.
+            .background(.primary.opacity(isListening ? 0.24 : 0.1), in: .circle)
+            .animation(.easeOut(duration: 0.2), value: isListening)
             .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -238,20 +243,5 @@ private struct SendStyle: ButtonStyle {
             .background(isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .circle)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(.circle)
-    }
-}
-
-/// Shows that Spaceleap hears the user. Bars move with the real microphone level.
-private struct Waveform: View {
-    let level: Float
-    private static let shape: [CGFloat] = [0.45, 0.8, 1, 0.7, 0.4]
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Self.shape.indices, id: \.self) { index in
-                Capsule().fill(Theme.accent).frame(width: 2.5, height: 4 + 14 * CGFloat(level) * Self.shape[index])
-            }
-        }
-        .animation(.linear(duration: 0.1), value: level)
     }
 }

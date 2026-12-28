@@ -88,3 +88,12 @@
 - The model starts at the first pause and takes about 1.8 s, so waiting up to that costs nothing.
 - Measured on 8 of the user's Handy recordings in real time: too early 9 times before, 2 now. At 44 of 53 thinking pauses Smart Turn gave under 0.3, but it also
   doubts some finished sentences, so it only makes the wait longer, never endless. Handy cuts silences to about 0.95 s, so real pauses are longer.
+
+## Listening light, redesigned (2026-12-28, branch `listening-design`, waiting for the user's opinion)
+- The user now finds the coloured hills out of place: they want something subtle that matches the product and feels like expensive software.
+- `Starlight.swift` replaces ListeningGlow: the character is the light source. The voice runs along the bar's own edge, gold beside the character and silver
+  further out, and brightens the stars it passes. Nothing leaves the shape of the bar, no other colours. At rest: a faint breathing light by the character.
+- It means something: while somebody else speaks (`VoiceSession.hearsOther`) face and edge stay calm. The waveform in the microphone button is gone, because the
+  voice was shown three times. The button only says on (mic) or off (mic with a slash).
+- Rejected before: a glow, two arcs, a flowing ring, strands, coloured hills.
+- To see it: a copy of the app's sources with its own main.swift that puts LauncherView in a window and feeds it a recording.
