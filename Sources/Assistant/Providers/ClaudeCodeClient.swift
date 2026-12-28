@@ -174,10 +174,6 @@ final class ClaudeWorker: @unchecked Sendable {
             writing.async { [self] in
                 do { try input.write(contentsOf: line) } catch { end(ProviderError("Claude Code stopped.", isRetryable: true)) }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 90) { [weak self] in
-                guard let self, lock.withLock({ isBusy && asked == turn }) else { return }
-                end(ProviderError("Claude Code took too long to answer.", isRetryable: true))
-            }
         }
     }
 

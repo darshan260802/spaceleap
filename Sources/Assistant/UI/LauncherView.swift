@@ -95,6 +95,12 @@ struct LauncherView: View {
             line(Text("\(Text(earlierWords).foregroundStyle(Theme.faint))\(Text(words))"), limit: 3, cut: .head)
         case .idle where model.passing != nil: line(Text(model.passing ?? "").foregroundStyle(Theme.faint))
         case .idle: idle
+        case .working("Thinking"):
+            // Seconds that count up show that it is still at it.
+            TimelineView(.periodic(from: model.thinkingSince, by: 1)) { now in
+                let seconds = Int(now.date.timeIntervalSince(model.thinkingSince))
+                line(Text(seconds < 5 ? "Thinking" : "Thinking, \(seconds / 60):\(String(format: "%02d", seconds % 60))").fontWeight(.medium).monospacedDigit(), note: model.spoken.text)
+            }
         case .working(let step): line(Text(step).fontWeight(.medium), note: model.spoken.text)
         case .paused: line(Text("Your turn. I’ll wait.").fontWeight(.medium), note: model.spoken.text)
         case .confirming(let reason): line(Text("\(reason)?").fontWeight(.semibold), limit: 3, note: model.hint)

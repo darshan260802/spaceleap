@@ -172,7 +172,7 @@ public enum RequestBuilder {
 
         var result = URLRequest(url: try url(base: config.kind == .chatGPT ? ProviderKind.chatGPT.defaultBaseURL : config.baseURL, path: config.kind.path))
         result.httpMethod = "POST"
-        result.timeoutInterval = 120
+        result.timeoutInterval = 1800
         result.setValue("application/json", forHTTPHeaderField: "Content-Type")
         result.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         authorize(&result, config: config, secret: secret)

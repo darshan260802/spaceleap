@@ -166,6 +166,8 @@ struct AppSettings: Codable, Equatable {
     var barPlace: CGPoint?
     /// Spaceleap shows a pointer of its own and leaves the user's where it is.
     var usesOwnPointer = true
+    /// Minutes the model may think before its first word. 0 for as long as it likes.
+    var thinkingLimit = 0
     var customInstructions = ""
     var learnsTasks = true
     /// The browser for new pages. Empty uses the Mac's default.
@@ -200,6 +202,7 @@ struct AppSettings: Codable, Equatable {
         read(.pointerSpeed, into: &pointerSpeed)
         read(.usesOwnPointer, into: &usesOwnPointer)
         read(.barPlace, into: &barPlace)
+        read(.thinkingLimit, into: &thinkingLimit)
         read(.customInstructions, into: &customInstructions)
         read(.learnsTasks, into: &learnsTasks)
         read(.browser, into: &browser)

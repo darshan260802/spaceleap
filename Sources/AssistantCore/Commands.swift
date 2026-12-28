@@ -47,10 +47,10 @@ public enum Command: Sendable, Equatable {
     case watch
     /// The user wants something drawn, which has its own tool.
     case draw
-    /// A picture for the document that is open in the app in front.
-    case drawInApp
-    /// Puts a finished picture there. Only the app itself makes this one.
-    case insert(Artwork)
+    /// One smooth line on the canvas of the app in front, with the tool that is selected there.
+    case stroke([CGPoint])
+    /// Fills the area inside these corners with that tool. `gap` is the distance between its lines.
+    case shade([CGPoint], gap: CGFloat)
     case say(String)
     case ask(String)
     /// Replies to a question about the screen, where nothing needs doing.
@@ -93,8 +93,8 @@ public enum Command: Sendable, Equatable {
         case .own(.open): "Opening my settings"
         case .own(.update): "Checking for a new version"
         case .watch: "Your turn. I’ll watch."
-        case .draw, .drawInApp: "Drawing"
-        case .insert: "Putting the drawing into \(snapshot.appName)"
+        case .draw: "Drawing"
+        case .stroke, .shade: "Drawing in \(snapshot.appName)"
         case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
         }
     }
@@ -225,8 +225,18 @@ public enum CommandParser {
             command = .mark(.line([from, try spot()], isArrow: true, try label()), lasts: lasts())
         case "draw":
             // Whatever follows would be guesswork. The drawing tool works positions out.
-            command = tokens.first == .word("app") ? .drawInApp : .draw
             tokens = []
+            command = .draw
+        case "stroke", "shade":
+            var gap: CGFloat = 0
+            if name == "shade" {
+                guard let value = numbers(try word()), value.count == 1, value[0] > 0 else { throw CommandError("shade: begin with the distance between the lines, such as shade 12 X,Y X,Y X,Y") }
+                gap = value[0]
+            }
+            var points: [CGPoint] = []
+            while !tokens.isEmpty { points.append(try spot()) }
+            guard points.count >= (name == "shade" ? 3 : 2), points.count <= 200 else { throw CommandError("\(name): give \(name == "shade" ? 3 : 2) to 200 points as X,Y") }
+            command = name == "shade" ? .shade(points, gap: gap) : .stroke(points)
         case "grid":
             var area: CGRect?, value = try word()
             if let place = numbers(value), place.count == 4 {

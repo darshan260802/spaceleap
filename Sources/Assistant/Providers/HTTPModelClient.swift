@@ -7,7 +7,8 @@ final class HTTPModelClient: ModelClient {
         let settings = URLSessionConfiguration.ephemeral
         settings.requestCachePolicy = .reloadIgnoringLocalCacheData
         settings.httpShouldSetCookies = false
-        settings.timeoutIntervalForRequest = 120
+        // Seconds without a single byte. A model that thinks for long may be silent for minutes, and how long to wait is the user's choice.
+        settings.timeoutIntervalForRequest = 1800
         settings.networkServiceType = .responsiveData
         return URLSession(configuration: settings)
     }()

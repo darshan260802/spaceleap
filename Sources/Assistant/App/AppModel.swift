@@ -73,6 +73,8 @@ enum TestState: Equatable {
     private(set) var leaps = 0
     /// True while the model is being waited for, as opposed to something being done.
     private(set) var isThinking = false
+    /// When it began to think, for showing how long that has been.
+    private(set) var thinkingSince = Date.now
     /// The request being worked on, kept on screen until it is finished.
     private(set) var spoken = SpokenRequest()
 
@@ -281,7 +283,7 @@ enum TestState: Equatable {
         hooks.own = { [weak self] action in await self?.perform(action) }
         let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
-                                earlier: earlier.suffix(10).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition)
+                                earlier: earlier.suffix(10).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition, thinkingLimit: settings.thinkingLimit > 0 ? .seconds(settings.thinkingLimit * 60) : nil)
         self.runner = runner
         isThinking = true
         phase = .working(isListening ? "Listening" : "Looking at your screen")
@@ -894,11 +896,13 @@ enum TestState: Equatable {
         switch event {
         case .thinking:
             isThinking = true
+            thinkingSince = .now
             phase = .working("Thinking")
         case .step(let text):
             isThinking = false
             spoken.acted()
-            leaps += 1
+            // A drawing is hundreds of steps of the same kind. One leap is enough for them.
+            if case .working(let before) = phase, before.hasPrefix("Drawing"), text.hasPrefix("Drawing") {} else { leaps += 1 }
             phase = .working(text)
         case .note(let text): phase = .working(text)
         case .heard(let text):

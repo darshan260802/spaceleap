@@ -109,8 +109,10 @@ public actor TaskRunner {
     private var belongsElsewhere = false
     /// The user asked for a picture in an app and it isn't there yet. Finishing without it is questioned once.
     private var owesPicture = false
-    /// The picture made for the document in front, and for which words. Pasting it again doesn't need a new one.
-    private var made: (wishes: [String], picture: Artwork)?
+    /// Lines drawn on an app's canvas.
+    private var strokes = 0
+    /// How long the model may think before its first word. Nil for as long as it likes, which is what the user gets unless they choose otherwise.
+    private let thinkingLimit: Duration?
     /// What is being worked on, with any misheard name put right.
     public private(set) var request = ""
     private var refusedGuess: String?
@@ -134,7 +136,8 @@ public actor TaskRunner {
     private var startApp = ""
 
     public init(desktop: any Desktop, model: any ModelClient, prompt: PromptBuilder, rules: RiskRules, hooks: RunnerHooks,
-                drawer: @escaping @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output, earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(900), drawsByPosition: Bool = false) {
+                drawer: @escaping @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output, earlier: [JournalEntry] = [], metrics: Metrics = Metrics(), maxTurns: Int = 60, expectTimeout: Duration = .seconds(4), watchTimeout: Duration = .seconds(900), drawsByPosition: Bool = false, thinkingLimit: Duration? = nil) {
+        self.thinkingLimit = thinkingLimit
         self.desktop = desktop
         self.model = model
         self.prompt = prompt
@@ -340,47 +343,6 @@ public actor TaskRunner {
         }
     }
 
-    /// Makes a picture and puts it into the document in front.
-    private func drawInApp(_ line: ParsedLine) async throws -> Flow {
-        trailIssue = "it was a drawing"
-        let wishes = [request] + journal.filter { $0.action == "USER SAYS" }.map(\.outcome)
-        if made?.wishes != wishes {
-            snapshot = try await desktop.snapshot(closeUp: nil, picture: .always, wide: false)
-            var brief = Sketch.Brief(wishes: wishes, snapshot: snapshot, space: prompt.coordinates)
-            brief.inApp = true
-            do {
-                guard case .picture(let picture, _) = try await Sketch.make(brief, send: written, run: drawer) else { return fail(line, "the picture didn't come out") }
-                made = (wishes, picture)
-            } catch is Changed { return .replan }
-        }
-        try await waitWhilePaused()
-        guard let picture = made?.picture, steering.isEmpty else { return .replan }
-        let paste = Command.insert(picture), live = await desktop.refresh(snapshot, for: paste)
-        guard live.bundleID == snapshot.bundleID else { return fail(line, "\(live.appName) came to the front unexpectedly") }
-        snapshot = live
-        switch rules.assess(paste, in: snapshot) {
-        case .safe: break
-        case .blocked(let reason): return fail(line, "not allowed: \(reason)")
-        case .confirm(let reason):
-            guard await hooks.confirm(reason) else {
-                try Task.checkCancellation()
-                journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
-                progressed = true
-                return .replan
-            }
-        }
-        await hooks.event(.step(paste.summary(in: snapshot)))
-        do { try await desktop.perform(paste, in: snapshot) } catch let error as CommandError { return fail(line, error.description) }
-        actionCount += 1
-        owesPicture = false
-        taken.append(paste.summary(in: snapshot))
-        isProven = false
-        progressed = true
-        wantsPicture = true
-        journal.append(JournalEntry(line.source, "the picture was pasted. Check on the new picture of the screen that it is in the document. If it is, don't draw it again. If it isn't, click the empty canvas and send draw app once more, which pastes the same picture"))
-        return .replan
-    }
-
     /// The request changed while its reply was being written.
     private struct Changed: Error {}
 
@@ -496,7 +458,7 @@ public actor TaskRunner {
         if belongsElsewhere, command.coversScreen {
             belongsElsewhere = false
             trailIssue = "it needed a second try"
-            journal.append(JournalEntry(line.source, "NOT DRAWN: this would only lie on top of the screen, not in any document. If the user wants the picture in the app or site, get its document ready and send draw app. Send this again only if it really is meant for the screen"))
+            journal.append(JournalEntry(line.source, "NOT DRAWN: this would only lie on top of the screen, not in any document. If the user wants the picture in the app or site, get an empty canvas ready and draw there with its own brush, using stroke and shade. Send this again only if it really is meant for the screen"))
             return .replan
         }
         switch command {
@@ -536,7 +498,7 @@ public actor TaskRunner {
             if owesPicture {
                 owesPicture = false
                 trailIssue = "it needed a second try"
-                journal.append(JournalEntry(line.source, "NOT FINISHED: the picture hasn't been made yet. Get an empty document ready in the app, then send draw app. Only if there is no way to do that, say so with fail"))
+                journal.append(JournalEntry(line.source, "NOT FINISHED: nothing has been drawn yet. Get an empty canvas ready in the app, choose its brush and a colour, and draw with stroke and shade. Only if there is no way to do that, say so with fail"))
                 return .replan
             }
             guard isProven else {
@@ -596,7 +558,6 @@ public actor TaskRunner {
             journal.append(JournalEntry(line.source, "close-up attached"))
             progressed = true
             return .replan
-        case .drawInApp: return try await drawInApp(line)
         case .draw:
             guard let drawn = try await sketch(request, mayDecline: false) else { return .replan }
             return .finish(drawn)
@@ -666,7 +627,9 @@ public actor TaskRunner {
 
         // A drawing is announced once it is there.
         let isMark = if case .mark = command { true } else { false }
-        if !isMark { await hooks.event(.step(command.summary(in: snapshot))) }
+        let isStroke = switch command { case .stroke, .shade: true; default: false }
+        if isStroke { strokes += 1 }
+        if !isMark { await hooks.event(.step(command.summary(in: snapshot) + (isStroke ? ", line \(strokes)" : ""))) }
         metrics.record(.dispatch, since: arrived)
         let started = ContinuousClock.now
         do {
@@ -685,7 +648,7 @@ public actor TaskRunner {
         case .open, .mark, .clearMarks: isProven = true
         default: isProven = false
         }
-        journal.append(JournalEntry(line.source, "ok"))
+        if isStroke { noteStroke() } else { journal.append(JournalEntry(line.source, "ok")) }
         progressed = true
         appMayChange = command.canSwitchApp
         return .next
@@ -696,13 +659,25 @@ public actor TaskRunner {
     /// Passes a reply through, but lets `steer` end it before the model says another word.
     private func interruptible(_ source: AsyncThrowingStream<String, any Error>) -> AsyncThrowingStream<String, any Error> {
         let (stream, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
+        let watch = thinkingLimit.map { limit in
+            Task {
+                try await Task.sleep(for: limit)
+                continuation.finish(throwing: ProviderError("The model was still thinking after \(limit.formatted(.units(allowed: [.minutes, .seconds], width: .wide))), the limit you set. Choose a longer one, or a lower Thinking level, under Settings, Model."))
+            }
+        }
         let forward = Task {
             do {
-                for try await text in source { continuation.yield(text) }
+                for try await text in source {
+                    watch?.cancel()
+                    continuation.yield(text)
+                }
                 continuation.finish()
             } catch { continuation.finish(throwing: error) }
         }
-        continuation.onTermination = { _ in forward.cancel() }
+        continuation.onTermination = { _ in
+            watch?.cancel()
+            forward.cancel()
+        }
         relay = continuation
         if !steering.isEmpty { continuation.finish() }
         return stream
@@ -741,6 +716,17 @@ public actor TaskRunner {
         trailIssue = "it needed a second try"
         journal.append(JournalEntry("You asked: \(text)", "USER SAYS: Yes, do it now. Don't ask again"))
         return .replan
+    }
+
+    /// A picture takes hundreds of lines. The model sees them on the screen, so only their number is kept.
+    private func noteStroke() {
+        trailIssue = "it was a drawing"
+        owesPicture = false
+        wantsPicture = true
+        let name = "lines drawn on the canvas"
+        // What was already sent can't be changed any more.
+        if let last = journal.last, last.action == name, journal.count > (told ?? 0), let count = Int(last.outcome) { journal[journal.count - 1].outcome = "\(count + 1)" }
+        else { journal.append(JournalEntry(name, "1")) }
     }
 
     private func record(_ command: Command) {

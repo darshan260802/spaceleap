@@ -573,26 +573,48 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(!model.requests[1].instructions.contains("single word other"))
     }
 
-    /// "Create a project in Photopea and draw a giraffe" was drawn over the screen instead of in the project.
-    @Test func aDrawingForAnAppGoesIntoIt() async throws {
-        let desktop = FakeDesktop(), model = FakeModel([["app"], ["click e1\ndraw\n"], ["done \"Ready to draw\"\n"], ["draw app\n"], ["canvas(400, 400)\ncircle(200, 200, 150, '#C98B3A')"], ["draw app\n"], ["done \"The giraffe is in the project\"\n"]])
+    /// "Create a project in Photopea and draw a giraffe" was drawn over the screen, then pasted in as a picture. It belongs on the canvas, drawn with the app's brush.
+    @Test func aDrawingForAnAppIsMadeWithItsOwnTools() async throws {
+        let desktop = FakeDesktop()
+        let model = FakeModel([["app"], ["click e1\ndraw\n"], ["done \"Ready to draw\"\n"], ["stroke 10,10 20,30 40,30\nshade 8 100,100 200,100 200,200\nstroke 5,5 9,9\n"], ["done \"There it is\"\n"]])
         var screen = Fixture.snapshot()
         screen.page = URL(string: "https://www.photopea.com/")
         await desktop.set(snapshot: screen)
-        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) },
-                                earlier: [JournalEntry("open Photopea", "done: Opened photopea.com")])
-        #expect(await runner.run("create a new project and draw a giraffe") == .done("The giraffe is in the project"))
+        #expect(await runner(desktop, model).run("create a new project and draw a giraffe") == .done("There it is"))
         // It is told where the user is, or it couldn't know.
         #expect(model.requests[0].text.contains("www.photopea.com"))
-        #expect(model.requests[4].instructions.contains("pasted into the document") && !model.requests[0].instructions.contains("pasted into the document"))
-        // Sent again it pastes the same picture, without asking for another.
-        let pasted = await desktop.performed.compactMap { if case .insert(let picture) = $0 { picture } else { nil } }
-        #expect(pasted.count == 2 && pasted[0] == pasted[1] && pasted[0].size == CGSize(width: 400, height: 400) && model.requests.count == 7)
-        // A small model sent plain draw first, which would have covered the screen.
-        #expect(model.requests[2].text.contains("NOT DRAWN"))
-        // And then called it done without a picture.
-        #expect(model.requests[3].text.contains("NOT FINISHED"))
+        // A small model sent plain draw first, which would have covered the screen, and then called it done with nothing drawn.
+        #expect(model.requests[2].text.contains("NOT DRAWN") && model.requests[3].text.contains("NOT FINISHED"))
+        #expect(await desktop.performed.count == 4 && model.requests.count == 5)
         #expect(await drawn(desktop).isEmpty)
+        // Hundreds of lines would fill the conversation. Their number is enough.
+        #expect(model.requests[4].text.contains("lines drawn on the canvas -> 3") && !model.requests[4].text.contains("stroke 10,10"))
+    }
+
+    @Test func thinkingIsOnlyLimitedWhenTheUserWantsIt() async {
+        func run(_ limit: Duration?) async -> Outcome {
+            let model = FakeModel([["WAIT", "done \"never\"\n"]])
+            let runner = TaskRunner(desktop: FakeDesktop(), model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, thinkingLimit: limit)
+            let task = Task { await runner.run("t") }
+            try? await Task.sleep(for: .milliseconds(400))
+            task.cancel()
+            return await task.value
+        }
+        if case .failed(let why) = await run(.milliseconds(60)) { #expect(why.contains("limit you set")) } else { Issue.record("not stopped") }
+        #expect(await run(nil) == .stopped)
+    }
+
+    @Test func brushesFollowThePoints() throws {
+        let corners = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 60), CGPoint(x: 0, y: 60)]
+        let line = Strokes.smooth(corners)
+        #expect(line.first == corners[0] && line.last == corners[3] && corners.allSatisfy { corner in line.contains { hypot($0.x - corner.x, $0.y - corner.y) < 0.01 } })
+        // One stroke covers a plain area, and never leaves it.
+        let fill = Strokes.shade(corners, gap: 10)
+        #expect(fill.count == 1 && fill[0].allSatisfy { CGRect(x: 0, y: 0, width: 100, height: 60).contains($0) })
+        #expect(Set(fill[0].map(\.y)).count >= 6)
+        // Two legs are not joined across the gap between them.
+        let legs = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 100), CGPoint(x: 80, y: 100), CGPoint(x: 80, y: 30), CGPoint(x: 20, y: 30), CGPoint(x: 20, y: 100), CGPoint(x: 0, y: 100)]
+        #expect(Strokes.shade(legs, gap: 6).allSatisfy { $0.allSatisfy { $0.y < 31 || $0.x <= 20 || $0.x >= 80 } })
     }
 
     /// Right after a drawing, "where's my battery icon" went to the drawing tool, and the level was read off a picture.

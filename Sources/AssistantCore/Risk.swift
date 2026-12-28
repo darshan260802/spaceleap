@@ -32,9 +32,7 @@ public struct RiskRules: Sendable {
 
     public func assess(_ command: Command, in snapshot: Snapshot) -> Risk {
         switch command {
-        case .say, .ask, .answer, .done, .fail, .ignore, .own, .wait, .mark, .clearMarks, .watch, .draw, .drawInApp: return .safe
-        // Pasting is what it comes down to.
-        case .insert: return assess(.key(KeyCombo(key: "v", command: true)), in: snapshot)
+        case .say, .ask, .answer, .done, .fail, .ignore, .own, .wait, .mark, .clearMarks, .watch, .draw: return .safe
         case .url(let raw, _, _):
             guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {
                 return .blocked("Only web links can be opened")
@@ -52,6 +50,8 @@ public struct RiskRules: Sendable {
         case .drag(let from, let to):
             if case .confirm(let reason) = pointer(to, in: snapshot) { return .confirm(reason) }
             return pointer(from, in: snapshot)
+        // Where the button goes down decides what is pressed.
+        case .stroke(let points), .shade(let points, _): return pointer(.point(points[0], "canvas"), in: snapshot)
         case .type(let text, let id): return typing(text, into: id.flatMap(snapshot.element) ?? snapshot.focused, in: snapshot)
         case .fill(let text, let id): return typing(text, into: snapshot.element(id), in: snapshot)
         case .key(let combo): return key(combo, in: snapshot)

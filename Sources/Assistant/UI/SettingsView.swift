@@ -533,6 +533,13 @@ private struct ModelPage: View {
                 Picker("Thinking", selection: $model.settings.provider.thinking) {
                     ForEach(model.thinkingChoices, id: \.self) { Text($0.title).tag($0) }
                 }
+                Picker(selection: $model.settings.thinkingLimit) {
+                    Text("Off").tag(0)
+                    ForEach([1, 2, 5, 10], id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                } label: {
+                    Text("Time limit")
+                    Note("Stops when the model has thought this long without a word. Off lets it think for as long as it needs.")
+                }
                 if model.settings.provider.offersFast {
                     Toggle(isOn: $model.settings.provider.isFast) {
                         Text("Fast")

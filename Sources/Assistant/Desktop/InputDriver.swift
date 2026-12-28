@@ -124,6 +124,38 @@ actor InputDriver {
         releaseButton(at: to)
     }
 
+    /// Moves with the button held through every point. Pages look at the pointer about 60 times a second, so it isn't moved faster than they can follow.
+    func stroke(_ path: [CGPoint]) async throws {
+        guard let first = path.first, let last = path.last else { return }
+        await show?.move(first, 0.03)
+        let usual = speed
+        speed = .instant
+        defer { speed = usual }
+        try await approach(first)
+        defer { goHome() }
+        try await Task.sleep(for: .milliseconds(12))
+        heldButton = .left
+        send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: first, mouseButton: .left))
+        try await Task.sleep(for: .milliseconds(20))
+        var ran = 0.0, before = first
+        for point in path.dropFirst() {
+            // On Stop, the button is let go by `releaseAll`.
+            try Task.checkCancellation()
+            send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+            away = point
+            ran += hypot(point.x - before.x, point.y - before.y)
+            before = point
+            if ran >= 14 {
+                ran = 0
+                await show?.move(point, 0)
+                try await Task.sleep(for: .milliseconds(7))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        releaseButton(at: last)
+        try await Task.sleep(for: .milliseconds(12))
+    }
+
     func scroll(_ direction: ScrollDirection, amount: Int, at point: CGPoint?) async throws {
         if let point { try await approach(point) }
         defer { goHome() }

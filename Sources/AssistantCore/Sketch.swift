@@ -14,21 +14,12 @@ public enum Sketch {
     /// Tells a drawing for the user's eyes from one that belongs in a document.
     static let elsewhere = "What you draw lies on top of the screen, where only the user sees it. It never becomes part of an app, a site or a file. So reply with the single word app when the drawing belongs in one: the request names an app, a site, a project or a document for it, asks to open or create something first, or carries on in an image editor, a design tool, a whiteboard, slides or another place for drawing that is in front. An ordinary app or page in front, such as mail, a video or an article, is no reason for app."
 
-    static func instructions(mayDecline: Bool, inApp: Bool = false) -> String {
+    static func instructions(mayDecline: Bool) -> String {
         let decline = """
 
 
         \(elsewhere)
         Reply with the single word other if the request is not about drawing, or only wants one thing on the screen pointed at or circled.
-        """
-        let paper = """
-
-
-        THIS TIME the drawing is pasted into the document that is open in the app in front.
-        - Start with canvas(width, height), in the shape of that document if you can see it.
-        - There is no dark card. What you leave empty is see-through and the page behind is usually white, so give everything its own fill or a dark outline. Paint a background only if the user asks for a scene.
-        - Draw only the picture the user wants. The app and the document are ready, and other steps of the request are not yours.
-        - It is meant to stay, so take more care than with a quick sketch: right proportions, smooth curves, layers of light and shade, and the details that make it convincing. 40 to 120 lines are fine.
         """
         return """
         You draw for the user by writing a short JavaScript program. The computer runs it and does the arithmetic, so work positions out with variables, loops and Math. Never guess a number you can calculate.
@@ -73,7 +64,7 @@ public enum Sketch {
 
         EXAMPLE 2. Draw a frame around my screen
         const margin = 40
-        rect(screen.left + margin, screen.top + margin, screen.width - margin * 2, screen.height - margin * 2, {stroke: "orange", width: 6, radius: 20})\(inApp ? paper : "")
+        rect(screen.left + margin, screen.top + margin, screen.width - margin * 2, screen.height - margin * 2, {stroke: "orange", width: 6, radius: 20})
         """
     }
 
@@ -85,8 +76,6 @@ public enum Sketch {
         var snapshot: Snapshot
         var space = CoordinateSpace.pixels
         var mayDecline = false
-        /// The picture is for the document in front instead of the screen.
-        var inApp = false
 
         /// Where the user is, for telling what kind of drawing is meant. Earlier requests stay out: they once turned a drawing into something else.
         var context: [String] {
@@ -124,7 +113,7 @@ public enum Sketch {
                 lines += ["", "DECIDE FIRST: is \(PromptBuilder.clean(front, limit: 60)) a place where people draw, design or edit pictures, or does the request name such a place, or ask to open or create something? Then reply app, unless the user clearly wants marks on the screen itself. If not, send the program."]
             }
             if !trouble.isEmpty { lines += ["", trouble] }
-            return ModelRequest(instructions: Sketch.instructions(mayDecline: mayDecline, inApp: inApp), text: lines.joined(separator: "\n"), images: [snapshot.overview].compactMap { $0 }, needsCare: !trouble.isEmpty)
+            return ModelRequest(instructions: Sketch.instructions(mayDecline: mayDecline), text: lines.joined(separator: "\n"), images: [snapshot.overview].compactMap { $0 }, needsCare: !trouble.isEmpty)
         }
     }
 
@@ -167,7 +156,7 @@ public enum Sketch {
                 trouble = "YOUR LAST PROGRAM\n\(picture.source)\n\nIT DREW NOTHING. Send a program that calls the shape functions."
                 continue
             }
-            let issues = issues(in: picture, onPaper: brief.inApp)
+            let issues = issues(in: picture)
             if let first = best { return issues.count < first.issues.count ? .picture(picture, issues: issues) : .picture(first.picture, issues: first.issues) }
             guard !issues.isEmpty else { return .picture(picture, issues: []) }
             best = (picture, issues)
@@ -220,8 +209,7 @@ public enum Sketch {
     // MARK: Checking
 
     /// What can be measured without knowing the subject: things cut off, too small, or on top of each other.
-    /// `onPaper` when it goes into a document, which is taken to be white.
-    public static func issues(in picture: Artwork, onPaper: Bool = false) -> [String] {
+    public static func issues(in picture: Artwork) -> [String] {
         let whole = CGRect(origin: .zero, size: picture.size), place = picture.isOnScreen ? "screen" : "canvas", limits = "\(Int(whole.width)) by \(Int(whole.height))"
         var found: [String] = [], texts: [(words: String, box: CGRect)] = [], all = CGRect.null
         for (index, part) in picture.parts.enumerated() {
@@ -238,7 +226,7 @@ public enum Sketch {
                 if part.fontSize < least { found.append("\(name) is too small to read. Use size \(Int(least * 1.6)) or more") }
                 if let other = texts.first(where: { overlap($0.box, box) > 0.2 }) { found.append("\(name) overlaps the text \"\(other.words.prefix(30))\"") }
                 texts.append((part.words, box))
-                if let ink = part.fill, let back = backdrop(of: CGPoint(x: box.midX, y: box.midY), below: index, in: picture, empty: onPaper ? 1 : 0.05), abs(ink.brightness - back) < 0.12 {
+                if let ink = part.fill, let back = backdrop(of: CGPoint(x: box.midX, y: box.midY), below: index, in: picture), abs(ink.brightness - back) < 0.12 {
                     found.append("\(name) can hardly be seen, because its colour is too close to what is behind it")
                 }
             }
@@ -251,11 +239,11 @@ public enum Sketch {
     }
 
     /// How bright the topmost thing under a point is. Nil when that is the user's own screen.
-    private static func backdrop(of point: CGPoint, below index: Int, in picture: Artwork, empty: Double) -> Double? {
+    private static func backdrop(of point: CGPoint, below index: Int, in picture: Artwork) -> Double? {
         for part in picture.parts[..<index].reversed() where part.tag != "text" {
             if let fill = part.fill, fill.alpha > 0.6, part.path.contains(point) { return fill.brightness }
         }
-        return picture.isOnScreen ? nil : empty
+        return picture.isOnScreen ? nil : 0.05
     }
 
     private static func textBox(_ part: SketchPart) -> CGRect {

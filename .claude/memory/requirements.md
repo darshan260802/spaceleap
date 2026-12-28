@@ -174,7 +174,13 @@ describe the window, after a failure, for visual requests, or when the model say
 ## "Draw" has two meanings (2026-12-28, 1.7.2)
 - The user asked for a giraffe in a new Photopea project and it was drawn over the screen. Every request with "draw" went to the drawing tool first, which knew only the app's
   name (Brave). It now gets the page and window too and answers `app` (belongs in a document), `other` (no drawing) or draws.
-- `draw app` makes the picture with the same tool (Brief.inApp: no card, white page) and pastes it as a PNG; the user's clipboard is put back. Every editor takes a pasted picture.
-  Painting with drags is no option: only straight ones exist. After `app`, covering the screen or finishing without a picture is questioned once.
+- In an app the picture is made on ITS canvas with ITS tools, whatever the model. The user rejected making a picture and pasting it in (1.7.2, never published): "we are not
+  using it as a chatbot". Never use a model's image creation. `stroke` moves the selected tool along a smooth line, `shade` fills an area with it (Strokes.swift); the model
+  sets brush, colour and size through the app. Each line is drawn as soon as it is written. After `app`, covering the screen or finishing with nothing drawn is questioned once.
+- "Kept on thinking for five minutes" was 50 s in the log (GPT 6.3 Astra, thinking High), ended by Stop: the whole picture had to be written before anything showed.
+- **Time limit (user's decision): off by default, let the model think.** Optional in Settings > Model (1, 2, 5, 10 minutes, counted to the first word). The hidden limits of 120 s (HTTP)
+  and 90 s (Claude Code) are gone; only 30 minutes without a single byte ends a request. The bar counts the seconds while it thinks.
+- Pretend editor, "make a realistic giraffe", thinking Low: Sonnet first line after 5 s, 97 lines, done in 45 s, good. Haiku 7 s and 33 s, rough. Real Photopea and GPT 6.3 NOT tested.
+- `log` is a zsh builtin: use /usr/bin/log. CFNetwork's "summary for task" lines show how long each model request took.
 - Earlier requests stay OUT of the drawing tool (a test guards that: a piano once became an old YouTube search).
-- Live with a pretend Photopea: the last version sent 51 of 51 finished cases the right way (Sonnet 7, Haiku the rest). One of nine runs gave no answer for 3 minutes, cause unknown. Real Photopea NOT tested.
+- Deciding where to draw, live with a pretend Photopea: 51 of 51 finished cases right (Sonnet 7, Haiku the rest).
