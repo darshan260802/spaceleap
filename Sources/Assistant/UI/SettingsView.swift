@@ -367,6 +367,14 @@ private struct VoicePage: View {
         }
     }
 
+    private var careNote: String {
+        switch model.settings.voice.care {
+        case .relaxed: "Acts on anything that sounds like a request. Best when you are alone."
+        case .balanced: "Checks when it isn’t clear. A remark to a friend may still get through now and then."
+        case .strict: "Best in company or on a call. You may need to say “\(Brand.name)” first more often."
+        }
+    }
+
     private var talkNote: String {
         switch model.settings.voice.talkKey {
         case .off: "Talking starts from the bar."
@@ -470,6 +478,19 @@ private struct VoicePage: View {
         }
 
         Section {
+            Picker(selection: $model.settings.voice.care) {
+                Text("Relaxed").tag(Addressed.Care.relaxed)
+                Text("Balanced").tag(Addressed.Care.balanced)
+                Text("Strict").tag(Addressed.Care.strict)
+            } label: {
+                Text("Meant for \(Brand.name)")
+                Note(careNote)
+            }
+        } header: { Text("Talking to others").font(.ui(13, .semibold)) } footer: {
+            Note("Tells your requests from talk with friends or on a call. When it isn’t clear from the words, your AI model is asked, with your last requests and the name of the app in front. Saying “\(Brand.name)” or holding the talk key always counts.")
+        }
+
+        Section {
             Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)
         } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
 
@@ -492,7 +513,7 @@ private struct ModelPage: View {
     var body: some View {
         Section {
             Picker("Connect with", selection: $model.settings.connection) {
-                ForEach(Connection.allCases) { Text($0.title).tag($0) }
+                ForEach(Connection.offered) { Text($0.title).tag($0) }
             }
         }
         .onChange(of: model.settings.connection, initial: true) { old, new in
@@ -501,9 +522,13 @@ private struct ModelPage: View {
         }
         .onDisappear { model.save(key: key, for: model.settings.connection) }
 
-        if model.settings.connection == .chatGPT { PlanSection(model: model) } else { keySection }
+        switch model.settings.connection {
+        case .chatGPT: PlanSection(model: model)
+        case .claudeCode: ClaudeSection(model: model)
+        case .openAI, .anthropic: keySection
+        }
 
-        if model.settings.connection != .chatGPT || model.planEmail != nil {
+        if model.settings.connection.usesKey || (model.settings.connection == .chatGPT ? model.planEmail != nil : model.claude != nil) {
             Section {
                 Picker("Thinking", selection: $model.settings.provider.thinking) {
                     ForEach(model.thinkingChoices, id: \.self) { Text($0.title).tag($0) }
@@ -568,7 +593,7 @@ private struct ModelPage: View {
                         Text("0 to 1000 grid").tag(CoordinateSpace.grid1000)
                         Text("Fractions").tag(CoordinateSpace.fraction)
                     }
-                    if model.settings.connection != .chatGPT {
+                    if model.settings.connection.usesKey {
                         TextField("API key header name", text: $model.settings.provider.apiKeyHeader, prompt: Text("Default")).autocorrectionDisabled()
                         TextField("Extra request fields", text: $model.settings.provider.extraFields, prompt: Text(verbatim: "{\"key\": \"value\"}"))
                             .font(.code(12)).autocorrectionDisabled()
@@ -662,6 +687,52 @@ private struct PlanSection: View {
     }
 }
 
+private struct ClaudeSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Section {
+            if let account = model.claude {
+                LabeledContent {
+                    Button("Check Again") { Task { await model.loadClaude() } }.disabled(model.isAskingClaude)
+                } label: {
+                    Text(account.plan.isEmpty ? "Using Claude Code" : "Using Claude Code, \(account.plan) plan")
+                    Note(account.email)
+                }
+                Picker("Model", selection: $model.settings.claudeCode.model) {
+                    ForEach(ClaudeCode.models, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            } else if ClaudeProgram.file == nil {
+                LabeledContent {
+                    Button("How to Install…") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) }
+                    Button("Check Again") { Task { await model.loadClaude() } }
+                } label: {
+                    Text("Claude Code isn’t on this Mac")
+                    Note("Install it first, then come back here.")
+                }
+            } else {
+                LabeledContent {
+                    if model.isSigningIn || model.isAskingClaude {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            if model.isSigningIn { Button("Cancel") { model.cancelSignIn() } }
+                        }
+                    } else {
+                        Button("Sign In…") { model.signInToClaude() }.buttonStyle(LauncherButton(isPrimary: true))
+                    }
+                } label: {
+                    Text("Sign in to Claude Code")
+                    Note(model.isSigningIn ? "Finish signing in using your browser." : "Claude Code opens your browser. \(Brand.name) never sees your sign-in.")
+                }
+            }
+            if let error = model.claudeError { Text(error).font(.ui(12)).foregroundStyle(Theme.warning) }
+        } footer: {
+            Note("Uses the limits of your Claude plan, the same ones as your own work in Claude Code. It remembers the conversation until it has been quiet for half an hour.")
+        }
+        .task { if model.claude == nil { await model.loadClaude() } }
+    }
+}
+
 extension Thinking {
     var title: String {
         switch self {
@@ -718,7 +789,7 @@ private struct PrivacyPage: View {
     @Bindable var model: AppModel
 
     private var destination: String {
-        model.settings.connection == .chatGPT ? "OpenAI" : URL(string: model.settings.provider.baseURL)?.host() ?? "your chosen provider"
+        model.settings.connection == .chatGPT ? "OpenAI" : model.settings.connection == .claudeCode ? "Anthropic, through Claude Code" : URL(string: model.settings.provider.baseURL)?.host() ?? "your chosen provider"
     }
 
     var body: some View {

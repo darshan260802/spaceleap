@@ -13,8 +13,19 @@ import Testing
 
     @Test func instructionsAboutPeopleStillStart() { #expect(Addressed.judge("Email her the invoice", isWorking: false) == .yes) }
 
-    @Test(arguments: [("Yes.", true), ("yes, it was", true), ("No", false), ("", false), ("not yes", false)])
-    func readsTheAnswer(_ reply: String, _ expected: Bool) { #expect(Addressed.isYes(reply) == expected) }
+    @Test(arguments: [("85", 85), (" 7.", 7), ("Score: 40", 40), ("0", 0), ("", nil), ("yes", nil), ("900", nil)] as [(String, Int?)])
+    func readsTheScore(_ reply: String, _ expected: Int?) { #expect(Addressed.score(reply) == expected) }
+
+    /// They start like requests, so only the model can tell. Known commands and the name don't need it.
+    @Test func asksAboutRequestsToPeople() {
+        for care in [Addressed.Care.balanced, .strict] {
+            #expect(Addressed.judge("open the door please", isWorking: false, care: care) == .unsure)
+            #expect(Addressed.judge("scroll down", isWorking: true, care: care, isKnown: true) == .yes)
+            #expect(Addressed.judge("Spaceleap, open the door", isWorking: false, care: care) == .yes)
+            #expect(Addressed.judge("he told me yesterday", isWorking: false, care: care) == .no)
+        }
+        #expect(Addressed.judge("open the door please", isWorking: false, care: .relaxed) == .yes)
+    }
 
     @Test(arguments: [("Hey buddy", ""), ("Hey, buddy.", ""), ("Hey body", ""), ("Heybuddy, open YouTube.", "open YouTube"), ("um hey buddy scroll down", "scroll down")])
     func hearsTheWakePhrase(_ heard: String, _ rest: String) { #expect(WakePhrase.rest(of: heard, after: ["Hey buddy"]) == rest) }

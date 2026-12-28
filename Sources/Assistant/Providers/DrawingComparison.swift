@@ -22,13 +22,12 @@ import Observation
     private(set) var error: String?
     @ObservationIgnored private var run: Task<Void, Never>?
 
-    func start(_ config: ProviderConfig, name: String, quick: Thinking?, secret: @escaping @Sendable () async throws -> String) {
+    func start(name: String, client: any ModelClient) {
         stop()
         isRunning = true
         error = nil
         modelName = name
         rows = Self.requests.map { Row(id: $0) }
-        let client = HTTPModelClient(config: config, quick: quick, secret: secret)
         run = Task {
             await withTaskGroup(of: (Int, Bool, Attempt).self) { group in
                 var jobs = rows.indices.flatMap { [($0, false), ($0, true)] }[...]
@@ -63,7 +62,7 @@ import Observation
         return "\(done.count { $0.picture != nil }) of \(done.count) drawn, \(issues) measured \(issues == 1 ? "problem" : "problems"), about \(String(format: "%.0f", seconds)) s each"
     }
 
-    private nonisolated static func attempt(_ request: String, isNew: Bool, _ client: HTTPModelClient) async -> Attempt {
+    private nonisolated static func attempt(_ request: String, isNew: Bool, _ client: any ModelClient) async -> Attempt {
         let start = ContinuousClock.now
         var attempt = Attempt()
         do {

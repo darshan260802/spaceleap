@@ -22,6 +22,8 @@ enum ListeningState: Equatable {
     /// The words so far, while they are being said.
     @ObservationIgnored var onWords: (String) -> Void = { _ in }
     @ObservationIgnored var onTurn: (SpokenWords) -> Void = { _ in }
+    /// Somebody else is speaking now.
+    @ObservationIgnored var onOther: () -> Void = {}
     /// Puts the names from a second language into the English words.
     @ObservationIgnored var mix: (String, String) -> String = { first, _ in first }
     /// Whether words said now would still belong to the request before them.
@@ -196,6 +198,7 @@ enum ListeningState: Equatable {
         case .turn(let spoken):
             words = ""
             onTurn(spoken)
+        case .other: onOther()
         case .failed(let message):
             stop()
             state = .failed(message)

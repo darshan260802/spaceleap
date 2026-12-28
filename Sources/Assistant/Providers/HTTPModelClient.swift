@@ -24,7 +24,7 @@ final class HTTPModelClient: ModelClient {
     }
 
     /// Opens the connection before the first request needs it. Sends no key and no content.
-    func warmUp() {
+    func warmUp(for instructions: String) {
         guard let url = try? RequestBuilder.url(base: config.kind == .chatGPT ? config.kind.defaultBaseURL : config.baseURL, path: "") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"

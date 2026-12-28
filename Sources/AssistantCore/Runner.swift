@@ -22,6 +22,12 @@ public protocol Desktop: Sendable {
 public protocol ModelClient: Sendable {
     /// Text as it arrives. Ends normally only when the provider confirmed the reply is complete.
     func stream(_ request: ModelRequest) -> AsyncThrowingStream<String, any Error>
+    /// Gets ready for a request with these instructions, without sending anything the user said or has on the screen.
+    func warmUp(for instructions: String)
+}
+
+extension ModelClient {
+    public func warmUp(for instructions: String) {}
 }
 
 public enum RunnerEvent: Sendable, Equatable {
@@ -74,6 +80,8 @@ public actor TaskRunner {
     private let drawer: @Sendable (DrawingProgram.Input) async throws -> DrawingProgram.Output
 
     private var journal: [JournalEntry] = []
+    /// How much of the journal the model has been sent in this task. Nil before the first request.
+    private var told: Int?
     private var steering: [String] = []
     private var pauseReasons: Set<String> = []
     private var holds: Set<String> = []
@@ -111,6 +119,8 @@ public actor TaskRunner {
     private var offers = 0
     // What was done, for learning. Emptied as soon as anything goes less than smoothly.
     private var trail: [TrailStep] = []
+    /// What was done, in words. Unlike the trail it is kept when something goes wrong.
+    private var taken: [String] = []
     /// Why this task can't be learned, in words for the user.
     public private(set) var trailIssue: String?
     private var hasUnmetCheck = false
@@ -197,6 +207,9 @@ public actor TaskRunner {
         await desktop.releaseAll()
         return outcome
     }
+
+    /// The last things that were done, for remembering them in later requests.
+    public var steps: [String] { Array(taken.suffix(8)) }
 
     /// What this task taught, if it went smoothly from start to finish.
     public func lesson(for task: String, summary: String) async -> Lesson? {
@@ -334,7 +347,8 @@ public actor TaskRunner {
     private func loop(_ task: String) async throws -> Outcome {
         var stuckTurns = 0, dropped = 0
         for _ in 0..<maxTurns {
-            try await waitWhilePaused()
+            // While the user may still be speaking the model can already think. Only acting waits.
+            try await waitWhilePaused(minds: false)
             for message in steering { journal.append(JournalEntry("USER SAYS", message)) }
             steering = []
 
@@ -376,7 +390,8 @@ public actor TaskRunner {
 
     private func turn(_ task: String) async throws -> Flow {
         let buildStart = ContinuousClock.now
-        var request = prompt.request(task: task, earlier: earlier, journal: journal, snapshot: snapshot)
+        var request = prompt.request(task: task, earlier: earlier, journal: journal, snapshot: snapshot, told: told)
+        told = journal.count
         request.needsCare = lastTurnFailed
         metrics.record(.request, since: buildStart)
         await hooks.event(.thinking)
@@ -668,6 +683,7 @@ public actor TaskRunner {
             target = .known(role: element.role, label: element.label)
         }
         trail.append(TrailStep(command: command, target: target))
+        if case .url(let address, _, _) = command { taken.append("Opening \(address.prefix(100))") } else { taken.append(String(command.summary(in: snapshot).prefix(80))) }
     }
 
     private func fail(_ line: ParsedLine, _ reason: String) -> Flow {
@@ -734,9 +750,10 @@ public actor TaskRunner {
         return true
     }
 
-    private func waitWhilePaused() async throws {
+    /// `minds` is whether holds count too, as they do before anything is done.
+    private func waitWhilePaused(minds: Bool = true) async throws {
         try Task.checkCancellation()
-        while !holds.isEmpty { try await Task.sleep(for: .milliseconds(15)) }
+        while minds, !holds.isEmpty { try await Task.sleep(for: .milliseconds(15)) }
         guard !pauseReasons.isEmpty else { return }
         await hooks.event(.paused(true))
         while !pauseReasons.isEmpty { try await Task.sleep(for: .milliseconds(50)) }

@@ -69,6 +69,39 @@ final class VoiceGuard: Sendable {
         model.describe(samples).map { VoicePrint.unit(zip($0, common).map { $0 - $1 }) }
     }
 
+    /// How alike a voice is, and the least that counts as the user on the microphone in use. Nil without a learned voice or enough sound.
+    func compare(_ samples: [Float]) -> (likeness: Double, limit: Double)? {
+        guard let profile, !profile.samples.isEmpty, let heard = describe(samples) else { return nil }
+        let seconds = Double(samples.count) / VoicePrint.rate, known = profile.sample(for: device())
+        let likeness = (known.map { [$0] } ?? profile.samples).map { Double(VoicePrint.likeness($0.print, heard)) }.max()!
+        return (likeness, SpeakerCheck.least(for: seconds, own: known?.own, strictness: strictness))
+    }
+
+    struct Sorted: Sendable {
+        var verdict: SpeakerCheck.Verdict
+        /// Close to the user's voice, but not close enough to act on.
+        var isDoubtful = false
+        /// The parts of the recording to keep. Nil for all of it.
+        var kept: [Range<Int>]?
+    }
+
+    /// Whose words a phrase holds. `spoken` are the places of the spoken frames in `recording`.
+    func sort(_ recording: [Float], spoken: [Int], frame: Int, endsWithOther: Bool = false) -> Sorted {
+        func sound(_ places: ArraySlice<Int>) -> [Float] { places.flatMap { recording[$0..<min($0 + frame, recording.count)] } }
+        // The model listens to five seconds at most.
+        let whole = sound(spoken.prefix(Int(5 * VoicePrint.rate) / frame)), verdict = judge(whole)
+        func alone() -> Sorted {
+            guard verdict == .stranger, let (likeness, limit) = compare(whole) else { return Sorted(verdict: verdict) }
+            return Sorted(verdict: .stranger, isDoubtful: VoicePieces.owner(likeness: likeness, limit: limit) == .doubtful)
+        }
+        guard Double(spoken.count * frame) >= VoicePieces.least * VoicePrint.rate else { return alone() }
+        let pieces = VoicePieces(spoken: spoken, frame: frame, rate: VoicePrint.rate)
+        let found = pieces.windows.map { compare(sound(spoken[$0])) }
+        guard let limit = found.compactMap({ $0?.limit }).first else { return Sorted(verdict: verdict) }
+        guard let kept = pieces.kept(found.map { $0?.likeness ?? 0 }, limit: limit, endsWithOther: endsWithOther) else { return Sorted(verdict: verdict == .stranger ? .user : verdict) }
+        return kept.isEmpty ? alone() : Sorted(verdict: .user, kept: kept)
+    }
+
     func judge(_ samples: [Float]) -> SpeakerCheck.Verdict {
         guard let profile, !profile.samples.isEmpty else { return .sure }
         guard let heard = describe(samples) else { return .unclear }

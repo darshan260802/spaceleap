@@ -13,6 +13,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Claude Code is for local builds until Anthropic has said that a published app may use it.
+if [ "${CLAUDE_CODE:-}" = 1 ]; then plutil -insert OffersClaudeCode -bool true "$APP/Contents/Info.plist"; fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 cp -R Resources/Voice "$APP/Contents/Resources/Voice"

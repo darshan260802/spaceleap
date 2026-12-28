@@ -3,16 +3,23 @@ import Foundation
 import AssistantCore
 
 enum Connection: String, Codable, CaseIterable, Identifiable {
-    case chatGPT, openAI, anthropic
+    case chatGPT, claudeCode, openAI, anthropic
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .chatGPT: "ChatGPT plan"
+        case .claudeCode: "Claude Code"
         case .openAI: "OpenAI compatible"
         case .anthropic: "Anthropic compatible"
         }
     }
+
+    /// Those that can be chosen in this build.
+    static var offered: [Connection] { allCases.filter { $0 != .claudeCode || ClaudeCodeClient.isOffered } }
+
+    /// The others have a sign-in of their own.
+    var usesKey: Bool { self == .openAI || self == .anthropic }
 
     var secretName: String { "api-key-\(rawValue)" }
 }
@@ -64,6 +71,8 @@ struct VoiceSettings: Codable, Equatable {
     var onlyMe = false
     /// How closely a voice has to match the learned one.
     var strictness = SpeakerCheck.Strictness.balanced
+    /// How sure it must be that words were meant for it and not for somebody in the room.
+    var care = Addressed.Care.balanced
     /// How long to wait after the user goes quiet.
     var pace = Patience.natural
     var recogniser = Recogniser.apple
@@ -116,6 +125,7 @@ struct VoiceSettings: Codable, Equatable {
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
         strictness = (try? saved.decode(SpeakerCheck.Strictness.self, forKey: .strictness)) ?? .balanced
+        care = (try? saved.decode(Addressed.Care.self, forKey: .care)) ?? .balanced
         pace = (try? saved.decode(Patience.self, forKey: .pace)) ?? .natural
         recogniser = (try? saved.decode(Recogniser.self, forKey: .recogniser)) ?? .apple
         namesLanguage = (try? saved.decode(String.self, forKey: .namesLanguage)) ?? SpeechModel.usualSecond()
@@ -141,6 +151,7 @@ struct AppSettings: Codable, Equatable {
     var voice = VoiceSettings()
     var connection = Connection.chatGPT
     var chatGPT = ProviderConfig(kind: .chatGPT)
+    var claudeCode = ProviderConfig(kind: .claudeCode, model: "sonnet")
     var openAI = ProviderConfig(kind: .responses)
     var anthropic = ProviderConfig(kind: .anthropic)
     /// Thinking levels each connection accepted when last tested.
@@ -183,6 +194,8 @@ struct AppSettings: Codable, Equatable {
         read(.voice, into: &voice)
         read(.connection, into: &connection)
         read(.chatGPT, into: &chatGPT)
+        read(.claudeCode, into: &claudeCode)
+        if connection == .claudeCode, !ClaudeCodeClient.isOffered { connection = .chatGPT }
         read(.openAI, into: &openAI)
         read(.anthropic, into: &anthropic)
         read(.testedThinking, into: &testedThinking)
@@ -204,6 +217,7 @@ struct AppSettings: Codable, Equatable {
         get {
             switch connection {
             case .chatGPT: chatGPT
+            case .claudeCode: claudeCode
             case .openAI: openAI
             case .anthropic: anthropic
             }
@@ -211,6 +225,7 @@ struct AppSettings: Codable, Equatable {
         set {
             switch connection {
             case .chatGPT: chatGPT = newValue
+            case .claudeCode: claudeCode = newValue
             case .openAI: openAI = newValue
             case .anthropic: anthropic = newValue
             }

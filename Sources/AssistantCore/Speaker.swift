@@ -26,9 +26,16 @@ public enum SpeakerCheck {
         }
     }
 
+    /// The least likeness that counts as the user. `own` as in `judge`, nil for a microphone the voice wasn't learned on.
+    public static func least(for seconds: Double, own: Double?, strictness: Strictness) -> Double {
+        guard let own else { return limit(for: seconds) - strictness.ease }
+        let slack: Double = switch strictness { case .strict: 0.18; case .balanced: 0.26; case .relaxed: 0.34 }
+        return max(limit(for: seconds) - 0.12, own - slack - value(at: seconds, in: shortness.map { ($0.seconds, $0.less) }))
+    }
+
     public static func judge(likeness: Double, seconds: Double, strictness: Strictness = .strict) -> Verdict {
         guard seconds >= limits[0].seconds else { return .unclear }
-        let limit = limit(for: seconds) - strictness.ease
+        let limit = least(for: seconds, own: nil, strictness: strictness)
         if likeness < limit { return .stranger }
         return likeness >= limit + 0.1 && seconds >= 0.8 ? .sure : .user
     }
@@ -42,8 +49,7 @@ public enum SpeakerCheck {
     /// microphones lets them in. The user is more alike to themselves there as well, and a limit that hangs from that works on each.
     public static func judge(likeness: Double, seconds: Double, own: Double, strictness: Strictness) -> Verdict {
         guard seconds >= limits[0].seconds else { return .unclear }
-        let slack: Double = switch strictness { case .strict: 0.18; case .balanced: 0.26; case .relaxed: 0.34 }
-        let limit = max(limit(for: seconds) - 0.12, own - slack - value(at: seconds, in: shortness.map { ($0.seconds, $0.less) }))
+        let limit = least(for: seconds, own: own, strictness: strictness)
         if likeness < limit { return .stranger }
         return likeness >= limit + 0.08 && seconds >= 0.8 ? .sure : .user
     }
@@ -87,6 +93,16 @@ public struct PhraseBook: Sendable {
     }
 
     public mutating func remove(_ id: Int) { phrases.removeAll { $0.id == id } }
+
+    /// Everything but one phrase, which stays behind.
+    public mutating func take(except id: Int) -> String {
+        let rest = phrases.filter { $0.id == id }
+        phrases.removeAll { $0.id == id }
+        defer { phrases = rest }
+        return text
+    }
+
+    public func text(except id: Int) -> String { phrases.reduce("") { $1.id == id ? $0 : SpokenTurn.join($0, $1.words.text) } }
 
     public mutating func take() -> String {
         defer { phrases = [] }

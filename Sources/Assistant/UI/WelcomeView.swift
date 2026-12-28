@@ -6,7 +6,7 @@ struct WelcomeView: View {
     var openModelSettings: () -> Void
     var finish: () -> Void
 
-    private var hasModel: Bool { !(model.settings.connection == .chatGPT && model.planEmail == nil) && !model.settings.provider.model.isEmpty }
+    private var hasModel: Bool { !(model.settings.connection == .chatGPT && model.planEmail == nil) && !(model.settings.connection == .claudeCode && model.claude == nil) && !model.settings.provider.model.isEmpty }
 
     private var isReady: Bool { hasModel && model.permissions.allGranted }
 

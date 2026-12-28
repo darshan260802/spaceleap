@@ -2,6 +2,8 @@ import Foundation
 
 public enum ProviderKind: String, Codable, Sendable, CaseIterable {
     case responses, chatCompletions, anthropic, chatGPT
+    /// Claude Code on this Mac. Never reached over HTTP by Spaceleap itself.
+    case claudeCode
 }
 
 public enum Thinking: String, Codable, Sendable, CaseIterable {
@@ -27,7 +29,7 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
         set { fast = newValue ? true : nil }
     }
     /// Only OpenAI's own service is known to have it. Others may refuse the whole request.
-    public var offersFast: Bool { kind == .chatGPT || (kind != .anthropic && URL(string: baseURL)?.host() == "api.openai.com") }
+    public var offersFast: Bool { kind == .chatGPT || (![.anthropic, .claudeCode].contains(kind) && URL(string: baseURL)?.host() == "api.openai.com") }
 
     public init(kind: ProviderKind, baseURL: String? = nil, model: String = "", apiKeyHeader: String = "", thinking: Thinking = .automatic,
                 extraFields: String = "", imageWidth: Int = 1280, coordinates: CoordinateSpace = .pixels) {
@@ -71,16 +73,23 @@ extension ProviderKind {
         case .responses, .chatGPT: "Responses"
         case .chatCompletions: "Chat Completions"
         case .anthropic: "Messages"
+        case .claudeCode: "Claude Code"
         }
     }
 
-    public var defaultBaseURL: String { self == .anthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1" }
+    public var defaultBaseURL: String {
+        switch self {
+        case .anthropic: "https://api.anthropic.com/v1"
+        case .claudeCode: ""
+        default: "https://api.openai.com/v1"
+        }
+    }
 
     var path: String {
         switch self {
         case .responses, .chatGPT: "/responses"
         case .chatCompletions: "/chat/completions"
-        case .anthropic: "/messages"
+        case .anthropic, .claudeCode: "/messages"
         }
     }
 }
@@ -145,6 +154,7 @@ public enum RequestBuilder {
 
     public static func build(_ request: ModelRequest, config: ProviderConfig, secret: String) throws -> URLRequest {
         guard !config.model.isEmpty else { throw ProviderError("Choose a model in Settings.") }
+        guard config.kind != .claudeCode else { throw ProviderError("Claude Code isn't reached over the web.") }
         var body = body(for: request, config: config)
         let extra = config.extraFields.trimmingCharacters(in: .whitespacesAndNewlines)
         if !extra.isEmpty {
@@ -214,7 +224,7 @@ public enum RequestBuilder {
             if let effort { body["reasoning_effort"] = effort }
             return body
 
-        case .anthropic:
+        case .anthropic, .claudeCode:
             var content: [[String: Any]] = images.map {
                 ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0]]
             }
@@ -295,7 +305,7 @@ public struct StreamDecoder: Sendable {
             default: return .completed
             }
 
-        case .anthropic:
+        case .anthropic, .claudeCode:
             let delta = json["delta"] as? [String: Any]
             switch type {
             case "content_block_delta": return (delta?["text"] as? String).map(StreamUpdate.text)

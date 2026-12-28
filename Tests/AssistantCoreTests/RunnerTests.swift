@@ -214,6 +214,18 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(model.requests.count == 1)
     }
 
+    @Test func thinkingStartsWhileActingWaits() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["click e1\nexpect text \"yes\"\ndone \"end\"\n"]])
+        let runner = runner(desktop, model)
+        await runner.hold("pause")
+        let run = Task { await runner.run("t") }
+        try await until { model.lock.withLock { model.requests.count } == 1 }
+        #expect(await desktop.performed.isEmpty)
+        await runner.release("pause")
+        #expect(await run.value == .done("end"))
+        #expect(await desktop.performed.count == 1)
+    }
+
     @Test func doneNeedsProof() async {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\ndone \"early\"\n"], ["done \"seen\"\n"]])
         #expect(await runner(desktop, model).run("t") == .done("seen"))

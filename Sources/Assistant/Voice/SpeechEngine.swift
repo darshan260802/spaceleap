@@ -1,5 +1,6 @@
 import AVFoundation
 import AssistantCore
+import os
 import Speech
 
 /// What was said up to a pause long enough to act on.
@@ -15,6 +16,8 @@ struct SpokenWords: Sendable {
     var finished: Double?
     /// Only a thinking sound such as "umm", so more is probably on its way.
     var isHesitation = false
+    /// Might be the user, but sounded too little like them to act on by itself.
+    var isDoubtful = false
 }
 
 enum SpeechSignal: Sendable {
@@ -22,6 +25,8 @@ enum SpeechSignal: Sendable {
     /// Everything heard so far in this turn.
     case words(String)
     case turn(SpokenWords)
+    /// Whoever is speaking now isn't the user, so nobody has to wait for them.
+    case other
     case failed(String)
 }
 
@@ -53,8 +58,19 @@ actor SpeechEngine {
     private let dropsStrangers: Bool
     /// The spoken parts of the current phrase, for telling who is speaking.
     private var sound: [Float] = []
-    /// A phrase that is clearly somebody else's, so its words aren't shown.
+    /// The current phrase from its very start, and where in it somebody speaks.
+    private var recording: [Int16] = []
+    private var spoken: [Int] = []
+    /// A phrase in which somebody else is speaking right now, so its words aren't shown.
     private var muted = 0
+    /// The user has spoken in the current phrase.
+    private var hasUser = false
+    /// How much speech there was when it was last checked who is speaking.
+    private var checkedAt = 0
+    /// Somebody else was speaking when the last phrase was cut off, and most likely still is.
+    private var isOthersTurn = false
+    /// A finished request that waits, because somebody went on speaking.
+    private var held: SpokenWords?
     /// How sure it is that the user said all of this request.
     private var certainty = SpeakerCheck.Verdict.sure
     private var pending: [Int16] = []
@@ -158,6 +174,11 @@ actor SpeechEngine {
         pending = []
         lead = []
         sound = []
+        recording = []
+        spoken = []
+        muted = 0
+        held = nil
+        isOthersTurn = false
         carried = []
         carriesAll = false
         carriedSecond = ""
@@ -220,7 +241,9 @@ actor SpeechEngine {
             isOpen = true
             isFlushed = false
             phrase += 1
-            onSignal(.began)
+            // After a cut the other person usually goes on. Nobody is told until it turns out to be the user.
+            if isOthersTurn { muted = phrase } else { onSignal(.began) }
+            isOthersTurn = false
             if turns != nil {
                 if !(await continues()) { tone = [] }
                 tone += ModelPhrase.sound(lead)
@@ -230,16 +253,22 @@ actor SpeechEngine {
             await secondReader?.begin(phrase)
             await current?.send(lead, isSpeech: true)
             await secondReader?.send(lead)
+            recording = lead
+            spoken = []
+            hasUser = false
+            checkedAt = 0
             lead = []
             sound = []
             // The gate opened on the two frames before this one counted.
             spokenFor = 0.03
         }
-        if voice != nil, isOpen, isSpeech, sound.count < 80_000 {
-            let early = 22_400, before = sound.count
-            sound += heard
-            // An early look, so a stranger's words disappear from the pill while they are still talking.
-            if before < early, sound.count >= early, dropsStrangers, voice?.judge(sound) == .stranger { muted = phrase }
+        if voice != nil, isOpen {
+            if isSpeech {
+                spoken.append(recording.count)
+                sound += heard
+            }
+            recording += samples
+            if isSpeech, dropsStrangers { followSpeaker() }
         }
         if isOpen {
             if isSpeech { spokenFor += seconds }
@@ -255,10 +284,51 @@ actor SpeechEngine {
             let keep = Int(rate * 0.45)
             if lead.count > keep { lead.removeFirst(lead.count - keep) }
         }
-        if event == .ended {
-            isOpen = false
-            finishPhrase(await secondReader?.end(phrase))
+        // The user has stopped and somebody else goes on. The request is over, however long the other person talks.
+        let isCut = event != .ended && isOpen && hasUser && muted == phrase
+        if isCut {
+            gate = SpeechGate(pause: Self.pause)
+            loudness = VoiceGate(pause: Self.pause)
+            isOthersTurn = true
         }
+        if event == .ended || isCut {
+            isOpen = false
+            if event == .ended { isOthersTurn = false }
+            finishPhrase(await secondReader?.end(phrase), isCut: isCut)
+        }
+    }
+
+    /// Checks every 0.7 seconds of speech who is talking, so that others neither show up on the bar nor keep the user waiting.
+    private func followSpeaker() {
+        let span = Int(VoicePieces.window * VoicePrint.rate) - 1600
+        guard sound.count >= span, sound.count - checkedAt >= Int(0.7 * VoicePrint.rate) || checkedAt == 0, let voice else { return }
+        checkedAt = sound.count
+        guard let (likeness, limit) = voice.compare(Array(sound.suffix(span))) else { return }
+        switch VoicePieces.owner(likeness: likeness, limit: limit) {
+        case .user:
+            hasUser = true
+            if muted == phrase {
+                muted = 0
+                onSignal(.began)
+            }
+        case .doubtful: break
+        case .other:
+            guard muted != phrase else { return }
+            muted = phrase
+            // Their words go from the bar, the user's stay.
+            if !hasUser { onSignal(.words(Self.presentable(turn.text(except: phrase)))) }
+            onSignal(.other)
+            passOn()
+        }
+    }
+
+    /// A request that was finished before somebody else began to speak doesn't wait for them.
+    private func passOn() {
+        guard let words = held, muted == phrase else { return }
+        held = nil
+        _ = turn.take(except: phrase)
+        onSignal(.turn(words))
+        certainty = .sure
     }
 
     private func judge(_ heard: [Float], _ seconds: Double) -> (event: VoiceGate.Event?, isSpeech: Bool, quietFor: Double) {
@@ -289,13 +359,15 @@ actor SpeechEngine {
 
     private static func presentable(_ text: String) -> String { SpokenTidy.wantsExactWords(text) ? text : SpokenTidy.tidy(text) }
 
-    private func finishPhrase(_ other: Task<String, Never>?) {
+    private func finishPhrase(_ other: Task<String, Never>?, isCut: Bool = false) {
         guard let finished = current else { return }
         current = nil
-        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), spoken = sound
+        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), recording = recording, spoken = spoken, frame = detector == nil ? 320 : SpeechDetector.frame
         // A click or a cough. Small models make up words for those.
         let isTooShort = detector != nil && spokenFor < 0.12
         sound = []
+        self.recording = []
+        self.spoken = []
         let isHesitation = spokenFor > 0.15 && !isFlushed
         // On its own, next to the reading of the words, so it adds no wait.
         let sounded = Task.detached(priority: .userInitiated) { [turns, tone] in turns?.finished(tone) }
@@ -304,30 +376,64 @@ actor SpeechEngine {
             defer { unfinished -= 1 }
             await finish(finished, id)
             if isTooShort { turn.remove(id) }
-            let verdict = voice?.judge(spoken) ?? .sure
+            let sorted = await Task.detached(priority: .userInitiated) { [voice, dropsStrangers] in
+                let sound = ModelPhrase.sound(recording)
+                if dropsStrangers { return voice?.sort(sound, spoken: spoken, frame: frame, endsWithOther: isCut) }
+                return voice.map { .init(verdict: $0.judge(spoken.prefix(80_000 / frame).flatMap { sound[$0..<min($0 + frame, sound.count)] })) }
+            }.value ?? .init(verdict: .sure)
+            let verdict = sorted.verdict
             let isStop = VoiceIntent.read(turn.words(of: id), in: .working) == .stop
             // "Stop" works for anyone. Somebody else may be the one who sees that it is needed.
-            if verdict == .stranger, !isStop, dropsStrangers { turn.remove(id) }
+            var own: [Int16]?, doubted = ""
+            if dropsStrangers, !isStop {
+                if sorted.isDoubtful { doubted = turn.words(of: id) }
+                // Doubtful words still count when they go on with something the user has begun.
+                if verdict == .stranger, !sorted.isDoubtful || turn.text(except: id).isEmpty { turn.remove(id) }
+                else if verdict == .stranger { certainty = .unclear }
+                if let kept = sorted.kept {
+                    let audio = Self.join(kept, of: recording)
+                    own = audio
+                    if let words = await reread(audio, by: finished) { words.isEmpty ? turn.remove(id) : turn.replace(words, phrase: id) }
+                }
+            }
             if verdict == .stranger, !dropsStrangers { certainty = .stranger }
             if (verdict == .unclear && certainty != .stranger) || (verdict == .user && certainty == .sure) { certainty = verdict }
             var names = ""
-            if !isStop, let other {
+            if !isStop, own == nil, let other {
                 names = await other.value
                 let words = turn.words(of: id)
                 if !names.isEmpty, !words.isEmpty { turn.replace(await mix(words, names), phrase: id) }
             }
             let joins = await continues()
-            let whole = isStop ? nil : await wholeRequest(with: finished, id, joins: joins, names: names)
+            let whole = isStop ? nil : await wholeRequest(with: finished, id, joins: joins, names: names, own: own)
             // Speech that resumed in the meantime joins the same request.
-            guard id == phrase, setup != nil else { return }
+            guard setup != nil else { return }
+            let ended = await sounded.value
+            // Kept in case whoever speaks next turns out to be somebody else.
+            func words(_ text: String) -> SpokenWords {
+                SpokenWords(text: !joins && whole != nil ? whole! : text, whole: joins ? whole : nil, quietSince: quietSince,
+                            verdict: text.isEmpty && verdict == .stranger ? .stranger : certainty,
+                            finished: ended, isHesitation: text.isEmpty && isHesitation && verdict != .stranger)
+            }
+            func hold() {
+                let text = Self.presentable(turn.text(except: phrase))
+                guard !text.isEmpty else { return }
+                held = words(text)
+                passOn()
+            }
+            guard id == phrase else { return hold() }
             let patience = isFlushed ? 0 : turn.patience
             if patience > 0 { try? await Task.sleep(for: .seconds(patience)) }
-            guard id == phrase, setup != nil else { return }
-            var text = Self.presentable(turn.take())
-            if !joins, let whole { text = whole }
-            onSignal(.turn(SpokenWords(text: text, whole: joins ? whole : nil, quietSince: quietSince,
-                                       verdict: text.isEmpty && verdict == .stranger ? .stranger : certainty,
-                                       finished: await sounded.value, isHesitation: text.isEmpty && isHesitation && verdict != .stranger)))
+            guard setup != nil else { return }
+            guard id == phrase else { return hold() }
+            held = nil
+            var result = words(Self.presentable(turn.take()))
+            if result.text.isEmpty, !doubted.isEmpty {
+                result.text = Self.presentable(doubted)
+                result.verdict = .unclear
+                result.isDoubtful = true
+            }
+            onSignal(.turn(result))
             certainty = .sure
         }
     }
@@ -342,8 +448,23 @@ actor SpeechEngine {
         }
     }
 
+    /// The kept parts of a recording, with a short silence where something was taken out.
+    private static func join(_ parts: [Range<Int>], of recording: [Int16]) -> [Int16] {
+        parts.reduce(into: []) { $0 += ($0.isEmpty ? [] : [Int16](repeating: 0, count: 3200)) + recording[$1.clamped(to: recording.indices)] }
+    }
+
+    /// Reads the user's part of a phrase again without the others. Nil when that fails.
+    private func reread(_ audio: [Int16], by reader: any PhraseReader) async -> String? {
+        if reader is ModelPhrase, let words = try? await Transcriber.shared.request(ModelPhrase.sound(audio)) { return words }
+        let heard = OSAllocatedUnfairLock(initialState: SpokenTurn())
+        guard let setup, let apple = try? await ApplePhrase(setup, onWords: { words, isFinal, _ in heard.withLock { $0.update(words, isFinal: isFinal) } }) else { return nil }
+        apple.send(audio, isSpeech: true)
+        guard (try? await apple.finish()) != nil else { return nil }
+        return heard.withLock { $0.text }
+    }
+
     /// Pieces of a sentence are understood better together, so what came before a pause is read again with what came after.
-    private func wholeRequest(with reader: any PhraseReader, _ id: Int, joins: Bool, names: String) async -> String? {
+    private func wholeRequest(with reader: any PhraseReader, _ id: Int, joins: Bool, names: String, own: [Int16]?) async -> String? {
         let words = turn.words(of: id)
         // Nothing of it belongs to the request: noise, or somebody else.
         guard !words.isEmpty else { return nil }
@@ -352,7 +473,9 @@ actor SpeechEngine {
             carriesAll = false
             return nil
         }
-        let audio = await cohere.samples, startsRequest = turn.text == words && !joins
+        let audio: [Int16]
+        if let own { audio = own } else { audio = await cohere.samples }
+        let startsRequest = turn.text == words && !joins
         if startsRequest {
             carried = []
             carriedSecond = ""

@@ -56,7 +56,7 @@ import Observation
     private func receive(_ signal: SpeechSignal, _ phrases: [String], _ id: Int) {
         guard id == session else { return }
         switch signal {
-        case .began: break
+        case .began, .other: break
         case .words(let text):
             guard !hasHeard, WakePhrase.rest(of: text, after: phrases) != nil else { return }
             hasHeard = true

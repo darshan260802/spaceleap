@@ -12,16 +12,19 @@ struct ConnectionReport: Sendable, Equatable {
     var switchedTo: String?
 }
 
+/// Makes the client that suits a configuration.
+typealias ModelMaker = @Sendable (ProviderConfig) -> any ModelClient
+
 /// Checks streaming, image reading and which thinking levels a model accepts.
 enum ConnectionTester {
     /// Tries the settings as they are, then the other ways to reach the same model. Returns the settings that worked.
-    static func find(_ config: ProviderConfig, secret: @escaping @Sendable () async throws -> String) async throws -> (config: ProviderConfig, report: ConnectionReport) {
-        do { return (config, try await run(config, secret: secret)) }
+    static func find(_ config: ProviderConfig, _ make: @escaping ModelMaker) async throws -> (config: ProviderConfig, report: ConnectionReport) {
+        do { return (config, try await run(config, make)) }
         catch let first as ProviderError where first.mayWorkElsewhere {
             var telling: ProviderError?
             for other in config.alternatives {
                 do {
-                    var report = try await run(other, secret: secret)
+                    var report = try await run(other, make)
                     report.switchedTo = other.kind == config.kind ? "a different address" : other.kind.title
                     return (other, report)
                 } catch let error as ProviderError {
@@ -33,25 +36,26 @@ enum ConnectionTester {
         }
     }
 
-    static func run(_ config: ProviderConfig, secret: @escaping @Sendable () async throws -> String) async throws -> ConnectionReport {
+    static func run(_ config: ProviderConfig, _ make: @escaping ModelMaker) async throws -> ConnectionReport {
         var base = config
         base.thinking = .automatic
         let start = ContinuousClock.now
         var first: Duration?
         var reply = ""
         do {
-            for try await text in HTTPModelClient(config: base, secret: secret).stream(question) {
+            for try await text in make(base).stream(question) {
                 if first == nil { first = start.duration(to: .now) }
                 reply += text
             }
         } catch let error as ProviderError where error == .unannouncedEnd {
             // Nothing is acted on here, so a one-word reply without a formal end is fine.
         }
-        let accepted = await withTaskGroup(of: Thinking?.self) { group in
+        // Claude Code sorts out the levels itself, and each try would start another copy of it.
+        let accepted = config.kind == .claudeCode ? Set(Thinking.allCases) : await withTaskGroup(of: Thinking?.self) { group in
             for level in Thinking.allCases where level != .automatic {
                 var probe = config
                 probe.thinking = level
-                let client = HTTPModelClient(config: probe, secret: secret)
+                let client = make(probe)
                 group.addTask {
                     do {
                         for try await _ in client.stream(question) {}
@@ -70,11 +74,11 @@ enum ConnectionTester {
 
     /// Asks where a few rectangles are, once in each way of counting, and returns the way the model gets right.
     /// Nil when it answered none, `isExact` false when it missed them all by a lot.
-    static func pointing(_ config: ProviderConfig, quick: Thinking?, secret: @escaping @Sendable () async throws -> String) async -> (space: CoordinateSpace, isExact: Bool)? {
+    static func pointing(_ config: ProviderConfig, _ make: @escaping ModelMaker) async -> (space: CoordinateSpace, isExact: Bool)? {
         let image = picture(Pointing.size, back: CGColor(gray: 0.16, alpha: 1), Pointing.targets.map { (CGColor(red: $0.red, green: $0.green, blue: $0.blue, alpha: 1), $0.area) })
         let found = await withTaskGroup(of: (CoordinateSpace, Double)?.self) { group in
             for space in CoordinateSpace.allCases {
-                let client = HTTPModelClient(config: config, quick: quick, secret: secret)
+                let client = make(config)
                 group.addTask {
                     var reply = ""
                     do { for try await text in client.stream(Pointing.question(space, image: image)) { reply += text } }

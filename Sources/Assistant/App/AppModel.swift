@@ -33,6 +33,8 @@ enum TestState: Equatable {
             settings.save()
             if settings.shortcut != oldValue.shortcut { registerShortcut() }
             if settings.connection != oldValue.connection, settings.connection == .chatGPT, planEmail == nil { Task { await loadPlan() } }
+            if settings.connection != oldValue.connection, settings.connection == .claudeCode { Task { await loadClaude() } }
+            if oldValue.connection == .claudeCode, settings.connection != .claudeCode { Task { await ClaudeSessions.shared.forget() } }
             if settings.testKey != oldValue.testKey { testState = .idle }
             if settings.voice != oldValue.voice { voiceSettingsChanged(from: oldValue.voice) }
         }
@@ -42,6 +44,10 @@ enum TestState: Equatable {
     private(set) var planModels: [PlanModel] = []
     private(set) var planError: String?
     private(set) var isSigningIn = false
+    /// Who is signed in to Claude Code. Nil while unknown or signed out.
+    private(set) var claude: ClaudeCode.Account?
+    private(set) var claudeError: String?
+    private(set) var isAskingClaude = false
     private(set) var testState = TestState.idle
     private(set) var shortcutIsTaken = false
     var draft = ""
@@ -101,11 +107,16 @@ enum TestState: Equatable {
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
+    /// What was done for the request that just ended.
+    @ObservationIgnored private var lastSteps: [String] = []
     /// The words in names of apps and sites, in small letters.
     @ObservationIgnored private var knownNames: Set<String> = []
     /// False once a part of the request was typed.
     @ObservationIgnored private var isAllSpoken = false
     @ObservationIgnored private var pauseCheck: Task<Void, Never>?
+    /// Asks whether what was heard was meant for Spaceleap.
+    @ObservationIgnored private var meantCheck: Task<Void, Never>?
+    @ObservationIgnored private var lastRefusal = ContinuousClock.now - .seconds(60)
     /// When the user has been quiet for long enough that they are probably done.
     @ObservationIgnored private var actsAt = ContinuousClock.now
     /// What the last pause sounded like, and when it began.
@@ -127,6 +138,7 @@ enum TestState: Equatable {
         voice.onBegan = { [weak self] in self?.speechBegan() }
         voice.onTurn = { [weak self] in self?.heard($0) }
         voice.onWords = { [weak self] in self?.hearing($0) }
+        voice.onOther = { [weak self] in self?.otherSpeaks() }
         talkKey.onEvent = { [weak self] in self?.talked($0) }
         wake.onHeard = { [weak self] in self?.woken() }
         wake.onRequest = { [weak self] in self?.woken(with: $0) }
@@ -161,6 +173,7 @@ enum TestState: Equatable {
             TextReader.warmUp()
         }
         if settings.connection == .chatGPT { Task { await loadPlan() } }
+        if settings.connection == .claudeCode { Task { await loadClaude() } }
         // Earlier tasks already show which browser the user wants.
         if settings.browser.isEmpty, let named = learned.browser, let name = AppIndex.exactName(named) { settings.browser = name }
     }
@@ -173,6 +186,7 @@ enum TestState: Equatable {
     var blocker: String? {
         if !permissions.allGranted { return "\(Brand.name) needs two permissions before it can help." }
         if settings.connection == .chatGPT, planEmail == nil { return "Connect a model to get started." }
+        if settings.connection == .claudeCode, claude == nil { return isAskingClaude ? "Connecting to Claude Code…" : "Connect Claude Code in Settings to get started." }
         if settings.provider.model.isEmpty { return "Choose a model to get started." }
         return nil
     }
@@ -184,7 +198,8 @@ enum TestState: Equatable {
         measurePointing()
         let client = client()
         Task { await desktop.prepare() }
-        client.warmUp()
+        client.warmUp(for: prompt(isHeard: false).instructions)
+        if settings.voice.opening != .types { client.warmUp(for: Addressed.instructions) }
     }
 
     func launcherClosed() {
@@ -230,6 +245,7 @@ enum TestState: Equatable {
     /// Drops a run that hasn't done anything yet, because the user is still adding to the request.
     private func abandonRun() {
         run?.cancel()
+        meantCheck?.cancel()
         settleQuestions()
         takeover?.cancel()
         runner = nil
@@ -246,7 +262,7 @@ enum TestState: Equatable {
         rest?.cancel()
         clearDrawings(false)
         currentTask = task
-        earlier.removeAll { $0.time < .now - 600 }
+        earlier.removeAll { $0.time < .now - 1800 }
         closeWindows()
         KeyMap.shared.reload()
 
@@ -262,9 +278,9 @@ enum TestState: Equatable {
             ask: { [weak self] text in await self?.ask(text, id) }
         )
         hooks.own = { [weak self] action in await self?.perform(action) }
-        let runner = TaskRunner(desktop: desktop, model: client(), prompt: PromptBuilder(customInstructions: settings.customInstructions, coordinates: coordinates, isHeard: !isCertain, own: ownSettings),
+        let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
-                                earlier: earlier.suffix(6).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition)
+                                earlier: earlier.suffix(10).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition)
         self.runner = runner
         isThinking = true
         phase = .working(isListening ? "Listening" : "Looking at your screen")
@@ -286,6 +302,7 @@ enum TestState: Equatable {
             await desktop.configure(imageWidth: config.imageWidth, speed: speed, usesOwnPointer: ownPointer, hidden: hidden, browser: browser)
             await desktop.set(coordinates: coordinates)
             let outcome = await runner.run(task, plans: plans, corrected: corrected)
+            if id == runID { lastSteps = await runner.steps }
             if case .done(let text) = outcome, id == runID, settings.learnsTasks {
                 if let lesson = await runner.lesson(for: runner.request, summary: text) {
                     learned.add(lesson)
@@ -294,6 +311,10 @@ enum TestState: Equatable {
             }
             finish(outcome, id)
         }
+    }
+
+    private func prompt(isHeard: Bool) -> PromptBuilder {
+        PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, own: ownSettings)
     }
 
     /// What can be done for these words without asking the model.
@@ -352,6 +373,7 @@ enum TestState: Equatable {
 
     private func cleanUp() {
         takeover?.cancel()
+        meantCheck?.cancel()
         runner = nil
         run = nil
         stopWatchingIfIdle()
@@ -368,7 +390,9 @@ enum TestState: Equatable {
         let front = NSWorkspace.shared.frontmostApplication
         let place = front?.localizedName.map { " [in \($0)]" } ?? ""
         if let front, let url = front.bundleURL, AppIndex.browsers().contains(url) { lastBrowser = url.deletingPathExtension().lastPathComponent }
-        earlier.append((JournalEntry(currentTask, outcome + place), .now))
+        let steps = lastSteps.isEmpty ? "" : " [steps: \(lastSteps.joined(separator: "; "))]"
+        lastSteps = []
+        earlier.append((JournalEntry(currentTask, outcome + place + steps), .now))
         if earlier.count > 12 { earlier.removeFirst() }
     }
 
@@ -621,6 +645,14 @@ enum TestState: Equatable {
         Task { await runner?.hold("speaking") }
     }
 
+    /// Others may talk for as long as they like. The user's request goes on without waiting for them.
+    private func otherSpeaks() {
+        guard talk == .none else { return }
+        let runner = runner
+        Task { await runner?.release("speaking") }
+        confirmPause()
+    }
+
     /// `isDirect` when the words can only have been meant for Spaceleap.
     private func heard(_ words: SpokenWords, isDirect: Bool = false) {
         let isDirect = isDirect || talk != .none
@@ -630,7 +662,11 @@ enum TestState: Equatable {
         let text = words.text, verdict = words.verdict
         if verdict == .stranger {
             // Says so once, quietly, so the user knows why nothing happened if it got them wrong.
-            if !phase.isRunning { letPass(voiceProfile?.sample(for: Microphone.device.id) == nil ? "I don’t know your voice on this microphone yet" : "That wasn’t your voice") }
+            // In a busy room it would be said all the time, so not more than now and then.
+            if !phase.isRunning, lastRefusal.duration(to: .now) > .seconds(30) {
+                lastRefusal = .now
+                letPass(voiceProfile?.sample(for: Microphone.device.id) == nil ? "I don’t know your voice on this microphone yet" : "I heard someone else")
+            }
         } else { waitForSpeech() }
         if !text.isEmpty { metrics.record(.voice, since: words.quietSince) }
         let runner = runner
@@ -639,6 +675,11 @@ enum TestState: Equatable {
             if talk == .none { confirmPause() }
             // The key was let go and these were the last words.
             if talk == .closing { endTalk() }
+        }
+        // It may have been the user. Said on its own it stays up for a moment instead of vanishing, and nothing is done.
+        if words.isDoubtful, !spoken.isOpen {
+            if !phase.isRunning { letPass("Was that you? “\(text)”", for: .milliseconds(3500)) }
+            return
         }
         let situation: VoiceIntent.Situation = switch phase {
         // After a question, even a bare "yes" is an answer.
@@ -686,45 +727,79 @@ enum TestState: Equatable {
         if !spoken.isOpen { isMixed = false }
         var isAnswer = false
         if case .asking = phase { isAnswer = true }
-        let verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking)
+        let isOpen = phase.isRunning && spoken.isOpen
+        let verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty)
+        func pass(certain: Bool) { deliver(request, isSpoken: true, isCertain: certain, whole: isMixed ? nil : words.whole) }
         switch verdict {
         case .no where !isAnswer || request.split(separator: " ").count > 3:
             // The recording of an unfinished request now has these words in it.
             isMixed = true
             if !phase.isRunning { letPass(request) }
-        case .unsure where isWorking && !isAnswer:
+        case .unsure where isAnswer: pass(certain: false)
+        case .unsure where isWorking || isOpen:
             // The work goes on while the model decides. Only words meant for it may change the task.
-            let id = runID, client = client(), task = spoken.text
+            let id = runID, runner = runner
+            if isOpen { Task { await runner?.hold("meant") } }
             Task {
-                guard await Self.isMeant(request, task: task, client), id == runID, phase.isRunning else { return }
-                deliver(request, isSpoken: true)
+                // The rest of an unfinished sentence is more likely than not. While it works, a correction can be said again.
+                let isMeant = await isMeant(request, task: spoken.text) ?? isOpen
+                if id == runID, phase.isRunning {
+                    if isMeant { deliver(request, isSpoken: true, isCertain: false, whole: isOpen && !isMixed ? words.whole : nil) } else { isMixed = true }
+                }
+                await runner?.release("meant")
             }
-        default: deliver(request, isSpoken: true, isCertain: verdict == .yes, whole: isMixed ? nil : words.whole)
+        case .unsure:
+            // Reading the screen and thinking start now, and acting waits for the answer.
+            pass(certain: false)
+            let id = runID, runner = runner
+            guard phase.isRunning else { return }
+            meantCheck = Task {
+                await runner?.hold("meant")
+                let isMeant = await isMeant(request, task: "") ?? true
+                guard !Task.isCancelled, id == runID else { return }
+                if isMeant { await runner?.release("meant") } else { withdraw(request) }
+            }
+        default: pass(certain: verdict == .yes)
         }
     }
 
-    /// No answer in time counts as no: a disturbed task is worse than a correction that has to be said again.
-    private static func isMeant(_ words: String, task: String, _ client: HTTPModelClient) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
+    /// Whether the model thinks the words were meant for Spaceleap. Nil when it gave no answer in time.
+    private func isMeant(_ words: String, task: String) async -> Bool? {
+        let client = client(), least = settings.voice.care.least
+        let question = Addressed.question(words, task: task, recent: earlier.suffix(4).map { "\($0.entry.action) -> \($0.entry.outcome.prefix(80))" },
+                                          app: NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
+        return await withTaskGroup(of: Int?.self) { group in
             group.addTask {
                 var reply = ""
-                do { for try await text in client.stream(Addressed.question(words, task: task)) { reply += text } } catch { return false }
-                return Addressed.isYes(reply)
+                do { for try await text in client.stream(question) { reply += text } } catch { return nil }
+                return Addressed.score(reply)
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(6))
-                return false
+                return nil
             }
             defer { group.cancelAll() }
-            return await group.next() ?? false
+            return (await group.next() ?? nil).map { $0 >= least }
         }
     }
 
+    /// Drops a request that turned out to be talk between people. Nothing had been done for it yet.
+    private func withdraw(_ words: String) {
+        abandonRun()
+        takeover?.cancel()
+        spoken = SpokenRequest()
+        phase = .idle
+        letPass(words)
+        stopWatchingIfIdle()
+        restSoon()
+        waitForSpeech()
+    }
+
     /// Words that ask for nothing stay up for a moment, so it is clear they were heard.
-    private func letPass(_ text: String) {
+    private func letPass(_ text: String, for time: Duration = .milliseconds(1600)) {
         passing = text
         Task {
-            try? await Task.sleep(for: .milliseconds(1600))
+            try? await Task.sleep(for: time)
             if passing == text { passing = nil }
         }
     }
@@ -891,24 +966,31 @@ enum TestState: Equatable {
         return { key }
     }
 
-    private func client() -> HTTPModelClient {
-        HTTPModelClient(config: settings.provider, quick: quickLevel, secret: secret(for: settings.connection))
+    private func client() -> any ModelClient { maker(quick: quickLevel)(settings.provider) }
+
+    /// Makes clients for the chosen connection, for tests and comparisons that try several settings.
+    private func maker(quick: Thinking? = nil) -> ModelMaker {
+        let secret = secret(for: settings.connection)
+        return { config in
+            if config.kind == .claudeCode { return ClaudeCodeClient(config: config) }
+            return HTTPModelClient(config: config, quick: quick, secret: secret)
+        }
     }
 
-    func savedKey() -> String { settings.connection == .chatGPT ? "" : Secrets.string(settings.connection.secretName) }
+    func savedKey() -> String { !settings.connection.usesKey ? "" : Secrets.string(settings.connection.secretName) }
 
     func save(key: String, for connection: Connection) {
-        guard connection != .chatGPT else { return }
+        guard connection.usesKey else { return }
         do { try Secrets.write(Data(key.trimmingCharacters(in: .whitespacesAndNewlines).utf8), connection.secretName) }
         catch { testState = .failed(error.localizedDescription) }
     }
 
     func test() {
-        let config = settings.provider, key = settings.testKey, secret = secret(for: settings.connection)
+        let config = settings.provider, key = settings.testKey, make = maker()
         testState = .running
         Task {
             do {
-                let (working, report) = try await ConnectionTester.find(config, secret: secret)
+                let (working, report) = try await ConnectionTester.find(config, make)
                 guard settings.testKey == key else { return }
                 settings.provider.kind = working.kind
                 settings.provider.baseURL = working.baseURL
@@ -928,9 +1010,9 @@ enum TestState: Equatable {
         let key = settings.testKey
         guard again || (settings.pointing[key] == nil && !measured.contains(key)) else { return }
         measured.insert(key)
-        let config = settings.provider, secret = secret(for: settings.connection), quick = quickLevel
+        let config = settings.provider, make = maker(quick: quickLevel)
         Task {
-            guard let result = await ConnectionTester.pointing(config, quick: quick, secret: secret), settings.testKey == key else { return }
+            guard let result = await ConnectionTester.pointing(config, make), settings.testKey == key else { return }
             settings.pointing[key] = .init(space: result.space, isExact: result.isExact)
         }
     }
@@ -946,7 +1028,7 @@ enum TestState: Equatable {
     let drawingComparison = DrawingComparison()
 
     func compareDrawings() {
-        drawingComparison.start(settings.provider, name: settings.provider.model, quick: quickLevel, secret: secret(for: settings.connection))
+        drawingComparison.start(name: settings.provider.model, client: client())
     }
 
     // MARK: Comparing speeds
@@ -963,12 +1045,12 @@ enum TestState: Equatable {
         speedResults = []
         var config = settings.provider
         config.coordinates = settings.coordinates
-        let secret = secret(for: settings.connection)
+        let make = maker()
         let levels = thinkingChoices.filter { [.off, .low].contains($0) }
         Task {
             do {
                 let screen = try await desktop.snapshot(closeUp: nil, picture: .always, wide: false)
-                try await SpeedComparison.run(config, levels: levels.isEmpty ? [config.thinking] : levels, screen: screen, secret: secret) { results in
+                try await SpeedComparison.run(config, levels: levels.isEmpty ? [config.thinking] : levels, screen: screen, make) { results in
                     await MainActor.run { self.speedResults = results }
                 }
             } catch { speedError = (error as? CommandError)?.description ?? error.localizedDescription }
@@ -1019,6 +1101,36 @@ enum TestState: Equatable {
         } catch {
             planEmail = await auth.email
             planError = error.localizedDescription
+        }
+    }
+
+    // MARK: Claude Code
+
+    func loadClaude() async {
+        guard ClaudeCodeClient.isOffered, !isAskingClaude else { return }
+        isAskingClaude = true
+        defer { isAskingClaude = false }
+        do {
+            claude = ClaudeProgram.file == nil ? nil : try await ClaudeProgram.account()
+            claudeError = nil
+        } catch {
+            claude = nil
+            claudeError = error.localizedDescription
+        }
+    }
+
+    func signInToClaude() {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        claudeError = nil
+        signIn = Task {
+            do {
+                try await ClaudeProgram.signIn()
+                await loadClaude()
+                if claude == nil, claudeError == nil { claudeError = "Sign-in didn't finish. You can also run “claude auth login” in Terminal." }
+            } catch is CancellationError {
+            } catch { claudeError = error.localizedDescription }
+            isSigningIn = false
         }
     }
 
