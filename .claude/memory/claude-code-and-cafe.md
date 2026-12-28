@@ -41,3 +41,5 @@ Two people at exactly the same moment still can't be separated.
 - Models (1.7.1): never hard-coded. An `initialize` control request makes Claude Code list what the account can use, at no cost (14 on 2026-12-28, in 0.1 s). `overflow`
   marks earlier versions, and `supportsThinkingOff` says whether Instant exists: not for Haiku 5.5, Sonnet 5.5/5.6 or Opus 5.5/5.6, so the "thinking off" timings above
   were really their own quick setting. Fable is listed for Pro but needs paid usage credits; Claude Code's error says so.
+- Update check (1.7.1): the first look comes 4 s after opening, when a Mac that has just started is often still offline. Without an answer it now looks again after 10 s, 30 s,
+  2 min, 10 min and then hourly. The window appears only for a newer version that wasn't skipped. Checked with a local feed that came up late.

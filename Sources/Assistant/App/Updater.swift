@@ -47,14 +47,24 @@ struct UpdateSettings: Codable, Equatable {
 
     var isAvailable: Bool { feed != nil }
 
-    /// Looks shortly after opening, and then once a day.
+    /// Seconds to wait after the first look without an answer, the second, and so on.
+    private static let retries = [10, 30, 120, 600, 3600]
+
+    /// Looks shortly after opening, and then once a day. Right after the Mac starts there is often no connection yet, so a look that
+    /// got no answer is repeated soon instead of the next day. Only a new version is ever shown.
     func start() {
         guard isAvailable else { return }
         rounds = Task {
             try? await Task.sleep(for: .seconds(4))
+            var misses = 0
             while !Task.isCancelled {
-                if settings().checks { check(byHand: false) }
-                try? await Task.sleep(for: .seconds(24 * 3600))
+                if settings().checks {
+                    check(byHand: false)
+                    await work?.value
+                }
+                misses = state == .idle && settings().checks ? misses + 1 : 0
+                let pause = misses == 0 ? 24 * 3600 : Self.retries[min(misses, Self.retries.count) - 1]
+                try? await Task.sleep(for: .seconds(pause))
             }
         }
     }
