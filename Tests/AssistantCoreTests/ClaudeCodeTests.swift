@@ -42,6 +42,12 @@ import Testing
         #expect(throws: ProviderError.self) { try ClaudeCode.account(from: Data(#"{"loggedIn":true,"authMethod":"api_key"}"#.utf8)) }
     }
 
+    @Test func listsWhatClaudeCodeOffers() {
+        let line = #"{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus 5.6","supportsThinkingOff":false},{"value":"claude-opus-5","displayName":"Opus 5","overflow":true,"supportsThinkingOff":true}]}}}"#
+        #expect(ClaudeCode.models(in: Data(line.utf8)) == [.init(id: "opus", name: "Opus 5.6"), .init(id: "claude-opus-5", name: "Opus 5", isEarlier: true, canSkipThinking: true)])
+        #expect(ClaudeCode.models(in: Data(#"{"type":"system"}"#.utf8)) == nil)
+    }
+
     @Test func isNeverReachedOverTheWeb() {
         #expect(throws: ProviderError.self) { try RequestBuilder.build(ModelRequest(instructions: "", text: ""), config: ProviderConfig(kind: .claudeCode, model: "haiku"), secret: "") }
     }

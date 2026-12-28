@@ -4,7 +4,34 @@ import Foundation
 ///
 /// It only ever answers with text. Its own tools, plugins, hooks and settings are off, and every action is Spaceleap's.
 public enum ClaudeCode {
-    public static let models = [("haiku", "Haiku, quickest"), ("sonnet", "Sonnet"), ("opus", "Opus, most careful")]
+    /// A model the user's own Claude Code offers.
+    public struct Model: Sendable, Equatable, Identifiable {
+        /// "opus" always means the newest Opus, "claude-opus-5-5" that version for good.
+        public var id: String
+        public var name: String
+        /// Replaced by a newer one of its family.
+        public var isEarlier = false
+        /// The newest models always think a little.
+        public var canSkipThinking = false
+    }
+
+    /// Shown until Claude Code has said what it offers.
+    public static let usual = [Model(id: "opus", name: "Opus"), Model(id: "sonnet", name: "Sonnet"), Model(id: "haiku", name: "Haiku")]
+
+    /// Asks what there is. Nothing goes to a model, so it costs nothing.
+    public static let listing = (try? line(["type": "control_request", "request_id": "models", "request": ["subtype": "initialize"]])) ?? Data()
+
+    /// The models in one line of its answer. Nil when the line is about something else.
+    public static func models(in line: Data) -> [Model]? {
+        guard let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], json["type"] as? String == "control_response",
+              let answer = (json["response"] as? [String: Any])?["response"] as? [String: Any], let list = answer["models"] as? [[String: Any]] else { return nil }
+        return list.compactMap { entry in
+            // "Default" is one of the others under a second name.
+            guard let id = entry["value"] as? String, id != "default", let name = entry["displayName"] as? String else { return nil }
+            return Model(id: id, name: name, isEarlier: entry["overflow"] as? Bool == true, canSkipThinking: entry["supportsThinkingOff"] as? Bool == true)
+        }
+    }
+
     /// Judges whether words were meant for Spaceleap. Quick, and it was measured for this.
     public static let judge = "haiku"
 

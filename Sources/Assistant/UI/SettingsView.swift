@@ -701,8 +701,15 @@ private struct ClaudeSection: View {
                     Note(account.email)
                 }
                 Picker("Model", selection: $model.settings.claudeCode.model) {
-                    ForEach(ClaudeCode.models, id: \.0) { Text($0.1).tag($0.0) }
+                    let chosen = model.settings.claudeCode.model, all = model.claudeModels
+                    ForEach(all.filter { !$0.isEarlier }) { Text($0.name).tag($0.id) }
+                    if all.contains(where: \.isEarlier) {
+                        Section("Earlier versions") { ForEach(all.filter(\.isEarlier)) { Text($0.name).tag($0.id) } }
+                    }
+                    // Still chosen, although Claude Code no longer lists it.
+                    if !all.contains(where: { $0.id == chosen }) { Text(chosen).tag(chosen) }
                 }
+                .onChange(of: model.settings.claudeCode.model) { model.settleThinking() }
             } else if !isInstalled {
                 LabeledContent {
                     Button("Install…") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) }.buttonStyle(LauncherButton(isPrimary: true))
@@ -729,7 +736,7 @@ private struct ClaudeSection: View {
         } footer: {
             if model.claude == nil {
                 Note("You need a Claude plan that includes Claude Code, such as Pro or Max. Install Claude Code from Anthropic, sign in with that plan, and choose a model here. \(Brand.name) uses your own copy and brings none itself.")
-            } else { Note("Uses the limits of your Claude plan, the same ones as your own work in Claude Code. It remembers the conversation until it has been quiet for half an hour.") }
+            } else { Note("Uses the limits of your Claude plan, the same ones as your own work in Claude Code. It remembers the conversation until it has been quiet for half an hour. The models come from your Claude Code. Those at the top move to newer versions by themselves. Some, such as Fable, may need paid usage credits.") }
         }
         .task {
             if model.claude == nil { await model.loadClaude() }

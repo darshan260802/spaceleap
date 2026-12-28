@@ -47,6 +47,7 @@ enum TestState: Equatable {
     /// Who is signed in to Claude Code. Nil while unknown or signed out.
     private(set) var claude: ClaudeCode.Account?
     private(set) var claudeError: String?
+    private(set) var claudeModels = ClaudeCode.usual
     private(set) var isAskingClaude = false
     private(set) var testState = TestState.idle
     private(set) var shortcutIsTaken = false
@@ -1061,7 +1062,12 @@ enum TestState: Equatable {
 
     /// Until a test shows what a model accepts, every level can be tried. ChatGPT's own app uses the same ones.
     var thinkingChoices: [Thinking] {
-        settings.testedThinking[settings.testKey] ?? Thinking.allCases
+        if settings.connection == .claudeCode {
+            // Claude Code says so itself, which is surer than a test.
+            let canSkip = claudeModels.first { $0.id == settings.claudeCode.model }?.canSkipThinking ?? false
+            return Thinking.allCases.filter { $0 != .off || canSkip }
+        }
+        return settings.testedThinking[settings.testKey] ?? Thinking.allCases
     }
 
     // MARK: ChatGPT plan
@@ -1113,10 +1119,21 @@ enum TestState: Equatable {
         do {
             claude = ClaudeProgram.file == nil ? nil : try await ClaudeProgram.account()
             claudeError = nil
+            if claude != nil {
+                let found = await ClaudeProgram.models()
+                if !found.isEmpty { claudeModels = found }
+                settleThinking()
+            }
         } catch {
             claude = nil
             claudeError = error.localizedDescription
         }
+    }
+
+    /// A level the chosen model doesn't have would be shown as nothing at all.
+    func settleThinking() {
+        guard settings.connection == .claudeCode, !thinkingChoices.contains(settings.provider.thinking) else { return }
+        settings.provider.thinking = .automatic
     }
 
     func signInToClaude() {

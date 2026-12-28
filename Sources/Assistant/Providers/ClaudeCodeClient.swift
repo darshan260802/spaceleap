@@ -267,6 +267,38 @@ enum ClaudeProgram {
         try ClaudeCode.account(from: try await run(["auth", "status"], limit: 15))
     }
 
+    /// The models this account and this version of Claude Code offer, from Claude Code itself.
+    static func models() async -> [ClaudeCode.Model] {
+        guard let file, let folder = try? folder() else { return [] }
+        return await Task.detached {
+            let process = Process(), asked = Pipe(), answered = Pipe()
+            process.executableURL = file
+            process.arguments = ClaudeCode.arguments(model: ClaudeCode.judge, thinking: .low, instructions: "Reply with ok.")
+            process.environment = ClaudeCode.environment(ProcessInfo.processInfo.environment)
+            process.currentDirectoryURL = folder
+            process.standardInput = asked
+            process.standardOutput = answered
+            process.standardError = FileHandle.nullDevice
+            _ = fcntl(asked.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            guard (try? process.run()) != nil else { return [] }
+            defer { process.terminate() }
+            let stuck = DispatchWorkItem { process.terminate() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: stuck)
+            defer { stuck.cancel() }
+            guard (try? asked.fileHandleForWriting.write(contentsOf: ClaudeCode.listing)) != nil else { return [] }
+            var heard = Data()
+            while true {
+                let more = answered.fileHandleForReading.availableData
+                if more.isEmpty { return [] }
+                heard.append(more)
+                while let end = heard.firstIndex(of: 0x0A) {
+                    if let models = ClaudeCode.models(in: Data(heard[heard.startIndex..<end])) { return models }
+                    heard.removeSubrange(heard.startIndex...end)
+                }
+            }
+        }.value
+    }
+
     /// Claude Code opens the browser and finishes by itself.
     static func signIn() async throws { _ = try await run(["auth", "login"], limit: 300) }
 

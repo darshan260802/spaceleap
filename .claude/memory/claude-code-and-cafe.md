@@ -38,3 +38,6 @@ Two people at exactly the same moment still can't be separated.
 - Live check: remembered clicks before a stopped reply, Haiku and Sonnet. Not checked: reaching the plan's limit, signing in from the app.
 - Fixed on the way: a hold also kept the MODEL waiting, though the notes said it starts at the first pause. Now only acting waits.
 - Charging money, the licence and an Apple Developer account are for later (user, 2026-12-28). Don't bring them up again unasked.
+- Models (1.7.1): never hard-coded. An `initialize` control request makes Claude Code list what the account can use, at no cost (14 on 2026-12-28, in 0.1 s). `overflow`
+  marks earlier versions, and `supportsThinkingOff` says whether Instant exists: not for Haiku 5.5, Sonnet 5.5/5.6 or Opus 5.5/5.6, so the "thinking off" timings above
+  were really their own quick setting. Fable is listed for Pro but needs paid usage credits; Claude Code's error says so.
