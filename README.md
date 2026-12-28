@@ -108,6 +108,8 @@ Choose these under **Settings > Voice**:
 - **Only listen to me** learns your voice from three sentences. Do this once for each microphone you use, such as your headphones and your Mac:
   the same voice sounds different on each. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
   lock: voices can be alike, and anyone may still say the opening phrase or "Stop".
+- **Meant for Spaceleap** decides how sure it must be that you are talking to it and not to a friend or on a call: Relaxed, Balanced or Strict.
+  When your words don't make it clear, your AI model is asked. Saying "Spaceleap" or holding the talk key always counts.
 - **Approve steps by voice** lets you say "Go ahead" or "Send it" when Spaceleap asks. A plain "yes" isn't enough.
 
 ## Choose a model
