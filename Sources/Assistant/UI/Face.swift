@@ -5,8 +5,24 @@ enum Mood: Equatable {
     case idle, listening, typing, thinking, working, paused, asking, happy, sad
 }
 
+/// What goes on around the character. Asked for every frame, so it can follow things without anything else being redrawn.
+struct Surroundings {
+    /// Where it has reason to look, from the middle of its face: 1 is far to the right or down, -1 far to the left or up.
+    var target: CGVector?
+    /// It reads a reply aloud.
+    var isTalking = false
+    /// The pointer is on it.
+    var isTouched = false
+    /// Somebody who isn't the user is speaking.
+    var hearsOther = false
+    /// It draws on a canvas.
+    var isDrawing = false
+    /// It does everything without asking.
+    var isTrusted = false
+}
+
 /// The app's character: a small glowing world with a moon in orbit. The eyes say what it is paying attention to and
-/// the moon says how busy it is.
+/// the moon says how busy it is. How it moves is in FaceAnimator.
 struct Face: View {
     var mood: Mood = .idle
     /// Loudness of the user's voice, 0 to 1.
@@ -16,24 +32,28 @@ struct Face: View {
     var isPaused = false
     /// Changing this makes it leap once.
     var leaps = 0
+    /// Changing this pokes it.
+    var pokes = 0
+    var around: @MainActor () -> Surroundings = { Surroundings() }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalFaceState private var animator = FaceAnimator()
 
     var body: some View {
         TimelineView(.animation(minimumInterval: isCalm ? 1 / 30 : 1 / 60, paused: isPaused)) { context in
             Canvas { canvas, area in
-                let look = animator.step(to: mood, level: Double(level), at: context.date.timeIntervalSinceReferenceDate, still: reduceMotion)
+                let look = MainActor.assumeIsolated { animator.step(to: mood, level: Double(level), around: around(), at: context.date.timeIntervalSinceReferenceDate, still: reduceMotion) }
                 FaceArtist.draw(look, in: &canvas, size: min(area.width, area.height))
             }
         }
         .frame(width: size, height: size)
-        .onChange(of: leaps) { animator.leap() }
+        .onChange(of: leaps) { animator.play(.leap) }
+        .onChange(of: pokes) { animator.poke() }
         // It leaps in when it appears.
-        .onChange(of: isPaused) { _, paused in if !paused { animator.leap() } }
+        .onChange(of: isPaused) { _, paused in if !paused { animator.play(.leap) } }
         .accessibilityHidden(true)
     }
 
-    private var isCalm: Bool { [.idle, .paused, .typing, .asking].contains(mood) || (mood == .listening && level < 0.05) }
+    private var isCalm: Bool { [.idle, .paused, .typing].contains(mood) || (mood == .listening && level < 0.05) }
 }
 
 /// `@State` needs a compiler plugin that ships only with Xcode. This names the same property wrapper directly.
@@ -56,131 +76,24 @@ struct FacePose {
     var smile = 0.0, glow = 0.3
     /// How much larger one eye is than the other, for a curious look.
     var curious = 0.0
+    /// 1 closes the eyes softly, as in sleep.
+    var rest = 0.0
+    /// 0 to 1, for speech and surprise.
+    var mouthOpen = 0.0
+    /// The tip of the tongue, out while it concentrates.
+    var tongue = 0.0
+    var blush = 0.0
+    /// 1 turns the moon gold: it does everything without asking.
+    var goldMoon = 0.0
     var moonAngle = 0.6
-
-    fileprivate mutating func ease(to target: FacePose, by amount: Double) {
-        func blend(_ path: WritableKeyPath<FacePose, Double>) { self[keyPath: path] += (target[keyPath: path] - self[keyPath: path]) * amount }
-        for path: WritableKeyPath<FacePose, Double> in [\.eyeOpen, \.eyeSize, \.eyeArch, \.lookX, \.lookY, \.tilt, \.drop, \.scale, \.moonSpeed, \.moonReach, \.smile, \.glow, \.curious] {
-            blend(path)
-        }
-    }
-}
-
-/// Used only while drawing, on the main thread.
-final class FaceAnimator {
-    private var pose = FacePose()
-    private var last = 0.0
-    private var mood = Mood.idle
-    private var since = 0.0
-    private var nextBlink = 0.0
-    private var glance = (x: 0.0, y: 0.0, until: 0.0)
-    private var loudness = 0.0
-    private var leapStart: Double?
-    private var wantsLeap = true
-
-    func leap() { wantsLeap = true }
-
-    func step(to new: Mood, level: Double, at now: Double, still: Bool) -> FacePose {
-        let elapsed = last == 0 ? 0 : min(now - last, 0.1)
-        last = now
-        if new != mood { mood = new; since = now }
-        loudness += (level - loudness) * min(1, elapsed * (level > loudness ? 24 : 9))
-        // Joy and disappointment pass. The result stays readable beside the face.
-        let age = now - since
-        let shown: Mood = (mood == .happy && age > 2.6) || (mood == .sad && age > 5) ? .idle : mood
-
-        var target = Self.target(for: shown)
-        if still {
-            target.moonAngle = pose.moonAngle
-            pose = target
-            return pose
-        }
-        switch shown {
-        case .idle, .paused:
-            if now > glance.until {
-                let away = Double.random(in: 0...1) < 0.4
-                glance = (away ? .random(in: -0.6...0.6) : 0, away ? .random(in: -0.3...0.3) : 0, now + .random(in: 1.2...3.5))
-            }
-            target.lookX += glance.x
-            target.lookY += glance.y
-            target.drop += sin(now * 1.5) * 0.012
-        case .listening:
-            target.scale += loudness * 0.09
-            target.eyeSize += loudness * 0.16
-            target.glow += loudness * 0.6
-            target.moonReach += loudness * 0.08
-        case .thinking:
-            // The eyes follow the moon round.
-            target.lookX = cos(pose.moonAngle) * 0.85
-            target.lookY = -0.35 + sin(pose.moonAngle) * 0.4
-        case .working:
-            target.lookX = sin(now * 2.1) * 0.55
-        case .asking:
-            target.tilt += sin(now * 1.8) * 2.5
-        case .happy:
-            target.drop -= abs(sin(age * 7)) * 0.07 * max(0, 1 - age / 1.2)
-        case .sad, .typing: break
-        }
-        // Quick enough to feel alive, slow enough to be seen changing.
-        pose.ease(to: target, by: 1 - exp(-elapsed * 11))
-        pose.moonAngle = (pose.moonAngle + elapsed * pose.moonSpeed * 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi)
-
-        var result = pose
-        if wantsLeap { wantsLeap = false; leapStart = now }
-        if let start = leapStart { Self.leap(at: (now - start) / 0.62, &result); if now - start > 0.62 { leapStart = nil } }
-        if now > nextBlink + 0.16 { nextBlink = now + .random(in: 2.2...5.5) }
-        if now > nextBlink { result.eyeOpen *= abs(1 - (now - nextBlink) / 0.08) }
-        return result
-    }
-
-    /// Crouch, spring up, land softly. `time` runs from 0 to 1.
-    private static func leap(at time: Double, _ pose: inout FacePose) {
-        switch time {
-        case ..<0.2:
-            let crouch = sin(time / 0.2 * .pi / 2)
-            pose.stretch *= 1 - 0.16 * crouch
-            pose.drop += 0.035 * crouch
-        case ..<0.78:
-            let flight = (time - 0.2) / 0.58
-            pose.drop -= 0.13 * sin(flight * .pi) - 0.035 * (1 - flight)
-            pose.stretch *= 1 + 0.13 * cos(flight * .pi / 2)
-            pose.glow += 0.35 * sin(flight * .pi)
-            pose.lookY -= 0.5 * sin(flight * .pi)
-        case ..<1:
-            pose.stretch *= 1 - 0.1 * sin((time - 0.78) / 0.22 * .pi)
-        default: break
-        }
-    }
-
-    static func target(for mood: Mood) -> FacePose {
-        var pose = FacePose()
-        switch mood {
-        case .idle: pose.smile = 0.35
-        case .listening:
-            pose.eyeSize = 1.16; pose.glow = 0.5; pose.moonSpeed = 0.14; pose.lookY = -0.1; pose.smile = 0.2
-        case .typing:
-            pose.lookX = 0.8; pose.lookY = 0.15; pose.eyeOpen = 0.85; pose.moonSpeed = 0.1
-        case .thinking:
-            pose.moonSpeed = 0.85; pose.eyeOpen = 0.9; pose.tilt = -4; pose.glow = 0.45
-        case .working:
-            pose.moonSpeed = 0.45; pose.eyeOpen = 0.62; pose.eyeSize = 1.05; pose.smile = 0.15; pose.glow = 0.4
-        case .paused:
-            pose.eyeOpen = 0.42; pose.moonSpeed = 0.02; pose.glow = 0.12
-        case .asking:
-            pose.tilt = 11; pose.curious = 0.2; pose.lookX = 0.2; pose.lookY = -0.25; pose.moonSpeed = 0.05; pose.glow = 0.5
-        case .happy:
-            pose.eyeArch = 1; pose.smile = 1; pose.moonSpeed = 0.7; pose.glow = 0.75; pose.scale = 1.04
-        case .sad:
-            pose.eyeArch = -1; pose.smile = -0.8; pose.drop = 0.05; pose.moonSpeed = 0.03; pose.moonReach = 0.94; pose.glow = 0.1; pose.scale = 0.96
-        }
-        return pose
-    }
+    /// How far the world itself has turned.
+    var spin = 0.0
 }
 
 enum FaceArtist {
     private static let light = Color(red: 1, green: 0.8, blue: 0.7), body = Color(red: 0.95, green: 0.33, blue: 0.12)
     private static let shade = Color(red: 0.55, green: 0.16, blue: 0.05), dusk = Color(red: 0.17, green: 0.05, blue: 0.02), ink = Color(red: 0.09, green: 0.03, blue: 0.01)
-    private static let moon = Color(white: 0.92), moonShade = Color(white: 0.5)
+    private static let moonShade = Color(white: 0.5)
     private static let ringTilt = -22.0 * .pi / 180
 
     static func draw(_ pose: FacePose, in canvas: inout GraphicsContext, size: CGFloat) {
@@ -194,7 +107,7 @@ enum FaceArtist {
         shaped.translateBy(x: centre.x, y: centre.y)
         shaped.scaleBy(x: 1 / pose.stretch.squareRoot(), y: pose.stretch)
         shaped.translateBy(x: -centre.x, y: -centre.y)
-        world(shaped, centre, radius)
+        world(shaped, centre, radius, spin: pose.spin)
         var features = shaped
         features.translateBy(x: centre.x, y: centre.y)
         features.rotate(by: .degrees(pose.tilt))
@@ -213,7 +126,7 @@ enum FaceArtist {
                                                                  center: centre, startRadius: radius * 0.8, endRadius: reach))
     }
 
-    private static func world(_ canvas: GraphicsContext, _ centre: CGPoint, _ radius: CGFloat) {
+    private static func world(_ canvas: GraphicsContext, _ centre: CGPoint, _ radius: CGFloat, spin: Double) {
         let shape = circle(centre, radius)
         let lit = CGPoint(x: centre.x - radius * 0.42, y: centre.y - radius * 0.48)
         // Lit by one sun: bright on the near side, falling into night on the far one.
@@ -231,6 +144,14 @@ enum FaceArtist {
             band.addQuadCurve(to: point(1.1, height - 0.06), control: point(0, height + 0.24))
             surface.stroke(band, with: .color(shade.opacity(strength)), lineWidth: radius * width)
         }
+        // Two storms drift past as it turns. They are slow and faint: felt rather than seen.
+        for (start, height, width) in [(0.0, 0.52, 0.34), (3.4, -0.5, 0.24)] {
+            let turn = spin + start, across = sin(turn)
+            guard cos(turn) > 0 else { continue }
+            let place = CGPoint(x: centre.x + radius * (across * 0.86 * cos(ringTilt) - height * sin(ringTilt)), y: centre.y + radius * (across * 0.86 * sin(ringTilt) + height * cos(ringTilt)))
+            let wide = radius * width * max(0.25, cos(turn))
+            surface.fill(Path(ellipseIn: CGRect(x: place.x - wide / 2, y: place.y - radius * 0.06, width: wide, height: radius * 0.12)), with: .color(shade.opacity(0.4 * cos(turn))))
+        }
         surface.addFilter(.blur(radius: radius * 0.12))
         surface.fill(Path(ellipseIn: CGRect(x: centre.x - radius * 0.76, y: centre.y - radius * 0.84, width: radius * 0.72, height: radius * 0.4)), with: .color(.white.opacity(0.42)))
         // A thin line of starlight on the dark edge keeps it apart from the black behind.
@@ -243,37 +164,52 @@ enum FaceArtist {
         for side in [-1.0, 1.0] {
             let growth = pose.eyeSize * (1 + side * pose.curious)
             let width = radius * 0.27 * growth
-            let height = max(radius * 0.07, radius * 0.56 * growth * pose.eyeOpen)
             let centre = CGPoint(x: side * radius * 0.37 + shift.width, y: -radius * 0.04 + shift.height)
-            let arch = abs(pose.eyeArch)
+            // One shape at a time. The eye closes first and opens again as a smile or a lid, so the two are never seen together.
+            let arch = min(1, abs(pose.eyeArch)), rest = min(1, max(0, pose.rest)), closed = max(arch, rest)
 
-            if arch < 1 {
+            if closed < 0.5 {
+                let open = pose.eyeOpen * (1 - closed * 2), height = max(radius * 0.09, radius * 0.56 * growth * open)
                 let rect = CGRect(x: centre.x - width / 2, y: centre.y - height / 2, width: width, height: height)
-                canvas.fill(Path(roundedRect: rect, cornerRadius: min(width, height) / 2), with: .color(ink.opacity(1 - arch)))
+                canvas.fill(Path(roundedRect: rect, cornerRadius: min(width, height) / 2), with: .color(ink))
                 // A glint makes the eye look wet rather than painted on.
-                if pose.eyeOpen > 0.5 {
-                    canvas.fill(circle(CGPoint(x: centre.x - width * 0.14, y: centre.y - height * 0.24), width * 0.17), with: .color(.white.opacity(0.9 * (1 - arch))))
+                if open > 0.5 {
+                    canvas.fill(circle(CGPoint(x: centre.x - width * 0.14, y: centre.y - height * 0.24), width * 0.17), with: .color(.white.opacity(0.9)))
                 }
+                continue
             }
-            if arch > 0.02 {
-                let half = radius * 0.21, rise = radius * 0.26 * (pose.eyeArch > 0 ? 1 : -0.1)
-                let slope = pose.eyeArch < 0 ? side * radius * 0.1 : 0
-                var path = Path()
-                path.move(to: CGPoint(x: centre.x - half, y: centre.y + rise * 0.35 - slope))
-                path.addQuadCurve(to: CGPoint(x: centre.x + half, y: centre.y + rise * 0.35 + slope), control: CGPoint(x: centre.x, y: centre.y - rise * 1.3))
-                canvas.stroke(path, with: .color(ink.opacity(arch)), style: StrokeStyle(lineWidth: radius * 0.15, lineCap: .round))
-            }
+            // From a flat line to its full curve.
+            let bend = (closed - 0.5) * 2, half = radius * 0.2, isLid = rest > arch
+            let rise = radius * (isLid ? -0.13 : pose.eyeArch > 0 ? 0.26 : -0.03) * bend, slope = !isLid && pose.eyeArch < 0 ? side * radius * 0.1 * bend : 0
+            var path = Path()
+            path.move(to: CGPoint(x: centre.x - half, y: centre.y + rise * 0.35 - slope))
+            path.addQuadCurve(to: CGPoint(x: centre.x + half, y: centre.y + rise * 0.35 + slope), control: CGPoint(x: centre.x, y: centre.y - rise * 1.3))
+            canvas.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: radius * (isLid ? 0.11 : 0.15), lineCap: .round))
         }
     }
 
     private static func mouth(_ pose: FacePose, _ canvas: GraphicsContext, _ radius: CGFloat) {
+        let x = pose.lookX * radius * 0.12, y = radius * 0.46 + pose.lookY * radius * 0.08
+        if pose.blush > 0.02 {
+            var cheeks = canvas
+            cheeks.addFilter(.blur(radius: radius * 0.07))
+            for side in [-1.0, 1.0] { cheeks.fill(Path(ellipseIn: CGRect(x: side * radius * 0.6 + x - radius * 0.15, y: radius * 0.2, width: radius * 0.3, height: radius * 0.17)), with: .color(light.opacity(0.75 * min(1, pose.blush)))) }
+        }
+        if pose.mouthOpen > 0.06 {
+            let open = min(1, pose.mouthOpen), wide = radius * (0.17 + 0.1 * open + 0.1 * max(0, pose.smile)), tall = radius * 0.34 * open
+            canvas.fill(Path(ellipseIn: CGRect(x: x - wide / 2, y: y - tall * 0.3, width: wide, height: tall)), with: .color(ink))
+            return
+        }
         let strength = min(1, abs(pose.smile) * 1.6)
         guard strength > 0.05 else { return }
-        let x = pose.lookX * radius * 0.12, y = radius * 0.46 + pose.lookY * radius * 0.08
-        let half = radius * (0.12 + 0.1 * abs(pose.smile))
+        let half = radius * (0.12 + 0.1 * min(1, abs(pose.smile)))
         var path = Path()
         path.move(to: CGPoint(x: x - half, y: y))
         path.addQuadCurve(to: CGPoint(x: x + half, y: y), control: CGPoint(x: x, y: y + radius * 0.26 * pose.smile))
+        if pose.tongue > 0.05 {
+            let long = radius * 0.17 * min(1, pose.tongue)
+            canvas.fill(Path(roundedRect: CGRect(x: x + half * 0.15, y: y + radius * 0.02, width: radius * 0.15, height: long), cornerRadius: radius * 0.07), with: .color(light))
+        }
         canvas.stroke(path, with: .color(ink.opacity(strength)), style: StrokeStyle(lineWidth: radius * 0.095, lineCap: .round))
     }
 
@@ -284,6 +220,7 @@ enum FaceArtist {
             let x = cos(angle) * wide, y = sin(angle) * tall
             return CGPoint(x: centre.x + x * cos(ringTilt) - y * sin(ringTilt), y: centre.y + x * sin(ringTilt) + y * cos(ringTilt))
         }
+        let metal = min(1, max(0, pose.goldMoon)), moon = Color(red: 0.92 + 0.08 * metal, green: 0.92 - 0.13 * metal, blue: 0.92 - 0.6 * metal)
         // A trail fades out behind the moon and grows longer with speed.
         let length = min(2.4, 0.5 + pose.moonSpeed * 2.4), pieces = 22
         for index in 0..<pieces {
@@ -297,7 +234,7 @@ enum FaceArtist {
         guard (sin(pose.moonAngle) >= 0) == isFront else { return }
         // Slightly larger when nearer.
         let near = size * (0.055 + 0.012 * sin(pose.moonAngle)), place = point(pose.moonAngle)
-        canvas.fill(circle(place, near), with: .radialGradient(Gradient(colors: [.white, moon, moonShade]), center: CGPoint(x: place.x - near * 0.4, y: place.y - near * 0.4),
+        canvas.fill(circle(place, near), with: .radialGradient(Gradient(colors: [.white, moon, metal > 0.5 ? Color(red: 0.6, green: 0.4, blue: 0.08) : moonShade]), center: CGPoint(x: place.x - near * 0.4, y: place.y - near * 0.4),
                                                                startRadius: 0, endRadius: near * 2.1))
     }
 }

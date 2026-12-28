@@ -39,6 +39,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         model.showSettingsPage = { [weak self] in self?.showSettings($0) }
         model.updater.onFound = { [weak self] in self?.showUpdate() }
         model.clearDrawings = { [weak self] all in all ? self?.ink.clear() : self?.ink.clearPassing() }
+        model.ownPointer = { [weak self] in self?.cursor.spot }
         model.drawings = { [weak self] in self?.ink.drawings ?? [] }
         model.hasLastingDrawings = { [weak self] in self?.ink.hasLasting ?? false }
         ink.isBusy = { [weak self] in self?.model.phase.isRunning ?? false }

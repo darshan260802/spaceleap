@@ -33,6 +33,9 @@ import AppKit
 
     func press() { art.press() }
 
+    /// Nil while it isn't shown.
+    var spot: CGPoint? { panel?.isVisible == true ? place : nil }
+
     func hide() {
         fading?.cancel()
         guard let panel, panel.isVisible else { return }

@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor final class LauncherPanel: NSPanel, NSWindowDelegate {
     private let model: AppModel
     private var host: NSHostingView<LauncherView>!
+    /// The one bar there is, for finding out where its character sits.
+    static weak var shared: LauncherPanel?
     /// Out of the way of something it covers.
     private var isAside = false
     private static let gap: CGFloat = 28
@@ -12,6 +14,7 @@ import SwiftUI
     init(model: AppModel) {
         self.model = model
         super.init(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        Self.shared = self
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
@@ -72,6 +75,7 @@ import SwiftUI
     func dismiss() {
         guard !model.phase.isRunning else { return giveBackKeyboard() }
         orderOut(nil)
+        model.barClosed()
         model.launcherClosed()
     }
 
@@ -91,7 +95,10 @@ import SwiftUI
         case .asking:
             makeKeyAndOrderFront(nil)
             NotificationCenter.default.post(name: .focusLauncher, object: nil)
-        case .idle: if !model.isListening { orderOut(nil) }
+        case .idle:
+            guard !model.isListening else { break }
+            orderOut(nil)
+            model.barClosed()
         default: break
         }
     }

@@ -110,6 +110,8 @@ Choose these under **Settings > Voice**:
   lock: voices can be alike, and anyone may still say the opening phrase or "Stop".
 - **Meant for Spaceleap** decides how sure it must be that you are talking to it and not to a friend or on a call: Relaxed, Balanced or Strict.
   When your words don't make it clear, your AI model is asked. Saying "Spaceleap" or holding the talk key always counts.
+- **Allow everything** for a short while: point at the bar and hold the shield for a second. Spaceleap then no longer asks before it sends, buys or
+  deletes, until the bar closes or you press Esc twice. The moon is gold meanwhile. To always allow it, see **Settings > Control**.
 - **Approve steps by voice** lets you say "Go ahead" or "Send it" when Spaceleap asks. A plain "yes" isn't enough.
 
 ## Choose a model

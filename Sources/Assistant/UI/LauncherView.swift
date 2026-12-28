@@ -16,6 +16,7 @@ struct LauncherView: View {
     @LocalState private var isUnderPointer = false
     @LocalState private var trace = VoiceTrace()
     @LocalState private var isFree = false
+    @LocalState private var isOnFace = false
     @LocalState private var shake: CGFloat = 0
 
     init(model: AppModel, isTyping: Bool = false, dismiss: @escaping () -> Void, takeKeyboard: @escaping () -> Void, giveBackKeyboard: @escaping () -> Void,
@@ -33,7 +34,10 @@ struct LauncherView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Face(mood: mood, level: level, size: 46, isPaused: !model.isOnScreen, leaps: model.leaps)
+            Face(mood: mood, level: level, size: 46, isPaused: !model.isOnScreen, leaps: model.leaps, pokes: model.pokes) { surroundings }
+                .contentShape(.circle)
+                .onHover { isOnFace = $0 }
+                .onTapGesture { model.poke() }
             ZStack(alignment: .leading) {
                 if isTyping { field.transition(.move(edge: .trailing).combined(with: .opacity)) }
                 else { message.transition(.opacity) }
@@ -72,6 +76,19 @@ struct LauncherView: View {
     }
 
     // MARK: Face
+
+    private var surroundings: Surroundings {
+        var around = Surroundings(isTalking: model.isTalking, isTouched: isOnFace, hearsOther: model.voice.hearsOther, isTrusted: model.allowsEverything)
+        if case .working(let step) = model.phase, step.hasPrefix("Drawing in") { around.isDrawing = true }
+        if let bar = LauncherPanel.shared?.frame, let main = NSScreen.screens.first {
+            // Its own pointer while it works, the user's otherwise.
+            let seen = model.phase.isRunning ? model.ownPointer() : nil, mouse = NSEvent.mouseLocation
+            let place = seen.map { CGPoint(x: $0.x, y: main.frame.maxY - $0.y) } ?? mouse
+            let way = CGVector(dx: place.x - (bar.minX + 47), dy: bar.midY - place.y), far = max(1, hypot(way.dx, way.dy)), pull = min(1, far / 160)
+            around.target = CGVector(dx: way.dx / far * pull, dy: way.dy / far * pull)
+        }
+        return around
+    }
 
     private var mood: Mood {
         if isTyping { return .typing }
@@ -205,10 +222,14 @@ struct LauncherView: View {
                 }
                 micButton
             }
+            if isUnderPointer || isConfirming || model.allowsEverything {
+                TrustButton(isOn: model.allowsEverything, isAlways: model.settings.allowsEverything, allow: model.allowForNow, ask: model.askAgain).transition(.opacity)
+            }
             if model.phase.isRunning { round("Stop (press Esc twice)", "stop.fill", size: 11) { model.stop() } }
             else if case .finished = model.phase, !isTyping { round("Close", "xmark", size: 12, action: dismiss) }
         }
         .fixedSize()
+        .animation(.easeOut(duration: 0.18), value: isUnderPointer)
     }
 
     private func round(_ title: String, _ icon: String, size: CGFloat = 14, action: @escaping () -> Void) -> some View {
@@ -249,5 +270,44 @@ private struct SendStyle: ButtonStyle {
             .background(isEnabled ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.primary.opacity(0.1)), in: .circle)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(.circle)
+    }
+}
+
+/// Held for a second, it allows everything until the bar closes. One click takes that back. A click alone never allows anything.
+private struct TrustButton: View {
+    static let hold = 1.2
+    var isOn: Bool
+    /// Set in Settings, so only changed there.
+    var isAlways: Bool
+    var allow: () -> Void
+    var ask: () -> Void
+    @LocalState private var isHeld = false
+    /// The press that switched it on must not switch it off again when it ends.
+    @LocalState private var hasJustAllowed = false
+
+    var body: some View {
+        Image(systemName: isOn ? "lock.open.fill" : "checkmark.shield").font(.system(size: 14, weight: .medium))
+            .foregroundStyle(isOn ? Theme.warning : .white)
+            .frame(width: 32, height: 32)
+            .background(.primary.opacity(0.1), in: .circle)
+            .overlay {
+                Circle().trim(from: 0, to: isHeld || isOn ? 1 : 0).stroke(Theme.warning, style: .init(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(1)
+            }
+            .scaleEffect(isHeld ? 0.94 : 1)
+            .contentShape(.circle)
+            .onLongPressGesture(minimumDuration: Self.hold) {
+                guard !isOn else { return }
+                hasJustAllowed = true
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                allow()
+            } onPressingChanged: { pressed in
+                if pressed { hasJustAllowed = false }
+                if isOn, !pressed, !isAlways { if hasJustAllowed { hasJustAllowed = false } else { ask() } }
+                withAnimation(pressed && !isOn ? .linear(duration: Self.hold) : .easeOut(duration: 0.2)) { isHeld = pressed && !isOn }
+            }
+            .help(isAlways ? "Allows everything. Change this in Settings, Control." : isOn ? "Allows everything until the bar closes. Click to be asked again." : "Hold to allow everything until the bar closes")
+            .accessibilityElement().accessibilityLabel("Allow everything until the bar closes").accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isButton)
+            .accessibilityAction { if isOn { if !isAlways { ask() } } else { allow() } }
     }
 }

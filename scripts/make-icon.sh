@@ -18,7 +18,7 @@ MainActor.assumeIsolated {
 }
 SWIFT
 mkdir "$WORK/AppIcon.iconset"
-swiftc -swift-version 6 -target arm64-apple-macos26.0 Sources/Assistant/UI/Face.swift Sources/Assistant/UI/Starlight.swift "$WORK/main.swift" -o "$WORK/icon"
+swiftc -swift-version 6 -target arm64-apple-macos26.0 Sources/Assistant/UI/Face.swift Sources/Assistant/UI/FaceAnimator.swift Sources/Assistant/UI/Starlight.swift "$WORK/main.swift" -o "$WORK/icon"
 "$WORK/icon" "$WORK/AppIcon.iconset"
 iconutil -c icns "$WORK/AppIcon.iconset" -o Resources/AppIcon.icns
 echo "Updated Resources/AppIcon.icns"

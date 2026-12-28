@@ -792,6 +792,16 @@ private struct ControlPage: View {
         } footer: { Note("\(model.settings.usesOwnPointer ? "Click" : "Move the mouse") or type in another app to take over. \(Brand.name) carries on after you pause.") }
 
         Section {
+            Toggle(isOn: $model.settings.allowsEverything) {
+                Text("Allow everything without asking")
+                Note(model.settings.allowsEverything ? "\(Brand.name) sends, buys, deletes and installs without asking you first. A mistake or a misleading page can’t be stopped in time." : "Leaves out the question before sending, buying, deleting, installing and sharing.")
+            }
+            .tint(Theme.warning)
+        } header: { Text("Asking first").font(.ui(13, .semibold)) } footer: {
+            Note("For a short while only: point at the bar and hold the shield for a second. It lasts until the bar closes or you press Esc twice, and the moon turns gold meanwhile. Passwords, the apps below and \(Brand.name)’s own protections stay as they are.")
+        }
+
+        Section {
             ForEach(model.settings.blockedApps) { app in
                 LabeledContent(app.name) {
                     Button("Remove \(app.name)", systemImage: "minus.circle") { model.settings.blockedApps.removeAll { $0 == app } }

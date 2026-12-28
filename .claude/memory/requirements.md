@@ -184,3 +184,13 @@ describe the window, after a failure, for visual requests, or when the model say
 - `log` is a zsh builtin: use /usr/bin/log. CFNetwork's "summary for task" lines show how long each model request took.
 - Earlier requests stay OUT of the drawing tool (a test guards that: a piano once became an old YouTube search).
 - Deciding where to draw, live with a pretend Photopea: 51 of 51 finished cases right (Sonnet 7, Haiku the rest).
+
+## Allow everything, and the livelier character (2026-12-28, 1.8.0)
+- Asked for: a setting, and a hold on the bar (like the move handle) that allows sending, deleting and so on for as long as the bar is open.
+- Shield button on the bar, shown under the pointer, while a step waits for approval, and while it is on. Hold 1.2 s = on, click = off. Ends when the bar closes and on Esc Esc.
+  The setting is in Settings > Control, off by default. Never reachable by a request (not in OwnControl), since text on a page could ask for it. Blocked apps, passwords and
+  loosening Spaceleap's own protections (`confirmOwn`) still ask or refuse.
+- Character: FaceAnimator.swift. Mood sets a pose, springs carry it there, gestures play on top. It looks at the pointer, or at its own while it works; nods when the user pauses;
+  looks away while somebody else speaks; changes sides during long thoughts; tongue out while drawing on a canvas; mouth moves with spoken replies; dozes after 40 s; giggles when
+  clicked, dizzy after four clicks in 3 s; gold moon while everything is allowed. Reduce Motion: moods only.
+- The websites and film still have the earlier character (js/face.js).

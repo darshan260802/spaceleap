@@ -69,6 +69,14 @@ enum TestState: Equatable {
     private(set) var passing: String?
     /// Whether any part of the pill can be seen.
     var isOnScreen = false
+    /// The user held the shield: nothing is asked until the bar closes.
+    private(set) var allowsForNow = false
+    var allowsEverything: Bool { settings.allowsEverything || allowsForNow }
+    /// Goes up each time the user pokes the character.
+    private(set) var pokes = 0
+    /// Where Spaceleap points at the moment, with a top-left origin.
+    @ObservationIgnored var ownPointer: () -> CGPoint? = { nil }
+    var isTalking: Bool { speaker.isSpeaking }
     /// Goes up with every step taken, which makes the character leap.
     private(set) var leaps = 0
     /// True while the model is being waited for, as opposed to something being done.
@@ -134,6 +142,8 @@ enum TestState: Equatable {
     /// Models whose pointing was checked since the app opened.
     @ObservationIgnored private var measured: Set<String> = []
     @ObservationIgnored private var confirmation: CheckedContinuation<Bool, Never>?
+    /// The question on the bar is about loosening one of its own protections.
+    @ObservationIgnored private var asksAboutItself = false
     @ObservationIgnored private var question: CheckedContinuation<String?, Never>?
 
     init(hooks: DesktopHooks) {
@@ -277,9 +287,14 @@ enum TestState: Equatable {
         let id = runID
         var hooks = RunnerHooks(
             event: { [weak self] event in await self?.show(event, id) },
-            confirm: { [weak self] reason in await self?.confirm(reason, id) ?? false },
+            confirm: { [weak self] reason in
+                guard let self else { return false }
+                if await allowsEverything { return true }
+                return await confirm(reason, id)
+            },
             ask: { [weak self] text in await self?.ask(text, id) }
         )
+        hooks.confirmOwn = { [weak self] reason in await self?.confirm(reason, id) ?? false }
         hooks.own = { [weak self] action in await self?.perform(action) }
         let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
@@ -328,8 +343,34 @@ enum TestState: Equatable {
         return plans
     }
 
+    /// Held long enough on purpose. Whatever is being asked right now is allowed too.
+    func allowForNow() {
+        guard !allowsForNow else { return }
+        allowsForNow = true
+        leaps += 1
+        if case .confirming = phase, !asksAboutItself { decide(true) } else if !phase.isRunning { letPass("I won’t ask until you close me", for: .milliseconds(2600)) }
+    }
+
+    func askAgain() {
+        guard allowsForNow else { return }
+        allowsForNow = false
+        if !phase.isRunning { letPass("I’ll ask first again", for: .milliseconds(1800)) }
+    }
+
+    /// The bar is gone, and what was allowed for as long as it was open goes with it.
+    func barClosed() { allowsForNow = false }
+
+    func poke() {
+        pokes += 1
+        guard phase == .idle, voice.words.isEmpty else { return }
+        let words = ["Hi! Where to?", "That tickles!", "I’m all yours", "Again? Fine by me"]
+        letPass(words[(pokes - 1) % words.count])
+    }
+
     /// Everything ends at once: actions, listening and speaking.
     func stopAll() {
+        // The way out for when something goes wrong, so from here on it asks again.
+        allowsForNow = false
         stopListening()
         let wasRunning = phase.isRunning
         stop()
@@ -916,6 +957,7 @@ enum TestState: Equatable {
         guard id == runID else { return false }
         return await withCheckedContinuation {
             confirmation = $0
+            asksAboutItself = reason.hasPrefix("Set “")
             hint = settings.voice.approvesByVoice ? isAnswerable() : nil
             phase = .confirming(reason)
             reply("\(reason)?")

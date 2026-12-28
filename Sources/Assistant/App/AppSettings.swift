@@ -168,6 +168,8 @@ struct AppSettings: Codable, Equatable {
     var usesOwnPointer = true
     /// Minutes the model may think before its first word. 0 for as long as it likes.
     var thinkingLimit = 0
+    /// Never asks before sending, buying or deleting. Only the user's own hand can set it, never a request.
+    var allowsEverything = false
     var customInstructions = ""
     var learnsTasks = true
     /// The browser for new pages. Empty uses the Mac's default.
@@ -203,6 +205,7 @@ struct AppSettings: Codable, Equatable {
         read(.usesOwnPointer, into: &usesOwnPointer)
         read(.barPlace, into: &barPlace)
         read(.thinkingLimit, into: &thinkingLimit)
+        read(.allowsEverything, into: &allowsEverything)
         read(.customInstructions, into: &customInstructions)
         read(.learnsTasks, into: &learnsTasks)
         read(.browser, into: &browser)

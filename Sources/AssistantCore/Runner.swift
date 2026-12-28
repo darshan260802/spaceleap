@@ -43,6 +43,8 @@ public struct RunnerHooks: Sendable {
     public var event: @Sendable (RunnerEvent) async -> Void
     public var confirm: @Sendable (String) async -> Bool
     public var ask: @Sendable (String) async -> String?
+    /// Asks before Spaceleap loosens one of its own protections. That stays a question even when everything else is allowed.
+    public var confirmOwn: @Sendable (String) async -> Bool
     /// Does something about Spaceleap itself. Returns what went wrong, or nil.
     public var own: @Sendable (OwnAction) async -> String? = { _ in "this can't be changed here" }
 
@@ -50,6 +52,7 @@ public struct RunnerHooks: Sendable {
                 ask: @escaping @Sendable (String) async -> String?) {
         self.event = event
         self.confirm = confirm
+        confirmOwn = confirm
         self.ask = ask
     }
 }
@@ -528,7 +531,7 @@ public actor TaskRunner {
                 action = .set(name, found.value)
                 if found.setting.guarded.contains(found.value) {
                     guard replyEnded else { return .hold }
-                    guard await hooks.confirm("Set “\(found.setting.about)” to \(found.value)") else {
+                    guard await hooks.confirmOwn("Set “\(found.setting.about)” to \(found.value)") else {
                         try Task.checkCancellation()
                         journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
                         progressed = true
