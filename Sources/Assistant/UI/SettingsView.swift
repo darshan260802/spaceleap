@@ -3,13 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "General", voice = "Voice", model = "Model", control = "Control", privacy = "Privacy"
+    case general = "General", voice = "Voice", memory = "Memory", model = "Model", control = "Control", privacy = "Privacy"
     var id: String { rawValue }
 
     var icon: String {
         switch self {
         case .general: "gearshape"
         case .voice: "waveform"
+        case .memory: "brain"
         case .model: "sparkle"
         case .control: "cursorarrow"
         case .privacy: "hand.raised"
@@ -46,6 +47,7 @@ struct SettingsView: View {
                 switch page {
                 case .general: GeneralPage(model: model)
                 case .voice: VoicePage(model: model)
+                case .memory: MemoryPage(model: model)
                 case .model: ModelPage(model: model)
                 case .control: ControlPage(model: model)
                 case .privacy: PrivacyPage(model: model)
@@ -61,7 +63,7 @@ struct SettingsView: View {
     }
 }
 
-private struct Note: View {
+struct Note: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(.ui(12)).foregroundStyle(.secondary) }
@@ -113,24 +115,6 @@ private struct GeneralPage: View {
         }
 
         Section { PermissionRows(permissions: model.permissions) } header: { Text("Permissions").font(.ui(13, .semibold)) }
-
-        Section {
-            Toggle("Remember how tasks were done", isOn: $model.settings.learnsTasks).tint(Theme.track)
-            if let note = model.learned.note { Note(note) }
-            if !model.learned.lessons.isEmpty {
-                DisclosureGroup("\(model.learned.lessons.count) learned") {
-                    ForEach(model.learned.lessons.reversed()) { lesson in
-                        LabeledContent(lesson.title) {
-                            Button("Forget \(lesson.title)", systemImage: "minus.circle") { model.learned.forget(lesson.id) }
-                                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-                        }
-                    }
-                    Button("Forget All") { model.learned.forgetAll() }
-                }
-            }
-        } header: { Text("Learned tasks").font(.ui(13, .semibold)) } footer: {
-            Note("Repeats a request that worked without waiting for the model. Your request and the steps are kept on this Mac. Text you didn't say isn't.")
-        }
 
         Section { TimingRows(metrics: model.metrics) } header: { Text("Speed on this Mac").font(.ui(13, .semibold)) }
     }
@@ -394,6 +378,13 @@ private struct VoicePage: View {
                 ForEach(TalkKeyChoice.allCases.filter { $0 != .off || model.settings.voice.opening != .waitsForKey }) { Text($0.title).tag($0) }
             }
             Note(talkNote)
+            if model.settings.voice.talkKey != .off {
+                Toggle(isOn: $model.settings.voice.switchesByKey) {
+                    Text("Press twice to switch")
+                    Note("Two quick presses of \(model.settings.voice.talkKey.title) change between live voice and holding the key. A task under way carries on.")
+                }
+                .tint(Theme.track)
+            }
             Picker(selection: $model.settings.voice.pace) {
                 Text("Quick").tag(Patience.quick)
                 Text("Natural").tag(Patience.natural)
@@ -465,7 +456,7 @@ private struct VoicePage: View {
                 }
             }
         } header: { Text("Who to listen to").font(.ui(13, .semibold)) } footer: {
-            Note("Add each microphone you use, such as your headphones and your Mac. Ignores other people, videos and music. “Stop” still works for anyone. In a noisy room, also turn on Voice Isolation: click the microphone in the menu bar while \(Brand.name) listens.")
+            Note("Add each microphone you use, such as your headphones and your Mac. Ignores other people, videos and music, also when they say “Stop”. A quick “Stop” of yours can be too short to know your voice by; pressing \(model.settings.stopsWith.title) always works. In a noisy room, also turn on Voice Isolation: click the microphone in the menu bar while \(Brand.name) listens.")
         }
         .onDisappear { if case .reading = model.learner.state { model.learner.cancel() } }
         .task {
@@ -495,7 +486,7 @@ private struct VoicePage: View {
         } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
 
         Section {
-            LabeledContent("Stop the task") { Text("“Stop” or “Cancel”") }
+            LabeledContent("Stop the task") { Text("“Stop”, “Cancel” or \(model.settings.stopsWith.title)") }
             LabeledContent("Change course") { Text("Just say it, or start with “\(Brand.name)”") }
         } header: { Text("While \(Brand.name) works").font(.ui(13, .semibold)) } footer: {
             Note("People talking to each other nearby don’t disturb the task.")
@@ -788,7 +779,17 @@ private struct ControlPage: View {
                 Note("\(Brand.name) points with an orange arrow and leaves yours where it is. It borrows yours only for the instant of a click.")
             }
             .tint(Theme.track)
-            LabeledContent("Stop \(Brand.name)") { Text("esc esc").font(.code(12)) }
+            Picker("Stop key", selection: $model.settings.stopKey.key) {
+                ForEach(StopKey.Key.allCases) { Text($0.title).tag($0) }
+            }
+            Picker(selection: Binding(get: { model.settings.stopsWith.presses }, set: { model.settings.stopKey.presses = $0 })) {
+                Text("Twice").tag(2)
+                Text("Three times").tag(3)
+            } label: {
+                Text("Press it")
+                if model.settings.stopNeedsThree { Note("Twice already switches between live voice and holding the key.") }
+            }
+            .disabled(model.settings.stopNeedsThree)
         } footer: { Note("\(model.settings.usesOwnPointer ? "Click" : "Move the mouse") or type in another app to take over. \(Brand.name) carries on after you pause.") }
 
         Section {
@@ -798,7 +799,7 @@ private struct ControlPage: View {
             }
             .tint(Theme.warning)
         } header: { Text("Asking first").font(.ui(13, .semibold)) } footer: {
-            Note("For a short while only: point at the bar and hold the shield for a second. It lasts until the bar closes or you press Esc twice, and the moon turns gold meanwhile. Passwords, the apps below and \(Brand.name)’s own protections stay as they are.")
+            Note("For a short while only: point at the bar and hold the shield for a second. It lasts until the bar closes or you press \(model.settings.stopsWith.title), and the moon turns gold meanwhile. Passwords, the apps below and \(Brand.name)’s own protections stay as they are.")
         }
 
         Section {
@@ -832,6 +833,7 @@ private struct PrivacyPage: View {
             point("eye", "What is sent", "While a task runs, pictures of your screen, readable text from the front app, the names of your other open windows and your request go to \(destination).")
             point("waveform", "Your voice", "Audio is turned into text on this Mac and never saved or sent. Only the resulting text goes to \(destination). If you let it learn your voice, it keeps a set of numbers describing the voice, sealed on this Mac, and no recording.")
             point("internaldrive", "What stays here", "Pictures are kept in memory only and never saved. API keys and sign-in are kept in a private file that only this Mac's security chip can open.")
+            point("brain", "Memory", "What \(Brand.name) learns about you is kept in a private file on this Mac. What fits a task goes to \(destination) with it. Your name, email and the like are saved only after you say yes, sealed like your keys, and sent only when a task needs them.")
             point("key", "Passwords", "\(Brand.name) never reads or types into password fields. Passwords shown as plain text on screen can still be seen.")
             point("checkmark.shield", "Asking first", "\(Brand.name) asks before it sends, buys, deletes, installs or shares. It recognises English button names for now, so watch closely in other languages.")
             point("chart.bar", "Analytics", "None.")

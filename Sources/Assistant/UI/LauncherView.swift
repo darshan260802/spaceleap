@@ -116,13 +116,13 @@ struct LauncherView: View {
             // Seconds that count up show that it is still at it.
             TimelineView(.periodic(from: model.thinkingSince, by: 1)) { now in
                 let seconds = Int(now.date.timeIntervalSince(model.thinkingSince))
-                line(Text(seconds < 5 ? "Thinking" : "Thinking, \(seconds / 60):\(String(format: "%02d", seconds % 60))").fontWeight(.medium).monospacedDigit(), note: model.spoken.text)
+                line(Text(seconds < 5 ? "Thinking" : "Thinking, \(seconds / 60):\(String(format: "%02d", seconds % 60))").fontWeight(.medium).monospacedDigit(), note: note)
             }
-        case .working(let step): line(Text(step).fontWeight(.medium), note: model.spoken.text)
-        case .paused: line(Text("Your turn. I’ll wait.").fontWeight(.medium), note: model.spoken.text)
-        case .confirming(let reason): line(Text("\(reason)?").fontWeight(.semibold), limit: 3, note: model.hint)
-        case .asking(let question): line(Text(question).fontWeight(.medium), limit: 4)
-        case .finished(let result, _): line(Text(result), limit: 8).textSelection(.enabled)
+        case .working(let step): line(Text(step).fontWeight(.medium), note: note)
+        case .paused: line(Text("Your turn. I’ll wait.").fontWeight(.medium), note: note)
+        case .confirming(let reason): line(Text("\(reason)?").fontWeight(.semibold), limit: 3, note: model.notice ?? model.hint)
+        case .asking(let question): line(Text(question).fontWeight(.medium), limit: 4, note: model.notice)
+        case .finished(let result, _): line(Text(result), limit: 8, note: model.notice).textSelection(.enabled)
         }
     }
 
@@ -150,6 +150,8 @@ struct LauncherView: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 
+    private var note: String { model.notice ?? model.spoken.text }
+
     private var earlierWords: String {
         guard case .working = model.phase, !model.spoken.text.isEmpty else { return "" }
         return model.spoken.text + " "
@@ -173,7 +175,8 @@ struct LauncherView: View {
         switch model.phase {
         case .idle: "Where to?"
         case .working, .paused, .confirming: "Add or change something"
-        case .asking: "Your answer"
+        // The field takes the place of the question, so it has to say what is asked.
+        case .asking(let question): question
         case .finished: "Where next?"
         }
     }
@@ -217,6 +220,9 @@ struct LauncherView: View {
                 if isConfirming {
                     Button("Don’t Allow") { model.decide(false) }.buttonStyle(LauncherButton())
                     Button("Allow") { model.decide(true) }.buttonStyle(LauncherButton(isPrimary: true))
+                } else if model.asksToSave {
+                    Button("Not Now") { model.decideSaving(false) }.buttonStyle(LauncherButton())
+                    Button("Save") { model.decideSaving(true) }.buttonStyle(LauncherButton(isPrimary: true))
                 } else {
                     round("Type instead", "keyboard", action: startTyping)
                 }
@@ -225,7 +231,7 @@ struct LauncherView: View {
             if isUnderPointer || isConfirming || model.allowsEverything {
                 TrustButton(isOn: model.allowsEverything, isAlways: model.settings.allowsEverything, allow: model.allowForNow, ask: model.askAgain).transition(.opacity)
             }
-            if model.phase.isRunning { round("Stop (press Esc twice)", "stop.fill", size: 11) { model.stop() } }
+            if model.phase.isRunning { round("Stop (press \(model.settings.stopsWith.title))","stop.fill", size: 11) { model.stop() } }
             else if case .finished = model.phase, !isTyping { round("Close", "xmark", size: 12, action: dismiss) }
         }
         .fixedSize()

@@ -40,7 +40,7 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
   one into English, as in "Play Arz Kiya Hai on YouTube".
 - **Lets you choose the speech model.** Use a compatible one that is already on your Mac, or download one that fits its memory.
 - **Answers simple requests at once.** Opening apps and sites, searching, scrolling and finding a button need no AI model.
-- **Remembers tasks** that went well, so the next time is quicker.
+- **Gets to know you.** It remembers what you like, and when you show it how something is done, it does it that way the next time.
 - **Keeps itself up to date**, and asks before it installs anything unless you tell it not to.
 - **Uses the model you want**, from OpenAI, Anthropic or any compatible service, including one on your own Mac.
 
@@ -72,11 +72,12 @@ Needs a Mac with Apple silicon and macOS 26 or later.
 | Draw | "Draw a house with a garden", then "Make the roof blue" |
 | Mark up the screen | "Divide the screen into three columns" · "Number these buttons" |
 | Play | "Draw a tic tac toe board", then "X in the center" |
+| Teach it | "Remember that I prefer window seats" · after showing it the steps, "This is how we do it" |
 | Change Spaceleap itself | "Switch to push to talk" · "Open your voice settings" · "Turn on spoken replies" |
 
 You can also click the bar and type.
 
-**While it works:** say "Stop" or press Esc twice to stop. Click or type in another app to take over; Spaceleap carries
+**While it works:** say "Stop" or press Esc twice to stop. You can choose another key, and two or three presses, under **Settings > Control**. Click or type in another app to take over; Spaceleap carries
 on when you pause. Say "Clear" to remove drawings.
 
 **If the bar is in the way:** point at it, hold the small handle at its top for three seconds, and drag it anywhere. Double-click the handle
@@ -119,7 +120,9 @@ Choose these under **Settings > Voice**:
 - **Holding the key leaves your music alone.** It uses the Mac's own microphone when your headphones are on Bluetooth.
 - **Only listen to me** learns your voice from three sentences. Do this once for each microphone you use, such as your headphones and your Mac:
   the same voice sounds different on each. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
-  lock: voices can be alike, and anyone may still say the opening phrase or "Stop".
+  lock: voices can be alike, and anyone may still say the opening phrase. "Stop" has to come from you too. Said quickly, it can be too short to know
+  your voice by, so the stop key is the sure way.
+- **Press the talk key twice** to switch between live and push to talk. A task under way carries on.
 - **Meant for Spaceleap** decides how sure it must be that you are talking to it and not to a friend or on a call: Relaxed, Balanced or Strict.
   When your words don't make it clear, your AI model is asked. Saying "Spaceleap" or holding the talk key always counts.
 - **Allow everything** for a short while: point at the bar and hold the shield for a second. Spaceleap then no longer asks before it sends, buys or
@@ -179,11 +182,13 @@ There is no Spaceleap server, no account and no analytics.
 - Your speech. Only the text of your request goes further.
 - Your voice, if you let it learn it. It keeps numbers that describe the voice, sealed by your Mac's security chip, and no recording.
 - Your keys and sign-in, sealed the same way.
-- Tasks it has learned.
+- What it has learned about you and your tasks. See, change or forget it under **Settings > Memory**.
+- Your name, email address and the like, saved only after you say yes, and sealed like your keys.
 - What it hears while it waits for your phrase. It is forgotten at once.
 
 **Goes to the model you chose, while you use it**
 - Your request, and recent ones for context.
+- What it remembers that fits the request. Saved personal details go along only when a task needs them.
 - The text and buttons on your screen, the names of open windows and apps, and the date and battery level.
 - A picture of your screen, when the task needs one. Spaceleap doesn't save these pictures. Your provider's own rules apply to what it receives.
 

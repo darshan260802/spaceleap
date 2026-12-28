@@ -49,7 +49,7 @@ import Testing
         key.pressed()
         #expect(key.held() == .began && key.interrupted() == .cancelled && key.released() == nil)
         key.pressed()
-        #expect(key.released() == nil && key.held() == nil)
+        #expect(key.released() == .tapped && key.held() == nil)
     }
 
     /// Other people at the same Mac score about 0.36 against the learned voice, its owner about 0.8.

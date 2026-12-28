@@ -55,6 +55,8 @@ struct VoiceSettings: Codable, Equatable {
     var pushToTalk = false
     /// Holding this key talks from anywhere, whatever the bar does when it opens.
     var talkKey = TalkKeyChoice.rightCommand
+    /// Pressing the talk key twice switches between live voice and holding the key.
+    var switchesByKey = true
     /// Listen for a phrase that opens Spaceleap.
     var wakes = false
     var wakePhrase = "Hey buddy"
@@ -114,6 +116,7 @@ struct VoiceSettings: Codable, Equatable {
         startsListening = (try? saved.decode(Bool.self, forKey: .startsListening)) ?? true
         pushToTalk = (try? saved.decode(Bool.self, forKey: .pushToTalk)) ?? false
         talkKey = (try? saved.decode(TalkKeyChoice.self, forKey: .talkKey)) ?? .rightCommand
+        switchesByKey = (try? saved.decode(Bool.self, forKey: .switchesByKey)) ?? true
         wakes = (try? saved.decode(Bool.self, forKey: .wakes)) ?? false
         wakePhrase = (try? saved.decode(String.self, forKey: .wakePhrase)) ?? "Hey buddy"
         wakeHeard = (try? saved.decode([String].self, forKey: .wakeHeard)) ?? []
@@ -172,6 +175,9 @@ struct AppSettings: Codable, Equatable {
     var allowsEverything = false
     var customInstructions = ""
     var learnsTasks = true
+    /// Learns about the user and how they want things done.
+    var remembers = true
+    var stopKey = StopKey()
     /// The browser for new pages. Empty uses the Mac's default.
     var browser = ""
     var hasFinishedWelcome = false
@@ -208,6 +214,8 @@ struct AppSettings: Codable, Equatable {
         read(.allowsEverything, into: &allowsEverything)
         read(.customInstructions, into: &customInstructions)
         read(.learnsTasks, into: &learnsTasks)
+        read(.remembers, into: &remembers)
+        read(.stopKey, into: &stopKey)
         read(.browser, into: &browser)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
         read(.updates, into: &updates)
@@ -233,6 +241,10 @@ struct AppSettings: Codable, Equatable {
             }
         }
     }
+
+    /// The talk key pressed twice already switches how it listens, so stopping with the same key takes three.
+    var stopNeedsThree: Bool { voice.switchesByKey && voice.talkKey.codes.contains(stopKey.key.code) }
+    var stopsWith: StopKey { StopKey(key: stopKey.key, presses: stopNeedsThree ? 3 : stopKey.presses) }
 
     /// The current model's own way of naming places.
     var coordinates: CoordinateSpace {

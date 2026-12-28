@@ -21,7 +21,7 @@ public struct OwnSettings: Sendable, Equatable {
         }
     }
 
-    public static let pages = ["general", "voice", "model", "control", "privacy"]
+    public static let pages = ["general", "voice", "memory", "model", "control", "privacy"]
 
     public var settings: [Setting]
     /// Facts that can be told but not changed here, such as the version.

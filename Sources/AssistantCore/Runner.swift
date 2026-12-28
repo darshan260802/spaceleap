@@ -47,6 +47,11 @@ public struct RunnerHooks: Sendable {
     public var confirmOwn: @Sendable (String) async -> Bool
     /// Does something about Spaceleap itself. Returns what went wrong, or nil.
     public var own: @Sendable (OwnAction) async -> String? = { _ in "this can't be changed here" }
+    /// Changes the memory. Returns what went wrong, or nil.
+    public var memory: @Sendable (MemoryAction) async -> String? = { _ in "the memory is switched off" }
+    /// Asks the user whether to keep personal details, and keeps them after a yes. Returns whether they said yes.
+    public var save: @Sendable (_ question: String, [PersonalDetail]) async -> Bool = { _, _ in false }
+    public var recall: @Sendable () async -> [PersonalDetail] = { [] }
 
     public init(event: @escaping @Sendable (RunnerEvent) async -> Void, confirm: @escaping @Sendable (String) async -> Bool,
                 ask: @escaping @Sendable (String) async -> String?) {
@@ -135,6 +140,12 @@ public actor TaskRunner {
     /// Why this task can't be learned, in words for the user.
     public private(set) var trailIssue: String?
     private var hasUnmetCheck = false
+    /// What the user said along the way, in order.
+    public private(set) var guidance: [String] = []
+    /// The way this task was done has been kept already.
+    public private(set) var hasLearned = false
+    private var hasNoted = false
+    private var refusedSaving = false
     private var wantsPicture = false
     private var startApp = ""
 
@@ -160,6 +171,7 @@ public actor TaskRunner {
     /// Takes effect at once: a reply still being written is dropped, since it was planned without this.
     public func steer(_ message: String) {
         steering.append(message)
+        guidance.append(message)
         trailIssue = "you changed it along the way"
         relay?.finish()
     }
@@ -484,6 +496,7 @@ public actor TaskRunner {
             if isOffer(question) { return acceptOffer(question) }
             let answer = await hooks.ask(question)
             try Task.checkCancellation()
+            if let answer { guidance.append(answer) }
             journal.append(JournalEntry("You asked: \(question)", answer.map { "USER SAYS: \($0)" } ?? "no answer"))
             progressed = true
             return .replan
@@ -492,7 +505,7 @@ public actor TaskRunner {
             if isRefusal(text), !hasGivenUp { return doubt(line) }
             // Small models sometimes report success without having done anything. Once is worth a challenge;
             // a second time it may be right, for example when the thing was already done.
-            if actionCount == 0, emptyDones == 0 {
+            if actionCount == 0, emptyDones == 0, !(hasNoted && Teaching.isAboutMemory(request)) {
                 emptyDones += 1
                 trailIssue = "it needed a second try"
                 journal.append(JournalEntry(line.source, "REJECTED: you have not carried out any command yet. Do the task now, step by step. Only if the screen shows it is already done, reply done again"))
@@ -547,6 +560,31 @@ public actor TaskRunner {
             isProven = true
             progressed = true
             return .next
+        case .memory(let action):
+            // A slip here is no reason to interrupt the task.
+            let problem = await hooks.memory(action)
+            journal.append(JournalEntry(line.source, problem.map { "not kept: \($0)" } ?? "ok"))
+            if problem == nil, !hasNoted {
+                hasNoted = true
+                progressed = true
+            }
+            if problem == nil, case .learn = action { hasLearned = true }
+            return .next
+        case .save(let details):
+            // The answer is about these details, so asking again in the same task would only nag.
+            let isSaved = refusedSaving ? false : await hooks.save(PersonalDetail.question(details), details)
+            try Task.checkCancellation()
+            refusedSaving = !isSaved
+            if isSaved { hasNoted = true }
+            // The values are in the task already. Repeating them in what is kept of it helps nobody.
+            journal.append(JournalEntry("save " + details.map(\.label).joined(separator: ", "), isSaved ? "the user said yes, saved" : "the user said no. Don't ask again, and carry on with the task"))
+            progressed = true
+            return .next
+        case .recall:
+            let details = await hooks.recall()
+            journal.append(JournalEntry("recall", details.isEmpty ? "nothing is saved. Ask the user for what you need" : details.map { "\($0.label): \($0.value)" }.joined(separator: "; ")))
+            progressed = true
+            return .replan
         case .look(nil):
             wantsPicture = true
             journal.append(JournalEntry(line.source, "picture attached"))

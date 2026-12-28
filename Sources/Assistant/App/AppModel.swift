@@ -2,6 +2,7 @@ import AppKit
 import AssistantCore
 import AVFoundation
 import Observation
+import os
 import ServiceManagement
 
 enum Phase: Equatable {
@@ -37,9 +38,19 @@ enum TestState: Equatable {
             if oldValue.connection == .claudeCode, settings.connection != .claudeCode { Task { await ClaudeSessions.shared.forget() } }
             if settings.testKey != oldValue.testKey { testState = .idle }
             if settings.voice != oldValue.voice { voiceSettingsChanged(from: oldValue.voice) }
+            if settings.stopsWith != oldValue.stopsWith {
+                monitor?.setStopKey(settings.stopsWith)
+                talkKey.waitsForThird = settings.stopNeedsThree
+            }
         }
     }
-    private(set) var phase = Phase.idle { didSet { if phase != oldValue { onPhaseChange() } } }
+    private(set) var phase = Phase.idle {
+        didSet {
+            guard phase != oldValue else { return }
+            stayAwake()
+            onPhaseChange()
+        }
+    }
     private(set) var planEmail: String?
     private(set) var planModels: [PlanModel] = []
     private(set) var planError: String?
@@ -57,6 +68,7 @@ enum TestState: Equatable {
     let metrics = Metrics()
     let voice = VoiceSession()
     let learned = LearnedTasks()
+    let memory = MemoryStore()
     let learner = VoiceLearner()
     let wakeRecorder = WakeRecorder()
     let updater = Updater()
@@ -65,6 +77,10 @@ enum TestState: Equatable {
     private(set) var voiceProfile: VoiceProfile?
     /// A short hint shown when a spoken approval needs a click.
     private(set) var hint: String?
+    /// Something to tell the user without getting in the way of the task, shown for a moment.
+    private(set) var notice: String?
+    /// The question on the bar is whether to keep personal details.
+    private(set) var asksToSave = false
     /// Something heard that wasn't a request.
     private(set) var passing: String?
     /// Whether any part of the pill can be seen.
@@ -145,6 +161,11 @@ enum TestState: Equatable {
     /// The question on the bar is about loosening one of its own protections.
     @ObservationIgnored private var asksAboutItself = false
     @ObservationIgnored private var question: CheckedContinuation<String?, Never>?
+    /// Keeps the Mac awake while a task works.
+    @ObservationIgnored private var awake: (any NSObjectProtocol)?
+    @ObservationIgnored private var finishedAt = ContinuousClock.now
+    /// Says when tasks begin and why they end, never what they were about.
+    private static let log = Logger(subsystem: "app.spaceleap", category: "task")
 
     init(hooks: DesktopHooks) {
         desktop = LiveDesktop(hooks: hooks)
@@ -153,6 +174,8 @@ enum TestState: Equatable {
         voice.onWords = { [weak self] in self?.hearing($0) }
         voice.onOther = { [weak self] in self?.otherSpeaks() }
         talkKey.onEvent = { [weak self] in self?.talked($0) }
+        talkKey.onDouble = { [weak self] in self?.switchTalkMode() }
+        talkKey.waitsForThird = settings.stopNeedsThree
         wake.onHeard = { [weak self] in self?.woken() }
         wake.onRequest = { [weak self] in self?.woken(with: $0) }
         voice.continues = { [weak self] in
@@ -171,10 +194,11 @@ enum TestState: Equatable {
     func start() {
         registerShortcut()
         voiceProfile = VoiceProfile.load()
+        memory.load()
         talkKey.watch(settings.voice.talkKey)
         waitForWakePhrase()
         updater.settings = { [weak self] in self?.settings.updates ?? UpdateSettings() }
-        updater.isQuiet = { [weak self] in self.map { !$0.phase.isRunning && !$0.isListening && $0.draft.isEmpty } ?? true }
+        updater.isQuiet = { [weak self] in self.map { $0.phase == .idle && !$0.isListening && $0.draft.isEmpty } ?? true }
         updater.start()
         Task {
             try? await Task.sleep(for: .seconds(2))
@@ -296,7 +320,13 @@ enum TestState: Equatable {
         )
         hooks.confirmOwn = { [weak self] reason in await self?.confirm(reason, id) ?? false }
         hooks.own = { [weak self] action in await self?.perform(action) }
-        let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain),
+        hooks.memory = { [weak self] action in await self?.perform(action) }
+        hooks.save = { [weak self] question, details in await self?.askToSave(details, question, id) ?? false }
+        hooks.recall = { [weak self] in await self?.memory.details ?? [] }
+        // Only speech is misheard. What was typed is meant as it is.
+        let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
+        let notes = settings.remembers ? memory.notes(for: meant ?? task, recent: earlier.first?.time ?? .now) : nil
+        let runner = TaskRunner(desktop: desktop, model: client(), prompt: prompt(isHeard: !isCertain, notes: notes),
                                 rules: RiskRules(blockedApps: blocked, coordinates: coordinates), hooks: hooks, drawer: DrawingProcess.run,
                                 earlier: earlier.suffix(10).map(\.entry), metrics: metrics, drawsByPosition: settings.drawsByPosition, thinkingLimit: settings.thinkingLimit > 0 ? .seconds(settings.thinkingLimit * 60) : nil)
         self.runner = runner
@@ -304,8 +334,7 @@ enum TestState: Equatable {
         phase = .working(isListening ? "Listening" : "Looking at your screen")
 
         let plans = plans(for: task)
-        // Only speech is misheard. What was typed is meant as it is.
-        let meant = isListening ? SoundAlike.corrected(task, names: AppIndex.names() + SoundAlike.sites) : nil
+        Self.log.notice("Task \(id) began")
         let corrected = meant.map { (task: $0, plans: self.plans(for: $0)) }
         let speed = settings.pointerSpeed, browser = settings.browser, ownPointer = settings.usesOwnPointer
         // Thinking starts now, but acting waits until the user has clearly finished. Letting go of the talk key says it at once.
@@ -327,16 +356,51 @@ enum TestState: Equatable {
                     learned.note = nil
                 } else if let issue = await runner.trailIssue, issue != "it was already known" { learned.note = "“\(task)” wasn't learned: \(issue)." }
             }
+            if id == runID, let notes { await keep(outcome, runner, used: notes.shown) }
             finish(outcome, id)
         }
     }
 
-    private func prompt(isHeard: Bool) -> PromptBuilder {
-        PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, own: ownSettings)
+    /// Notes what was asked. A way the user taught is kept in their own words if the model didn't write it down.
+    private func keep(_ outcome: Outcome, _ runner: TaskRunner, used: Set<UUID>) async {
+        let request = await runner.request, taught = await runner.hasLearned ? nil : Teaching.steps(in: runner.guidance)
+        // It may have been switched off, by the task itself.
+        guard settings.remembers else { return }
+        switch outcome {
+        case .done:
+            memory.finished(request, worked: true, used: used)
+            if let taught { _ = perform(.learn(request, steps: taught)) }
+        case .failed: memory.finished(request, worked: false, used: used)
+        case .stopped, .overheard: break
+        }
+    }
+
+    private func perform(_ action: MemoryAction) -> String? {
+        guard settings.remembers else { return "the memory is switched off" }
+        let problem = memory.perform(action)
+        // A quick way learned earlier must not get ahead of the one just taught.
+        if problem == nil, case .learn(let task, _) = action { learned.plans(for: task).compactMap(\.lessonID).forEach(learned.forget) }
+        return problem
+    }
+
+    /// Also what the model still has in its open conversation, and the requests of the last half hour.
+    func forgetEverything() {
+        memory.forgetEverything()
+        learned.forgetAll()
+        earlier = []
+        if settings.connection == .claudeCode, !phase.isRunning { Task { await ClaudeSessions.shared.forget() } }
+    }
+
+    /// Without `notes` this is only for its instructions, which must be the same as the ones a task is sent with.
+    private func prompt(isHeard: Bool, notes: Notes? = nil) -> PromptBuilder {
+        PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, own: ownSettings,
+                      notes: settings.remembers ? notes ?? Notes() : nil)
     }
 
     /// What can be done for these words without asking the model.
     private func plans(for task: String) -> [LocalPlan] {
+        // The user taught a way of their own for this. Only what was learned from doing it that way may be quicker.
+        if settings.remembers, memory.memory.way(for: task) != nil { return settings.learnsTasks ? learned.plans(for: task) : [] }
         var plans = [Noughts.plan(for: task, on: drawings())].compactMap { $0 } + Web.plans(for: task) + Ordinal.plan(for: task, returnTo: lastBrowser)
         if settings.learnsTasks { plans += learned.plans(for: task) }
         if let instant = Instant.plan(for: task, app: AppIndex.exactName) { plans.append(instant) }
@@ -373,11 +437,13 @@ enum TestState: Equatable {
         allowsForNow = false
         stopListening()
         let wasRunning = phase.isRunning
-        stop()
+        stop(.key)
         if !wasRunning { closeLauncher() }
     }
 
-    func stop() {
+    enum StopCause: String { case button, key, voice }
+
+    func stop(_ cause: StopCause = .button) {
         speaker.stop()
         clearDrawings(true)
         pauseCheck?.cancel()
@@ -389,13 +455,40 @@ enum TestState: Equatable {
         // Let go of keys and buttons at once rather than after the current step unwinds.
         Task { await desktop.releaseAll() }
         cleanUp()
-        phase = .idle
+        Self.log.notice("Task \(self.runID) stopped by \(cause.rawValue, privacy: .public)")
         runID += 1
+        finishedAt = .now
+        defer { waitForSpeech() }
+        guard cause != .voice else {
+            // It may have been misheard, so this stays up until the user has seen it.
+            phase = .finished("I heard “Stop”, so I stopped.", succeeded: false)
+            return
+        }
+        let ended = Phase.finished("Stopped", succeeded: false), id = runID
+        phase = ended
+        Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            if id == runID, phase == ended { phase = .idle }
+        }
+    }
+
+    /// The screen has to be on to be read, and macOS puts a Mac that nobody touches to sleep within minutes.
+    /// While it waits for an answer the Mac may sleep as usual.
+    private func stayAwake() {
+        if case .working = phase {
+            if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Working on a task") }
+        } else if let awake {
+            ProcessInfo.processInfo.endActivity(awake)
+            self.awake = nil
+        }
     }
 
     private func finish(_ outcome: Outcome, _ id: Int) {
         guard id == runID else { return }
         cleanUp()
+        finishedAt = .now
+        let word = switch outcome { case .done: "done"; case .failed: "failed"; case .stopped: "cut off"; case .overheard: "not meant for it" }
+        Self.log.notice("Task \(id) ended: \(word, privacy: .public)")
         switch outcome {
         case .done(let text):
             remember("done: \(text)")
@@ -405,7 +498,10 @@ enum TestState: Equatable {
             remember("failed: \(text)")
             phase = .finished(text, succeeded: false)
             reply(text)
-        case .stopped: phase = .idle
+        case .stopped:
+            // The user's own stop never gets here, so something else cut it off, and that must not go unnoticed.
+            remember("cut off before it was finished")
+            phase = .finished("I was cut off before I finished. Ask me again and I’ll carry on.", succeeded: false)
         case .overheard:
             let words = currentTask
             phase = .idle
@@ -448,6 +544,7 @@ enum TestState: Equatable {
             Task { @MainActor in self?.handle(signal) }
         }
         guard new.start() else { return false }
+        new.setStopKey(settings.stopsWith)
         new.setIgnoresKeyboard(launcherIsKey)
         new.setIgnoresMovement(settings.usesOwnPointer)
         monitor = new
@@ -546,8 +643,36 @@ enum TestState: Equatable {
     var talkHint: String? { settings.voice.opening == .waitsForKey ? "Hold \(settings.voice.talkKey.title) to talk" : nil }
     var isTalkKeyHeld: Bool { talk == .held }
 
+    /// Live voice or holding the key, whatever is going on. A task under way isn't touched.
+    private func switchTalkMode() {
+        guard settings.voice.switchesByKey, talk == .none, !isRecordingVoice, blocker == nil else { return }
+        let isLive = settings.voice.opening != .listens
+        // Changing the setting closes the microphone when it has to.
+        settings.voice.opening = isLive ? .listens : .waitsForKey
+        let wasHidden = showLauncher()
+        if isLive { startListening() }
+        let words = isLive ? "Live. Just talk." : "Hold \(settings.voice.talkKey.title) to talk"
+        guard phase == .idle else { return announce(words) }
+        letPass(words)
+        guard wasHidden, !isLive else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(1700))
+            if talk == .none, phase == .idle, !isListening, draft.isEmpty { closeLauncher() }
+        }
+    }
+
+    private func announce(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if notice == text { notice = nil }
+        }
+    }
+
     private func talked(_ event: TalkKeyGate.Event) {
         switch event {
+        // Counted by the key itself.
+        case .tapped: break
         case .began:
             guard talk == .none, !isRecordingVoice else { return }
             wasLive = isListening
@@ -659,8 +784,16 @@ enum TestState: Equatable {
             // During a game the user is thinking about the next move, not finished.
             try? await Task.sleep(for: .seconds(hasLastingDrawings() ? 180 : 45))
             guard !Task.isCancelled, !phase.isRunning, draft.isEmpty, talk == .none else { return }
-            closeLauncher()
+            // Nobody has touched the Mac since the task ended, so the result hasn't been seen. Only the microphone goes.
+            if case .finished = phase, !isUserBack { stopListening() } else { closeLauncher() }
         }
+    }
+
+    /// Whether the keyboard or the pointer was used after the last task ended.
+    private var isUserBack: Bool {
+        guard let any = CGEventType(rawValue: ~0) else { return true }
+        // Its own last events may come in a moment after the end.
+        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any) < finishedAt.duration(to: .now) / .seconds(1) - 2
     }
 
     private func speechBegan() {
@@ -720,6 +853,12 @@ enum TestState: Equatable {
             // The key was let go and these were the last words.
             if talk == .closing { endTalk() }
         }
+        // Only the user stops it. "Stop" alone can be too short to tell a voice by, and then the key is the sure way.
+        if phase.isRunning, talk == .none, settings.voice.onlyMe, voiceProfile != nil, words.isDoubtful || verdict == .unclear || verdict == .stranger,
+           VoiceIntent.read(text, in: .working) == .stop {
+            Self.log.notice("Ignored a stop from an unknown voice")
+            return announce("Was that you? Press \(settings.stopsWith.title) to stop")
+        }
         // It may have been the user. Said on its own it stays up for a moment instead of vanishing, and nothing is done.
         if words.isDoubtful, !spoken.isOpen {
             if !phase.isRunning { letPass("Was that you? “\(text)”", for: .milliseconds(3500)) }
@@ -743,7 +882,7 @@ enum TestState: Equatable {
         case .ignore:
             if !phase.isRunning, !text.isEmpty { letPass(text) }
             if situation == .confirming, !text.isEmpty, settings.voice.approvesByVoice { hint = "Say “Go ahead” or “Don’t”" }
-        case .stop: if phase.isRunning { stop() } else { closeLauncher() }
+        case .stop: if phase.isRunning { stop(.voice) } else { closeLauncher() }
         case .allow:
             if !settings.voice.approvesByVoice { hint = "Click Allow to continue" }
             // With "Only listen to me", other voices never get this far. A word too short to judge might still be one.
@@ -990,6 +1129,23 @@ enum TestState: Equatable {
             reply(text)
         }
     }
+
+    /// Keeps personal details only after a clear yes, said, typed or clicked.
+    private func askToSave(_ details: [PersonalDetail], _ question: String, _ id: Int) async -> Bool {
+        guard settings.remembers else { return false }
+        asksToSave = true
+        let answer = await ask(question, id)
+        asksToSave = false
+        guard let answer, id == runID else { return false }
+        if PersonalDetail.isYes(answer) {
+            do { try memory.save(details); return true } catch { announce("I couldn’t save that"); return false }
+        }
+        // "Use my work email instead" is no answer to this, but it matters for the task.
+        if answer.split(separator: " ").count > 3 { await runner?.steer(answer) }
+        return false
+    }
+
+    func decideSaving(_ allowed: Bool) { answer(allowed ? "Yes" : "No") }
 
     private func answer(_ text: String) {
         guard let waiting = question else { return }

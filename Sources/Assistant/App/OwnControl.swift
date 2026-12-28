@@ -22,6 +22,7 @@ extension AppModel {
             .init("thinking", "How long the AI model thinks", settings.provider.thinking.rawValue, thinkingChoices.map(\.rawValue)),
             .init("thinking-limit", "Minutes the AI model may think before it is stopped", settings.thinkingLimit == 0 ? "off" : "\(settings.thinkingLimit)", ["off", "1", "2", "5", "10"]),
             onOff("remember-tasks", "Remember how tasks were done", settings.learnsTasks),
+            onOff("memory", "Learn about the user and how they want things done", settings.remembers),
             onOff("check-updates", "Look for new versions", settings.updates.checks),
             onOff("install-updates", "Install new versions by itself", settings.updates.installs),
         ]
@@ -64,6 +65,7 @@ extension AppModel {
             case "thinking": new.provider.thinking = Thinking(rawValue: value) ?? new.provider.thinking
             case "thinking-limit": new.thinkingLimit = Int(value) ?? 0
             case "remember-tasks": new.learnsTasks = isOn
+            case "memory": new.remembers = isOn
             case "check-updates": new.updates.checks = isOn
             case "install-updates": new.updates.installs = isOn
             default: return "\(name) can't be changed by asking"

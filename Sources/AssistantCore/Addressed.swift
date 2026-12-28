@@ -36,6 +36,8 @@ public enum Addressed {
         if spoken.split(separator: " ").contains(Substring(Brand.spoken)) { return .yes }
         let plain = Instant.normal(text), words = plain.split(separator: " ").map(String.init)
         guard let first = words.first else { return .no }
+        // "This is how we do it" has a "we" in it, but it is said to whoever is being taught.
+        if Teaching.isLasting(text) { return care == .relaxed ? .yes : .unsure }
         let isPersonal = words.contains(where: personal.contains) || chat.contains { (spoken + " ").hasPrefix($0) }
         let isCommand = commands.contains(first), corrects = corrections.contains { (spoken + " ").hasPrefix($0) || spoken.hasSuffix(" instead") }
         if isKnown, !isPersonal { return .yes }
@@ -119,7 +121,7 @@ public enum WakePhrase {
 
 /// Tells holding a key to talk from using it in a shortcut.
 public struct TalkKeyGate: Sendable {
-    public enum Event: Sendable, Equatable { case began, ended, cancelled }
+    public enum Event: Sendable, Equatable { case began, ended, cancelled, tapped }
     private enum State { case up, waiting, talking, spoiled }
     private var state = State.up
 
@@ -142,6 +144,6 @@ public struct TalkKeyGate: Sendable {
     }
     public mutating func released() -> Event? {
         defer { state = .up }
-        return state == .talking ? .ended : nil
+        return state == .talking ? .ended : state == .waiting ? .tapped : nil
     }
 }

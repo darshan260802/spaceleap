@@ -91,7 +91,8 @@ import SwiftUI
         switch model.phase {
         case .working where !isVisible: orderFrontRegardless()
         case .confirming, .finished: orderFrontRegardless()
-        case .asking where model.isListening: orderFrontRegardless()
+        // Yes or no has buttons, so the keyboard stays where it is.
+        case .asking where model.isListening || model.asksToSave: orderFrontRegardless()
         case .asking:
             makeKeyAndOrderFront(nil)
             NotificationCenter.default.post(name: .focusLauncher, object: nil)

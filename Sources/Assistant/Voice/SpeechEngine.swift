@@ -383,14 +383,14 @@ actor SpeechEngine {
             }.value ?? .init(verdict: .sure)
             let verdict = sorted.verdict
             let isStop = VoiceIntent.read(turn.words(of: id), in: .working) == .stop
-            // "Stop" works for anyone. Somebody else may be the one who sees that it is needed.
+            // "Stop" has to come from the user like everything else. It is only spared the second reading, so it works at once.
             var own: [Int16]?, doubted = ""
-            if dropsStrangers, !isStop {
+            if dropsStrangers {
                 if sorted.isDoubtful { doubted = turn.words(of: id) }
                 // Doubtful words still count when they go on with something the user has begun.
                 if verdict == .stranger, !sorted.isDoubtful || turn.text(except: id).isEmpty { turn.remove(id) }
                 else if verdict == .stranger { certainty = .unclear }
-                if let kept = sorted.kept {
+                if !isStop, let kept = sorted.kept {
                     let audio = Self.join(kept, of: recording)
                     own = audio
                     if let words = await reread(audio, by: finished) { words.isEmpty ? turn.remove(id) : turn.replace(words, phrase: id) }

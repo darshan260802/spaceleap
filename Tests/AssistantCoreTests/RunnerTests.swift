@@ -369,6 +369,64 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(await desktop.performed.isEmpty)
     }
 
+    private actor Kept {
+        var actions: [MemoryAction] = [], details: [PersonalDetail] = [], questions: [String] = []
+        func add(_ action: MemoryAction) { actions.append(action) }
+        func ask(_ question: String, _ new: [PersonalDetail], _ answer: Bool) -> Bool {
+            questions.append(question)
+            if answer { details += new }
+            return answer
+        }
+    }
+
+    private func remembering(_ model: FakeModel, _ kept: Kept, on desktop: FakeDesktop = FakeDesktop(), saves: Bool = true) -> TaskRunner {
+        var hooks = RunnerHooks(event: { _ in }, confirm: { _ in true }, ask: { _ in "Asha, asha@example.com" })
+        hooks.memory = { await kept.add($0); return nil }
+        hooks.save = { await kept.ask($0, $1, saves) }
+        hooks.recall = { await kept.details }
+        return TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(notes: Notes()), rules: RiskRules(), hooks: hooks, drawer: { _ in throw CommandError("no") }, expectTimeout: .milliseconds(50))
+    }
+
+    /// The first task that needs personal details asks for them, then whether to keep them. The next one looks them up.
+    @Test func asksBeforeKeepingPersonalDetailsAndUsesThemLater() async {
+        let kept = Kept(), first = FakeModel([["ask \"What is your name and email?\"\n"], ["click e1\n", "save \"name\" \"Asha\" \"email\" \"asha@example.com\"\nexpect text \"yes\"\ndone \"Booked\"\n"]])
+        #expect(await remembering(first, kept).run("book a flight") == .done("Booked"))
+        #expect(await kept.questions == ["Should I save your name and email for next time?"])
+        #expect(await kept.details.map(\.value) == ["Asha", "asha@example.com"])
+
+        let second = FakeModel([["recall\n"], ["click e1\nexpect text \"yes\"\ndone \"Booked\"\n"]])
+        #expect(await remembering(second, kept).run("book another flight") == .done("Booked"))
+        #expect(second.requests[1].text.contains("recall -> name: Asha; email: asha@example.com"))
+    }
+
+    @Test func aNoIsKeptToForTheWholeTask() async {
+        let kept = Kept(), model = FakeModel([["click e1\nsave \"email\" \"a@b.com\"\nsave \"email\" \"a@b.com\"\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        #expect(await remembering(model, kept, saves: false).run("sign me up") == .done("ok"))
+        #expect(await kept.questions.count == 1)
+        #expect(await kept.details.isEmpty)
+    }
+
+    /// Being corrected used to be the reason for not learning a task.
+    @Test func whatTheUserTeachesIsKept() async {
+        let kept = Kept(), desktop = FakeDesktop()
+        let model = FakeModel([["click e1\n", "WAIT"], ["click e1\nexpect text \"yes\"\nlearn \"export the report\" \"open File; choose Export\"\ndone \"ok\"\n"]])
+        let runner = remembering(model, kept, on: desktop)
+        await desktop.set(onPerform: { if await runner.guidance.isEmpty { await runner.steer("click on Export instead") } })
+        #expect(await runner.run("export the report") == .done("ok"))
+        #expect(await kept.actions == [.learn("export the report", steps: ["open File", " choose Export"])])
+        #expect(await runner.hasLearned)
+        #expect(await runner.guidance == ["click on Export instead"])
+    }
+
+    /// Remembering is all that was asked, but noting something must not pass for doing a task.
+    @Test func rememberingIsEnoughOnlyWhenItWasAsked() async {
+        let kept = Kept(), asked = FakeModel([["remember \"Likes tea\"\ndone \"Got it\"\n"]])
+        #expect(await remembering(asked, kept).run("remember that I like tea") == .done("Got it"))
+        #expect(asked.requests.count == 1)
+        let other = FakeModel([["remember \"Likes tea\"\ndone \"Opened\"\n"], ["click e1\nexpect text \"yes\"\ndone \"ok\"\n"]])
+        #expect(await remembering(other, kept).run("open my tea list") == .done("ok"))
+    }
+
     /// It opened YouTube, then lectured about copyright instead of pressing play.
     @Test func aFirstRefusalIsLookedAtAgain() async {
         let refusal = "I can’t play that copyrighted song from YouTube, but you can provide an authorized audio file for playback."

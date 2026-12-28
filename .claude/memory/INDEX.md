@@ -7,4 +7,5 @@
 - speech.md: Cohere Transcribe 2, Silero, how Handy works, facts about the engine, what is still unchecked
 - launch-video.md: the launch film in brag-output/, how it is built, rules for music and licences
 - claude-code-and-cafe.md: hearing only the user among others, "meant for me", Claude Code with one ongoing session: asked, decided, measured
+- memory-feature.md: persistent memory, personal details, who may stop it, stop key, double press of the talk key: asked, found, not yet checked live
 - voice-control.md: push to talk, wake phrase, only my voice, ignoring other talk: what was asked, decided and measured
