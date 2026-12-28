@@ -26,7 +26,7 @@
 A phrase ends at 0.28 s of quiet. A friend's voice fills the user's pauses, so both became one phrase, judged as one voice and removed as a whole.
 Two people at exactly the same moment still can't be separated.
 
-## Built (2026-12-28), confirmed by the user the same day and merged into local `main` (not pushed)
+## Built (2026-12-28), confirmed by the user the same day released in 1.5.0 without Claude Code
 - `VoicePieces` (Core) judges 1.5 s windows and cuts at the longest pause nearby; `VoiceGuard.sort`, `SpeechEngine.followSpeaker` (every 0.7 s of speech) and
   `passOn` use it, so a friend who goes on talking doesn't hold up the user's request. A phrase with parts removed is read again without them.
 - Checked with two synthetic voices through the real engine (Apple's recogniser): user then friend, friend then user, each alone. All gave exactly the user's
@@ -37,3 +37,6 @@ Two people at exactly the same moment still can't be separated.
   A new conversation starts at 90k (Haiku) or 150k tokens, after 30 quiet minutes, or with other settings; then the last 10 requests with their steps go as text.
 - Live check: remembered clicks before a stopped reply, Haiku and Sonnet. Not checked: reaching the plan's limit, signing in from the app.
 - Fixed on the way: a hold also kept the MODEL waiting, though the notes said it starts at the first pause. Now only acting waits.
+- After every public release, also install a local build with the same version for the user (`CLAUDE_CODE=1 scripts/build-app.sh`, copy to /Applications).
+  Otherwise the in-app update replaces their copy and Claude Code is gone.
+- Charging money, the licence and an Apple Developer account are for later (user, 2026-12-28). Don't bring them up again unasked.
