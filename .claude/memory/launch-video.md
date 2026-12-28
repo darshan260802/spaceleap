@@ -34,3 +34,11 @@
 - `films/part1.js` + `part2.js` are joined by `join.sh`. `lanes()` in part2 proves no two buttons touch.
 - Nimora cut of the same trailer (2026-12-28; its N is one ribbon drawn in a single stroke, up, down the diagonal, up, as the user asked): `films/nimora.html` sets BRAND, `voice-nimora.json`, `FILM=nimora ./render.sh`, `mix.py mix-nimora.wav voice-nimora`. It opens with
   "Nimora Labs presents" and ends with "by Nimora Labs", nimoralabs.com/spaceleap. The own cut must never show Nimora; the Nimora cut never mentions the source or the repository.
+
+## Version 3.1 (2026-12-28): the team's feedback on the own cut. Approved the same day ("looks very good"); published on the website, and Nimora's cut made the same way
+- Music, timing and flow stay exactly as they were ("top notch, don't mess up that"). Only content changed: the product is global, so no Gujarati; real problems instead
+  of small demos ("not gimmicky, create one note"): booking a flight (15-27 s), hours of research into a ranked sheet (70-75 s, replaces "shows you the way").
+- Languages shown must be ones the app can hear: `SpeechTranscriber.supportedLocales` (about 24 languages; NOT Arabic, Russian or Indonesian). Order by total
+  speakers: English, Chinese, Hindi, Spanish, French, Bengali, Portuguese, Urdu, German, Japanese, then Korean and Italian.
+- The versions before are in `brag-output/trailer/previous/` (both cuts).
+- README and website no longer name Gujarati as an example. The app still supports it.

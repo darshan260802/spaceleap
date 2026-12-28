@@ -36,7 +36,8 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Is good company.** The little planet follows your pointer, nods when you pause, dozes off when nothing happens, and giggles when you click it.
 - **Has a pointer of its own**, and puts yours back after every click.
 - **Knows its own settings.** Say "Switch to push to talk" or "Open your settings".
-- **Understands mixed languages.** Say "Play Arz Kiya Hai on YouTube", or a whole request in Hindi or Gujarati.
+- **Speaks your language.** English, Chinese, Hindi, Spanish, French, Japanese and every other language Apple's recogniser on your Mac knows. You can mix a second
+  one into English, as in "Play Arz Kiya Hai on YouTube".
 - **Lets you choose the speech model.** Use a compatible one that is already on your Mac, or download one that fits its memory.
 - **Answers simple requests at once.** Opening apps and sites, searching, scrolling and finding a button need no AI model.
 - **Remembers tasks** that went well, so the next time is quicker.
@@ -166,7 +167,7 @@ another app's files.
 
 **Good to know**
 - These models are used for **English** only. While one is loading, or if it stops working, Apple's recogniser takes over.
-- **Also understand** adds a second language to English, such as Hindi and Gujarati, using Apple's recogniser. It is on by default if your Mac's
+- **Also understand** adds a second language to English, such as Spanish or Hindi, using Apple's recogniser. It is on by default if your Mac's
   region is India, or if Hindi or Gujarati is one of its languages.
 - The model for speech is separate from the [AI model](#choose-a-model) that carries out your requests.
 
