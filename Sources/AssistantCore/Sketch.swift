@@ -60,7 +60,7 @@ public enum Sketch {
 
         EXAMPLE 2. Draw a frame around my screen
         const margin = 40
-        rect(screen.left + margin, screen.top + margin, screen.width - margin * 2, screen.height - margin * 2, {stroke: "gold", width: 6, radius: 20})
+        rect(screen.left + margin, screen.top + margin, screen.width - margin * 2, screen.height - margin * 2, {stroke: "orange", width: 6, radius: 20})
         """
     }
 

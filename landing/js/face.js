@@ -2,7 +2,7 @@
 // The simulation runs once from a fixed seed, so any moment can be drawn on its own and always looks the same.
 (() => {
   const TAU = Math.PI * 2, RING = (-22 * Math.PI) / 180;
-  const INK = "23,13,3", BODY = "237,171,51", SHADE = "140,82,15";
+  const INK = "23,8,3", BODY = "242,85,31", SHADE = "140,42,12";
 
   const rest = { eyeOpen: 1, eyeSize: 1, eyeArch: 0, lookX: 0, lookY: 0, tilt: 0, drop: 0, scale: 1, stretch: 1, moonSpeed: 0.08, moonReach: 1, smile: 0, glow: 0.3, curious: 0, moonAngle: 0.6 };
   const moods = {
@@ -78,7 +78,7 @@
 
   function world(g, r) {
     const lx = -r * 0.42, ly = -r * 0.48;
-    g.fillStyle = radial(g, lx, ly, 0, r * 1.72, [[0, "rgb(255,237,179)"], [0.42, `rgb(${BODY})`], [0.78, `rgb(${SHADE})`], [1, "rgb(43,23,8)"]]); disc(g, 0, 0, r); g.fill();
+    g.fillStyle = radial(g, lx, ly, 0, r * 1.72, [[0, "rgb(255,205,179)"], [0.42, `rgb(${BODY})`], [0.78, `rgb(${SHADE})`], [1, "rgb(43,13,6)"]]); disc(g, 0, 0, r); g.fill();
     g.save(); disc(g, 0, 0, r); g.clip();
     for (const [height, width, strength] of [[-0.62, 0.16, 0.2], [-0.3, 0.07, 0.14], [0.3, 0.2, 0.2], [0.68, 0.12, 0.24]]) {
       const p = (x, y) => [r * (x * Math.cos(RING) - y * Math.sin(RING)), r * (x * Math.sin(RING) + y * Math.cos(RING))];
@@ -87,7 +87,7 @@
     // A soft highlight, drawn as a gradient because it matches the app's blurred ellipse and is quick at 4K.
     g.translate(-r * 0.4, -r * 0.64); g.scale(1, 0.58);
     g.fillStyle = radial(g, 0, 0, 0, r * 0.52, [[0, "rgba(255,255,255,.42)"], [0.45, "rgba(255,255,255,.3)"], [1, "rgba(255,255,255,0)"]]); disc(g, 0, 0, r * 0.52); g.fill(); g.restore();
-    const edge = g.createLinearGradient(lx, ly, r * 0.75, r * 0.75); edge.addColorStop(0, "rgba(255,237,179,0)"); edge.addColorStop(1, "rgba(255,237,179,.4)");
+    const edge = g.createLinearGradient(lx, ly, r * 0.75, r * 0.75); edge.addColorStop(0, "rgba(255,205,179,0)"); edge.addColorStop(1, "rgba(255,205,179,.4)");
     g.strokeStyle = edge; g.lineWidth = r * 0.04; disc(g, 0, 0, r * 0.98); g.stroke();
   }
 

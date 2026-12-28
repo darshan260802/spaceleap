@@ -76,7 +76,7 @@
       this.live.level = 0.35 + 0.35 * Math.sin(now * 9) * Math.sin(now * 5.3);
       const pose = this.live.step(now), { g, width, height } = fit(this.canvas);
       const night = g.createLinearGradient(0, 0, width, height); night.addColorStop(0, "#1d1d1d"); night.addColorStop(0.5, "#0d0d0d"); night.addColorStop(1, "#050505"); g.fillStyle = night; g.fillRect(0, 0, width, height);
-      g.fillStyle = Face.radial(g, height * 0.5, height / 2, 0, height * 2, [[0, `rgba(237,171,51,${0.2 * pose.glow + 0.08})`], [1, "rgba(237,171,51,0)"]]); g.fillRect(0, 0, width, height);
+      g.fillStyle = Face.radial(g, height * 0.5, height / 2, 0, height * 2, [[0, `rgba(242,85,31,${0.2 * pose.glow + 0.08})`], [1, "rgba(242,85,31,0)"]]); g.fillRect(0, 0, width, height);
       Face.stars(g, this.stars, width, height, this.live.distance, this.live.speed, 1);
       if (this.showFace) Face.draw(g, pose, height * 0.51, height / 2, height * 0.76);
       this.bars.forEach((bar, i) => { const on = this.live.mood === "listening"; bar.style.height = `${on ? 6 + 12 * Math.abs(Math.sin(now * 7 + i * 1.3)) : [8, 13, 18, 13, 8][i]}px`; });

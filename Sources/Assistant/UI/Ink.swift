@@ -269,7 +269,7 @@ private struct InkMark: View {
 }
 
 enum InkArtist {
-    private static let gold = Color(red: 1, green: 0.78, blue: 0.28), night = Color(white: 0.06)
+    private static let night = Color(white: 0.06)
 
     /// What is actually outlined, with room around the control.
     private static func outline(_ request: InkRequest) -> CGRect {
@@ -324,7 +324,7 @@ enum InkArtist {
             write(request.label, size: size, in: request.rect, isCentred: cell != nil, grown, canvas)
         case .box:
             let target = outline(request), shape = Path(roundedRect: target, cornerRadius: min(12, target.height / 3), style: .continuous)
-            canvas.fill(shape, with: .color(gold.opacity(0.13 * grown)))
+            canvas.fill(shape, with: .color(Theme.orange.opacity(0.13 * grown)))
             stroke(shape, grown, canvas)
         case .point:
             // A gentle nudge toward the target, so the eye finds it.
@@ -396,13 +396,13 @@ enum InkArtist {
         }
         var canvas = canvas
         canvas.opacity *= grown
-        let words = canvas.resolve(Text(text).font(.ui(size, .semibold)).foregroundStyle(gold))
+        let words = canvas.resolve(Text(text).font(.ui(size, .semibold)).foregroundStyle(Theme.orange))
         canvas.addFilter(.shadow(color: night.opacity(0.9), radius: 3))
         canvas.draw(words, at: isCentred ? centre : rect.origin, anchor: isCentred ? .center : .topLeading)
     }
 
-    /// Gold with a dark edge, which stays visible on white pages and dark ones alike.
-    private static func stroke(_ path: Path, _ grown: Double, _ canvas: GraphicsContext, width: CGFloat = 5, colour: Color = gold) {
+    /// Orange with a dark edge, which stays visible on white pages and dark ones alike.
+    private static func stroke(_ path: Path, _ grown: Double, _ canvas: GraphicsContext, width: CGFloat = 5, colour: Color = Theme.orange) {
         let part = path.trimmedPath(from: 0, to: grown)
         canvas.stroke(part, with: .color(night.opacity(0.7)), style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
         canvas.stroke(part, with: .color(colour), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
@@ -427,7 +427,7 @@ enum InkArtist {
         var shadow = canvas
         shadow.addFilter(.shadow(color: .black.opacity(0.4), radius: 8, y: 3))
         shadow.fill(shape, with: .color(night.opacity(0.94)))
-        canvas.stroke(shape, with: .color(gold.opacity(0.75)), lineWidth: 1.2)
+        canvas.stroke(shape, with: .color(Theme.orange.opacity(0.75)), lineWidth: 1.2)
         let size = text.measure(in: CGSize(width: rect.width - 16, height: rect.height))
         canvas.draw(text, in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
     }

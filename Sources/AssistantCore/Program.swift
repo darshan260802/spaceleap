@@ -110,8 +110,8 @@ public enum DrawingProgram {
         const pick = (...names) => { for (const n of names) if (s[n] !== undefined && s[n] !== null) return s[n]; };
         const out = {};
         let fill = pick('fill', isOpen ? '' : 'color'), stroke = pick('stroke', isOpen ? 'color' : '');
-        if (isOpen && stroke === undefined) stroke = 'gold';
-        if (!isOpen && fill === undefined && stroke === undefined) stroke = 'gold';
+        if (isOpen && stroke === undefined) stroke = 'orange';
+        if (!isOpen && fill === undefined && stroke === undefined) stroke = 'orange';
         out.fill = fill === undefined ? 'none' : String(fill);
         if (stroke !== undefined) out.stroke = String(stroke);
         const width = pick('width', 'lineWidth', 'strokeWidth', 'stroke-width');
@@ -214,7 +214,7 @@ public enum DrawingProgram {
         if (typeof words === 'number' && typeof y === 'string') [words, x, y] = [y, words, x];
         const [px, py] = numbers('text', ['x', 'y'], [x, y]), s = typeof style === 'string' ? { fill: style } : (style || {});
         const size = number(s.size || s.fontSize || s['font-size'] || 24, 'text: size'), align = s.align || s.anchor || 'center';
-        const own = look({ fill: s.fill || s.color || (canvasSize ? 'white' : 'gold'), opacity: s.opacity }, false);
+        const own = look({ fill: s.fill || s.color || (canvasSize ? 'white' : 'orange'), opacity: s.opacity }, false);
         add('text', { x: px, y: py, 'font-size': size, 'text-anchor': /left|start/.test(align) ? 'start' : /right|end/.test(align) ? 'end' : 'middle', 'dominant-baseline': 'middle' }, own, String(words).slice(0, 200));
       };
       /// Moves, turns and scales everything drawn inside.

@@ -66,10 +66,10 @@ struct Starlight: View {
         }, lineWidth: 1.25)
     }
 
-    /// Gold beside the character, silver further out.
+    /// Orange beside the character, silver further out.
     private static func colour(_ far: Double) -> Color {
-        let gold = pow(max(0, 1 - far / 0.42), 1.3)
-        return Color(red: 1, green: 1 - 0.18 * gold, blue: 1 - 0.55 * gold)
+        let warmth = pow(max(0, 1 - far / 0.42), 1.3)
+        return Color(red: 1, green: 1 - 0.52 * warmth, blue: 1 - 0.74 * warmth)
     }
 }
 

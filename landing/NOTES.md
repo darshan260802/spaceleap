@@ -5,7 +5,7 @@ Asked for on 2026-12-27. All landing page files, including this memory, stay in 
 - A product page with everything: what Spaceleap does, how it looks, tips, how to use it, install, models, speech, privacy, safety, FAQ.
 - Must cover: another speech model instead of Apple's, the ChatGPT plan, OpenAI- and Anthropic-compatible providers such as Amazon Bedrock, and 9router.
 - Must not look like an AI-generated site. Smooth, animated, polished.
-- Brand rules carry over: black, white and silver; gold belongs to the character. Claim only what was checked.
+- Brand rules carry over: black, white and silver; orange (#F2551F, since 1.7.0) belongs to the character. Claim only what was checked.
 
 ## Decisions
 - Three designs were shown. "Face to face" was rejected. "Option A" was taken to mean the first option offered: One leap's opening, then Ask this page.
@@ -20,7 +20,8 @@ Asked for on 2026-12-27. All landing page files, including this memory, stay in 
 Address: https://spaceleap.darshanpatel.app/ (also spaceleap.vercel.app). Vercel, deployed from this folder with the command line (`vercel deploy --prod` inside `landing/`). `.vercelignore` keeps these notes and `designs/` off the site.
 
 ## On each release
-Update the version, link and size under Install, and the checksum and file name in the FAQ.
+Nothing. `js/release.js` links to GitHub's permanent address for the newest `Spaceleap.dmg` and fills in the version, size and checksum. So every release
+needs a file with exactly that name (scripts/make-dmg.sh makes it).
 
 ## Checked 2026-12-27
 - Bedrock's `bedrock-mantle` addresses and `x-api-key` header (AWS docs), 9router's address and combos (its README), OpenRouter's, Gemini's and Ollama's addresses.

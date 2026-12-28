@@ -88,7 +88,7 @@ from one sentence each by Claude Haiku, a small and quick model:
 ### Its face tells you what it's doing
 
 <p align="center">
-  <img src="docs/images/moods.png" width="812" alt="The golden planet character while idle, listening, thinking, working, asking and done">
+  <img src="docs/images/moods.png" width="812" alt="The orange planet character while idle, listening, thinking, working, asking and done">
 </p>
 
 ## Ways to talk

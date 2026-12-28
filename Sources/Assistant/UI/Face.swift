@@ -178,8 +178,8 @@ final class FaceAnimator {
 }
 
 enum FaceArtist {
-    private static let light = Color(red: 1, green: 0.93, blue: 0.7), body = Color(red: 0.93, green: 0.67, blue: 0.2)
-    private static let shade = Color(red: 0.55, green: 0.32, blue: 0.06), dusk = Color(red: 0.17, green: 0.09, blue: 0.03), ink = Color(red: 0.09, green: 0.05, blue: 0.01)
+    private static let light = Color(red: 1, green: 0.8, blue: 0.7), body = Color(red: 0.95, green: 0.33, blue: 0.12)
+    private static let shade = Color(red: 0.55, green: 0.16, blue: 0.05), dusk = Color(red: 0.17, green: 0.05, blue: 0.02), ink = Color(red: 0.09, green: 0.03, blue: 0.01)
     private static let moon = Color(white: 0.92), moonShade = Color(white: 0.5)
     private static let ringTilt = -22.0 * .pi / 180
 
@@ -352,7 +352,7 @@ final class Flight {
 
 enum SkyArtist {
     static let night = [Color(white: 0.115), Color(white: 0.05), Color(white: 0.02)]
-    private static let sunlight = Color(red: 0.98, green: 0.76, blue: 0.27)
+    private static let sunlight = Color(red: 0.98, green: 0.41, blue: 0.18)
 
     static func backdrop(in canvas: inout GraphicsContext, area: CGSize) {
         let whole = Path(CGRect(origin: .zero, size: area))
@@ -419,7 +419,7 @@ struct IconArt: View {
             for step in 0..<90 {
                 let t = Double(step) / 90, place = point(t), radius = size * (0.012 + 0.15 * t * t)
                 canvas.fill(Path(ellipseIn: CGRect(x: place.x - radius, y: place.y - radius, width: radius * 2, height: radius * 2)),
-                            with: .color(Color(red: 1, green: 0.72 + 0.12 * t, blue: 0.3 + 0.15 * t).opacity(0.012 + 0.05 * t)))
+                            with: .color(Color(red: 1, green: 0.4 + 0.14 * t, blue: 0.18 + 0.15 * t).opacity(0.012 + 0.05 * t)))
             }
             var pose = FaceAnimator.target(for: .idle)
             pose.moonAngle = 0.5

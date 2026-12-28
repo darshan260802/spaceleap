@@ -19,5 +19,7 @@ ln -s /Applications "$WORK/Applications"
 cp scripts/how-to-open.txt "$WORK/How to open $NAME.txt"
 rm -f "$DMG"
 hdiutil create -quiet -volname "$NAME" -srcfolder "$WORK" -fs HFS+ -format ULFO "$DMG"
-echo "Built $DMG"
+# Uploaded under this name, so one address always gives the newest version.
+cp "$DMG" "dist/$NAME.dmg"
+echo "Built $DMG and dist/$NAME.dmg"
 shasum -a 256 "$DMG"

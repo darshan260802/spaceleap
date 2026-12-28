@@ -24,7 +24,7 @@ window.Opening = (() => {
     // Space folds from the whole window down to the bar's exact shape.
     const fold = soft(span(p, 0.34, 0.98)), full = space.getBoundingClientRect(), inset = [pill.top * fold, (full.width - pill.right) * glide(fold), (full.height - pill.bottom) * fold, pill.left * glide(fold)];
     space.style.clipPath = `inset(${inset.map((v) => `${Math.max(0, v)}px`).join(" ")} round ${mix(0, pill.height / 2, Math.min(1, fold * 4))}px)`;
-    const { g: sky } = Kit.fit($("#sky"), 1.5); sky.fillStyle = Face.radial(sky, x, y, 0, Math.max(W, H) * 0.95, [[0, "rgba(237,171,51,.13)"], [1, "rgba(237,171,51,0)"]]); sky.fillRect(0, 0, W, H); Face.stars(sky, stars, W, H, p * 2600 + now * 6, 9 + rush * 520, 1.3);
+    const { g: sky } = Kit.fit($("#sky"), 1.5); sky.fillStyle = Face.radial(sky, x, y, 0, Math.max(W, H) * 0.95, [[0, "rgba(242,85,31,.13)"], [1, "rgba(242,85,31,0)"]]); sky.fillRect(0, 0, W, H); Face.stars(sky, stars, W, H, p * 2600 + now * 6, 9 + rush * 520, 1.3);
   }
   return { frame, get done() { return done; }, after: (f) => (done ? f() : waiting.push(f)) };
 })();

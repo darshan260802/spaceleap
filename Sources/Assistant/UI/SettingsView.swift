@@ -771,7 +771,7 @@ private struct ControlPage: View {
             }
             Toggle(isOn: $model.settings.usesOwnPointer) {
                 Text("Use its own pointer")
-                Note("\(Brand.name) points with a golden arrow and leaves yours where it is. It borrows yours only for the instant of a click.")
+                Note("\(Brand.name) points with an orange arrow and leaves yours where it is. It borrows yours only for the instant of a click.")
             }
             .tint(Theme.track)
             LabeledContent("Stop \(Brand.name)") { Text("esc esc").font(.code(12)) }

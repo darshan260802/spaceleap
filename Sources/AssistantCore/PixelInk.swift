@@ -83,7 +83,7 @@ enum PixelInk {
         func text(_ value: CGFloat) -> String { String(format: "%g", Double(value)) }
         let width = options["width"] ?? "4", stroke = options["stroke"] ?? colour
         var look = ["fill": options["fill"] ?? "none", "stroke-width": width]
-        look["stroke"] = stroke ?? (options["fill"] == nil ? "gold" : nil)
+        look["stroke"] = stroke ?? (options["fill"] == nil ? "orange" : nil)
         func part(_ tag: String, _ own: [String: String]) -> SketchPart { SketchPart(tag, look.merging(own) { _, new in new }) }
 
         switch name {
@@ -116,7 +116,7 @@ enum PixelInk {
         default:
             guard n.count >= 2, inside(n[0], n[1]), !words.isEmpty else { return nil }
             let height = min(200, max(8, options["size"].flatMap { Double($0) } ?? 18))
-            return [SketchPart("text", ["x": text(n[0]), "y": text(n[1] + CGFloat(height) / 2), "font-size": "\(height)", "dominant-baseline": "middle", "fill": colour ?? options["fill"] ?? "gold"], words: String(words.prefix(200)))]
+            return [SketchPart("text", ["x": text(n[0]), "y": text(n[1] + CGFloat(height) / 2), "font-size": "\(height)", "dominant-baseline": "middle", "fill": colour ?? options["fill"] ?? "orange"], words: String(words.prefix(200)))]
         }
     }
 }

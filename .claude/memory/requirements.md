@@ -21,7 +21,11 @@ docs/superpowers/specs/2026-12-26-macbot-design.md, approved 2026-12-26, includi
 ## Name and look (2026-12-26)
 - The app is Spaceleap (final, user's decision). Earlier names: MacBot, Gravity. The name lives in `Brand.swift` and `Resources/Info.plist`.
   Bundle id `app.spaceleap.Spaceleap`. Only the project folder is still called MacBot.
-- Colour (user's choice): black, white and silver everywhere. The gold character is the only colour, plus gold for warnings.
+- Colour (user's choice): black, white and silver everywhere. Since 1.7.0 the character is Nimora's orange (#F2551F) instead of gold; gold is only for warnings.
+- Spaceleap and Nimora Labs are still two separate things (user, 2026-12-28: "we are not at the merger yet"). Never mention Nimora in the app, the README or on
+  spaceleap.darshanpatel.app. Only the colour is shared, so that ONE release serves both websites. Nimora's page lives on the local branch `nimora`.
+- Both sites link to releases/latest/download/Spaceleap.dmg, so every release needs a file with exactly that name, and only that one, for one count per version.
+  The films on both sites stay as they are until the user's new motion skill is ready.
 - Persona: a small world with a moon that leaps through space. The pill is a dark window into space in light and dark mode: stars drift when
   idle and streak when working. It leaps on every step. It speaks in the first person, briefly ("Where to?", "Your turn. I'll wait.").
 - Small models invent addresses ("go to models" became models.com). The page in front is searched first, and a guessed home page is refused once.

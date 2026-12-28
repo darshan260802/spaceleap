@@ -4,7 +4,7 @@ import SwiftUI
 
 typealias LocalState = LocalFaceState
 
-/// Black, white and silver. Gold belongs to the character, and to warnings it needs the user to see.
+/// Black, white and silver. Orange belongs to the character and what it draws. Gold is only for warnings the user needs to see.
 enum Theme {
     private static func shade(light: CGFloat, dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: dark, alpha: 1) : NSColor(white: light, alpha: 1) })
@@ -24,6 +24,9 @@ enum Theme {
 
     /// Starlight along the edge of the pill.
     static let horizon = LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.1), .white.opacity(0.26)], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    /// The character's orange, a little lighter, so lines and words in it can be read on black.
+    static let orange = Color(red: 1, green: 0.47, blue: 0.24)
 
     static func registerFonts() {
         for name in ["Figtree", "GeistMono"] {

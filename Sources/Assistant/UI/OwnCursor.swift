@@ -1,6 +1,6 @@
 import AppKit
 
-/// Spaceleap's own pointer: a small golden arrow with a moon in tow. It shows where Spaceleap is working while the user keeps theirs.
+/// Spaceleap's own pointer: a small orange arrow with a moon in tow. It shows where Spaceleap is working while the user keeps theirs.
 @MainActor final class OwnCursor {
     private var panel: NSPanel?
     private let art = CursorArt()
@@ -89,13 +89,13 @@ private final class CursorArt: NSView {
         arrow.path = shape
         arrow.lineJoin = .round
         arrow.lineWidth = 3
-        arrow.strokeColor = CGColor(red: 0.09, green: 0.05, blue: 0.01, alpha: 1)
+        arrow.strokeColor = CGColor(red: 0.09, green: 0.03, blue: 0.01, alpha: 1)
         arrow.fillColor = arrow.strokeColor
         arrow.shadowOpacity = 0.35
         arrow.shadowRadius = 2.5
         arrow.shadowOffset = CGSize(width: 0, height: 1.5)
         shine.frame = CGRect(x: 0, y: 0, width: 26, height: 26)
-        shine.colors = [CGColor(red: 1, green: 0.93, blue: 0.7, alpha: 1), CGColor(red: 0.93, green: 0.67, blue: 0.2, alpha: 1)]
+        shine.colors = [CGColor(red: 1, green: 0.8, blue: 0.7, alpha: 1), CGColor(red: 0.95, green: 0.33, blue: 0.12, alpha: 1)]
         shine.startPoint = .zero
         shine.endPoint = CGPoint(x: 0.8, y: 0.8)
         let mask = CAShapeLayer()
@@ -110,7 +110,7 @@ private final class CursorArt: NSView {
         ripple.path = CGPath(ellipseIn: CGRect(x: -9, y: -9, width: 18, height: 18), transform: nil)
         ripple.position = CGPoint(x: 4, y: 4)
         ripple.fillColor = nil
-        ripple.strokeColor = CGColor(red: 0.98, green: 0.76, blue: 0.27, alpha: 1)
+        ripple.strokeColor = CGColor(red: 0.98, green: 0.41, blue: 0.18, alpha: 1)
         ripple.lineWidth = 2
         ripple.opacity = 0
         stage.isGeometryFlipped = true
