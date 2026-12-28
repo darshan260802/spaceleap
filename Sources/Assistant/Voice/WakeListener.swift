@@ -6,29 +6,27 @@ import Observation
 ///
 /// The small speech detector runs all the time, which costs next to nothing. Words are only recognised while somebody speaks.
 @MainActor final class WakeListener {
-    /// The phrase was said. The rest of the sentence may still be on its way.
-    var onHeard: () -> Void = {}
-    /// The sentence is over. Holds what came after the phrase, which may be nothing.
-    var onRequest: (SpokenWords) -> Void = { _ in }
+    /// The phrase was said, and the rest of the sentence may still be on its way. Whoever answers with true goes on with the open microphone and
+    /// hears the sentence from its beginning, so nobody has to wait before saying what they want.
+    var onHeard: (Handover) -> Bool = { _ in false }
 
-    private let microphone = Microphone()
+    private var microphone = Microphone()
+    private var trail = SoundTrail()
     private var engine: SpeechEngine?
     private var session = 0
-    private var hasHeard = false
     private(set) var isOn = false
 
-    func start(phrases: [String], locale: Locale, profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .balanced) {
+    /// The phrase works for anyone. Half a second is too little to know a voice by, and what follows it is checked.
+    func start(phrases: [String], locale: Locale) {
         guard !isOn, !phrases.isEmpty else { return }
         isOn = true
-        hasHeard = false
         session += 1
         let id = session
         Task {
             // Never asks here: a permission question out of nowhere would be alarming.
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return end(id) }
             do {
-                let voice = profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: profile, strictness: strictness, device: { "background" }) }.value
-                let engine = SpeechEngine(locale: locale, vocabulary: phrases, voice: voice, dropsStrangers: false, turns: TurnDetector.shared) { [weak self] signal in
+                let engine = SpeechEngine(locale: locale, vocabulary: phrases, dropsStrangers: false) { [weak self] signal in
                     Task { @MainActor in self?.receive(signal, phrases, id) }
                 }
                 let rate = try await engine.start {}
@@ -36,7 +34,13 @@ import Observation
                 self.engine = engine
                 let (buffers, feed) = AsyncStream<[Int16]>.makeStream()
                 Task { for await samples in buffers { await engine.feed(samples) } }
-                try await microphone.start(rate: rate, isPlain: true) { samples, _ in feed.yield(samples) }
+                let trail = SoundTrail()
+                self.trail = trail
+                // Both get the same samples, so the engine's count of them says where in the trail something is.
+                try await microphone.start(rate: rate, isPlain: true) { samples, level in
+                    trail.add(samples, level)
+                    feed.yield(samples)
+                }
             } catch { end(id) }
         }
     }
@@ -57,20 +61,24 @@ import Observation
         guard id == session else { return }
         switch signal {
         case .began, .other: break
-        case .words(let text):
-            guard !hasHeard, WakePhrase.rest(of: text, after: phrases) != nil else { return }
-            hasHeard = true
-            onHeard()
-        case .turn(var spoken):
-            let rest = WakePhrase.rest(of: spoken.text, after: phrases)
-            guard hasHeard || rest != nil else { return }
-            hasHeard = false
-            // Half a second is too little to know a voice by, so the phrase works for anyone. What follows it doesn't.
-            spoken.text = spoken.verdict == .stranger ? "" : rest ?? ""
-            if spoken.verdict == .stranger { spoken.verdict = .user }
-            spoken.whole = nil
-            onRequest(spoken)
+        // Mostly in the middle of the sentence. A short one may only be understood once it is over.
+        case .words(let text): if WakePhrase.rest(of: text, after: phrases) != nil { handOver(id) }
+        case .turn(let spoken): if WakePhrase.rest(of: spoken.text, after: phrases) != nil || WakePhrase.isAlone(spoken.text, phrases) { handOver(id) }
         case .failed: end(id)
+        }
+    }
+
+    private func handOver(_ id: Int) {
+        guard let engine else { return }
+        Task {
+            let start = await engine.turnStart
+            // Later words of the same sentence get here too.
+            guard id == session else { return }
+            let open = Handover(microphone: microphone, trail: trail, start: start)
+            // From here on the microphone is no longer this one's to close.
+            microphone = Microphone()
+            stop()
+            if !onHeard(open) { open.microphone.stop() }
         }
     }
 }

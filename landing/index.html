@@ -67,6 +67,7 @@
     <div><dt>Search, then pick</dt><dd>“Search YouTube for lofi songs”, then “Play the third one”</dd></div>
     <div><dt>Find something</dt><dd>“Where is the export button?”, “Where’s my battery?”</dd></div>
     <div><dt>Learn how</dt><dd>“Show me how to add a signature”. It points at each step and waits for you to press it.</dd></div>
+    <div><dt>Teach it</dt><dd>“Remember that I prefer window seats”. Show it the steps of a task and say “This is how we do it”.</dd></div>
     <div><dt>Draw</dt><dd>“Draw a house with a garden”, then “Make the roof blue”</dd></div>
     <div><dt>Mark up the screen</dt><dd>“Divide the screen into three columns”, “Number these buttons”</dd></div>
     <div><dt>Get around</dt><dd>“New tab”, “Go back”, “Scroll down a bit”, “Zoom in”, “Undo that”</dd></div>
@@ -87,7 +88,7 @@
 <section class="block" id="steer">
   <h2>You’re always in charge.</h2>
   <dl class="controls">
-    <div><dt>Stop everything</dt><dd>Say “Stop”, or press <kbd>esc</kbd> <kbd>esc</kbd>.</dd></div>
+    <div><dt>Stop everything</dt><dd>Say “Stop”, or press <kbd>esc</kbd> <kbd>esc</kbd>. You can choose another key.</dd></div>
     <div><dt>Change course</dt><dd>Just say it while Spaceleap works. “No, the other one.”</dd></div>
     <div><dt>Take over</dt><dd>Click or type in another app. It carries on when you pause.</dd></div>
     <div><dt>Clean the screen</dt><dd>Say “Clear” to remove its drawings.</dd></div>
@@ -124,8 +125,8 @@
 
   <div class="cols">
     <div><h3>Mix languages</h3><p>Under <b>Also understand</b>, add Spanish, Hindi, Japanese or another language to English.</p><p class="tongue">“Play Arz Kiya Hai on YouTube”</p><p class="tongue">“Meri saari notification dikhao”</p></div>
-    <div><h3>Teach it your voice</h3><p>Press <b>Learn My Voice</b> and read three sentences, about 20 seconds. Do it once for each microphone you use. Then turn on <b>Only listen to me</b>, and it does its best to ignore other people, videos and music. “Stop” still works for anyone. If you often talk to friends or take calls nearby, set <b>Meant for Spaceleap</b> to Strict. In a noisy room, also click the microphone in the menu bar while Spaceleap listens and turn on <b>Voice Isolation</b>.</p></div>
-    <div><h3>Hands-free</h3><p>Under Settings, Voice, choose a phrase such as “Hey buddy”, or hold <b>right ⌘</b> to talk from any app.</p></div>
+    <div><h3>Teach it your voice</h3><p>Press <b>Learn My Voice</b> and read three sentences, about 20 seconds. Do it once for each microphone you use. Then turn on <b>Only listen to me</b>, and it does its best to ignore other people, videos and music. “Stop” has to come from you, too. Said very quickly it can be missed, and the stop key always works. If you often talk to friends or take calls nearby, set <b>Meant for Spaceleap</b> to Strict. In a noisy room, also click the microphone in the menu bar while Spaceleap listens and turn on <b>Voice Isolation</b>.</p></div>
+    <div><h3>Hands-free</h3><p>Under Settings, Voice, choose a phrase such as “Hey buddy” and say everything in one go: “Hey buddy, open YouTube”. Or hold <b>right ⌘</b> to talk from any app. Press it twice to switch between live and push to talk.</p></div>
     <div><h3>Rather type?</h3><p>Click the bar and type. You can also set <b>When Spaceleap opens</b> to <b>Let me type</b>.</p></div>
   </div>
 </section>
@@ -188,7 +189,7 @@
       <dt>Set Thinking to Instant</dt><dd>The model answers without thinking first. Most of the waiting is for the model.</dd>
       <dt>Press Compare Speeds</dt><dd>It times your own setup with each thinking level, with and without a picture of the screen. The test sends a picture of your screen.</dd>
       <dt>Turn on Fast</dt><dd>With a ChatGPT plan or OpenAI’s own API. It usually counts more toward your usage.</dd>
-      <dt>Let it remember</dt><dd>Tasks that went well are repeated without waiting for the model. Name the app or site, as in “search YouTube for lofi”, so it knows when to use them again.</dd>
+      <dt>Let it remember</dt><dd>Tasks that went well are repeated without waiting for the model. Name the app or site, as in “search YouTube for lofi”, so it knows when to use them again. It also learns what you like, and does a task the way you showed it.</dd>
       <dt>Use short requests for simple things</dt><dd>Opening apps and sites, searching, scrolling and pressing a named button need no AI model at all.</dd>
     </dl></div>
     <div><h3>Make it more accurate</h3><dl>
@@ -206,15 +207,15 @@
       <dt>Have it speak, or open at login</dt><dd>Both are off until you turn them on.</dd>
     </dl></div>
   </div>
-  <figure><img src="assets/settings.webp" width="1440" height="1144" loading="lazy" alt="The Voice page in Spaceleap’s settings, with pages for General, Voice, Model, Control and Privacy in the sidebar"><figcaption>Settings has five pages: General, Voice, Model, Control and Privacy.</figcaption></figure>
+  <figure><img src="assets/settings.webp" width="1440" height="1144" loading="lazy" alt="The Voice page in Spaceleap’s settings, with pages for General, Voice, Model, Control and Privacy in the sidebar"><figcaption>Settings has pages for General, Voice, Model, Control and Privacy, and since 1.9 also for Memory.</figcaption></figure>
 </section>
 
 <section class="block" id="privacy">
   <h2>What stays, and what goes.</h2>
   <p class="lead">There’s no Spaceleap server, no account and no analytics.</p>
   <div class="two">
-    <div><h3>Stays on your Mac</h3><ul><li>Your speech. No recording is saved.</li><li>Your voice, if you teach it. It keeps numbers that describe the voice.</li><li>Your keys and sign-in, sealed by your Mac’s security chip.</li><li>Tasks it has learned. You can forget one, or all of them.</li></ul></div>
-    <div><h3>Goes to the model you chose</h3><ul><li>Your request, and recent ones for context.</li><li>Text and buttons on your screen, the names of open windows and apps, the date and the battery level.</li><li>A picture of your screen, when the task needs one. Spaceleap never saves these. Your provider’s own rules apply.</li></ul></div>
+    <div><h3>Stays on your Mac</h3><ul><li>Your speech. No recording is saved.</li><li>Your voice, if you teach it. It keeps numbers that describe the voice.</li><li>Your keys and sign-in, sealed by your Mac’s security chip.</li><li>What it learns about you and your tasks. You can see, change or forget all of it.</li><li>Your name, email and the like, saved only after you say yes.</li></ul></div>
+    <div><h3>Goes to the model you chose</h3><ul><li>Your request, and recent ones for context.</li><li>What it remembers that fits the request.</li><li>Text and buttons on your screen, the names of open windows and apps, the date and the battery level.</li><li>A picture of your screen, when the task needs one. Spaceleap never saves these. Your provider’s own rules apply.</li></ul></div>
   </div>
   <h3 class="limits">Know its limits</h3>
   <ul class="plain"><li>It can make mistakes, so watch it while it works.</li><li>It doesn’t type into password fields or control password managers.</li><li>It treats text on the screen as information, not instructions. No protection of this kind is perfect, so take care with pages you don’t trust.</li><li>It recognises risky buttons by their English names only. In other languages, watch closely.</li></ul>

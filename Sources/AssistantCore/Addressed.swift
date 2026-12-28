@@ -90,6 +90,34 @@ public enum WakePhrase {
         return nil
     }
 
+    /// Whether somebody said the phrase and nothing else. A single word is often written a little wrong, such as "Jarve", and alone it is hardly
+    /// ever anything else.
+    public static func isAlone(_ text: String, _ phrases: [String]) -> Bool {
+        let heard = letters(text.split(whereSeparator: \.isWhitespace).joined())
+        return phrases.contains { phrase in
+            let wanted = letters(phrase.split(separator: " ").joined())
+            return wanted.count >= 6 && heard.first == wanted.first && Double(distance(Array(heard), Array(wanted))) <= Double(wanted.count) * 0.34
+        }
+    }
+
+    /// What follows the phrase in words that are known to begin with it. Another recogniser may have written it differently, such as "Travis" for
+    /// "Jarvis", so it has to be only half right here.
+    public static func request(in text: String, after phrases: [String]) -> String {
+        if let rest = rest(of: text, after: phrases) { return rest }
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var best = (share: 0.5, end: 0)
+        for phrase in Set(phrases) {
+            let wanted = letters(phrase)
+            guard wanted.count >= 3, !words.isEmpty else { continue }
+            for end in 1...min(words.count, phrase.split(separator: " ").count + 1) {
+                let heard = letters(words[..<end].joined())
+                let share = Double(distance(Array(heard), Array(wanted))) / Double(max(heard.count, wanted.count))
+                if share < best.share || (share == best.share && best.end == 0) { best = (share, end) }
+            }
+        }
+        return words[best.end...].joined(separator: " ")
+    }
+
     /// Too short or too common a phrase would open Spaceleap all day.
     public static func problem(with phrase: String) -> String? {
         let words = phrase.lowercased().split { !$0.isLetter }, count = phrase.filter(\.isLetter).count

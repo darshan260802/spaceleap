@@ -113,7 +113,7 @@ Choose these under **Settings > Voice**:
 | **Live** | Press Control-Space and talk. The microphone turns off after 45 seconds of quiet. |
 | **Hold to talk** | Hold **right ⌘** in any app, speak, and let go. It works whatever else you choose. |
 | **Push to talk only** | Keeps the microphone off until you hold the key. |
-| **Hands-free** | Type or record a phrase, such as "Hey buddy". You can go on in the same breath: "Hey buddy, open my calendar." |
+| **Hands-free** | Type or record a phrase, such as "Hey buddy". Say it all in one go: "Hey buddy, open my calendar." There is no need to wait for the bar. |
 
 - **Time to think** sets how long Spaceleap waits when you pause: Quick, Natural or Patient. It waits longest when a sentence is clearly unfinished.
 - **Hands-free keeps the microphone on** while Spaceleap waits, so macOS shows its orange dot. Nothing heard is kept or leaves your Mac. It is off at first.

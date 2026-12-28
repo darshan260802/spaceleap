@@ -29,6 +29,15 @@ Design: ../../docs/superpowers/specs/2026-12-28-memory-design.md
   know about me", ignores orders to remember inside a mail.
 - The test facts and requests are made up by Claude, so real use will differ.
 
+## Phrase and request in one go (2026-12-28, 1.9.0)
+- Asked for: like Alexa, "Jarvis, open YouTube" without waiting for the bar. It was promised before, but failed: after 0.28 s of quiet the wake listener closed and a new
+  microphone and engine took over 0.5 s, losing the words said meanwhile; and with "Only listen to me" a doubtful voice dropped the request without a word.
+- Now SoundTrail keeps the last 15 s, and the real session takes over the SAME open microphone and hears everything again from the phrase on (Handover). The wake listener
+  only spots the phrase. Requests after it are always meant for Spaceleap. With push to talk the microphone closes once the task is under way.
+- Checked with a synthetic Indian voice through the real engines, Apple and Cohere: one breath, 0.45 s and 1.5 s pauses, a pause inside the request, other talk before it.
+  The words arrive 0.35 to 0.4 s after the last one. NOT checked: the user's voice and a real microphone.
+- Test program idea: symlink the Voice files into a scratch package and play recordings at real speed. The first run of all is slow (about 5 s) while macOS loads its model.
+
 ## Not checked live
 - Whether it notices facts by itself over weeks of real use. With the real voice: how often the user's own short "Stop" is refused.
 - The double press and the stop key on the real keyboard, and staying awake on battery.

@@ -98,9 +98,16 @@ actor SpeechEngine {
     /// The last seconds of the request, for hearing from the tone whether it is over.
     private var tone: [Float] = []
     private let turns: TurnDetector?
+    /// Samples heard since the start.
+    private var fed = 0
+    private var began: Int?
+    /// The sample at which the words now being said began, or the last ones if nobody is speaking.
+    private(set) var turnStart = 0
+    /// Whether a phrase waits for a model that is still being loaded.
+    private let waitsForModel: Bool
 
     /// `continues` tells whether words said now would still belong to the request before them.
-    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, turns: TurnDetector? = nil, usesModel: Bool = false, second: Locale? = nil,
+    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, turns: TurnDetector? = nil, usesModel: Bool = false, waitsForModel: Bool = true, second: Locale? = nil,
          mix: @escaping @Sendable (String, String) async -> String = { first, _ in first },
          continues: @escaping @Sendable () async -> Bool = { false }, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
@@ -109,6 +116,7 @@ actor SpeechEngine {
         self.dropsStrangers = dropsStrangers
         self.turns = turns
         self.usesModel = usesModel
+        self.waitsForModel = waitsForModel
         self.second = second
         self.mix = mix
         self.continues = continues
@@ -211,7 +219,7 @@ actor SpeechEngine {
 
     /// The downloaded model for this phrase, or Apple's recogniser while that isn't ready.
     private func reader(for id: Int) async throws -> (any PhraseReader)? {
-        if usesModel, setup?.format.sampleRate == 16_000, await Transcriber.shared.isComing { return ModelPhrase(phrase: id, onWords: onWords) }
+        if usesModel, setup?.format.sampleRate == 16_000, await waitsForModel ? Transcriber.shared.isComing : Transcriber.shared.isReady { return ModelPhrase(phrase: id, onWords: onWords) }
         let ready = spare
         prepareSpare()
         let apple = try await ready?.value
@@ -237,7 +245,12 @@ actor SpeechEngine {
     private func step(_ samples: [Int16], _ rate: Double) async {
         let heard = ModelPhrase.sound(samples), seconds = Double(samples.count) / rate
         let (event, isSpeech, quietFor) = judge(heard, seconds)
+        fed += samples.count
         if event == .began {
+            if began == nil {
+                turnStart = fed - samples.count - lead.count
+                began = turnStart
+            }
             isOpen = true
             isFlushed = false
             phrase += 1
@@ -427,6 +440,7 @@ actor SpeechEngine {
             guard setup != nil else { return }
             guard id == phrase else { return hold() }
             held = nil
+            began = nil
             var result = words(Self.presentable(turn.take()))
             if result.text.isEmpty, !doubted.isEmpty {
                 result.text = Self.presentable(doubted)

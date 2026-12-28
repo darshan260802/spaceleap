@@ -30,7 +30,7 @@ enum ListeningState: Equatable {
     @ObservationIgnored var mix: (String, String) -> String = { first, _ in first }
     /// Whether words said now would still belong to the request before them.
     @ObservationIgnored var continues: () -> Bool = { false }
-    @ObservationIgnored private let microphone = Microphone()
+    @ObservationIgnored private var microphone = Microphone()
     @ObservationIgnored private var engine: SpeechEngine?
     /// Sound on its way to the engine, in order.
     @ObservationIgnored private var feed: AsyncStream<[Int16]>.Continuation?
@@ -51,22 +51,35 @@ enum ListeningState: Equatable {
         var second: Locale?
         /// For the talk key: no echo cancellation, and kept ready for the next press.
         var isPlain = false
+        /// What is heard begins with one of these. Empty unless a wake phrase started it.
+        var wakePhrases: [String] = []
     }
+
+    /// Started by the wake phrase, with the microphone that heard it.
+    var isWoken: Bool { using?.wakePhrases.isEmpty == false }
+    /// The words with the wake phrase in them haven't come yet.
+    @ObservationIgnored private var expectsPhrase = false
 
     /// An engine that waits for the next press of the talk key. Making one takes about half a second.
     @ObservationIgnored private var spare: (setup: Setup, engine: SpeechEngine, made: ContinuousClock.Instant)?
     @ObservationIgnored private var using: Setup?
     @ObservationIgnored private var made = ContinuousClock.now
 
-    func start(_ setup: Setup) {
-        guard !state.isActive else { return }
+    /// `open` is a microphone that is on already, along with what it has heard.
+    func start(_ setup: Setup, with open: Handover? = nil) {
+        guard !state.isActive else {
+            open?.microphone.stop()
+            return
+        }
         session += 1
         let id = session
         state = .starting
         words = ""
         using = setup
+        expectsPhrase = !setup.wakePhrases.isEmpty
+        if let open { microphone = open.microphone }
         starting = Task {
-            do { try await open(id, setup) }
+            do { try await self.open(id, setup, open) }
             catch {
                 guard id == session else { return }
                 using = nil
@@ -131,9 +144,12 @@ enum ListeningState: Equatable {
     }
 
     private func make(_ setup: Setup, onDownload: @escaping @Sendable () async -> Void) async throws -> (engine: SpeechEngine, rate: Double) {
-        let voice = setup.profile == nil ? nil : try await Task.detached { try VoiceGuard(profile: setup.profile, strictness: setup.strictness) }.value
+        let voice = setup.profile == nil ? nil : try await Task.detached { 
+            // Without echo cancellation the user sounds different from when the voice was learned.
+            setup.wakePhrases.isEmpty ? try VoiceGuard(profile: setup.profile, strictness: setup.strictness) : try VoiceGuard(profile: setup.profile, strictness: setup.strictness, device: { "background" })
+        }.value
         let source = SignalSource()
-        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, second: setup.second,
+        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, waitsForModel: setup.wakePhrases.isEmpty, second: setup.second,
                                   mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, from: source.engine) }
         }
@@ -141,21 +157,22 @@ enum ListeningState: Equatable {
         return (engine, try await engine.start(onDownload: onDownload))
     }
 
-    private func open(_ id: Int, _ setup: Setup) async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
+    private func open(_ id: Int, _ setup: Setup, _ open: Handover?) async throws {
+        if open == nil {
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                throw CommandError("\(Brand.name) can't use the microphone. Allow it in System Settings > Privacy & Security.")
+            }
         }
         guard id == session else { return }
         // Recording starts before the recogniser is ready, so what is said in the first moment isn't lost.
         let (buffers, feed) = AsyncStream<[Int16]>.makeStream()
         self.feed = feed
-        func listen(at rate: Double) async throws {
-            try await microphone.start(rate: rate, isPlain: setup.isPlain) { [weak self] samples, level in
-                feed.yield(samples)
-                Task { @MainActor in self?.show(level, id) }
-            }
+        let onSamples: Microphone.OnSamples = { [weak self] samples, level in
+            feed.yield(samples)
+            Task { @MainActor in self?.show(level, id) }
         }
-        try await listen(at: SpeechDetector.rate)
+        func listen(at rate: Double) async throws { try await microphone.start(rate: rate, isPlain: setup.isPlain, onSamples: onSamples) }
+        if let open { open.trail.follow(from: open.start, onSamples) } else { try await listen(at: SpeechDetector.rate) }
         guard id == session else { return }
         // Whatever is said from here on is heard, even if the words take a moment to appear.
         state = .on
@@ -191,6 +208,12 @@ enum ListeningState: Equatable {
         level = new > level ? new : level * 0.5 + new * 0.5
     }
 
+    /// The first words begin with the phrase for certain. Later it is only left out when it is clearly there, as in a second "Jarvis".
+    private func withoutPhrase(_ text: String) -> String {
+        guard let phrases = using?.wakePhrases, !phrases.isEmpty else { return text }
+        return expectsPhrase ? WakePhrase.request(in: text, after: phrases) : WakePhrase.rest(of: text, after: phrases) ?? text
+    }
+
     private func receive(_ signal: SpeechSignal, from source: SpeechEngine?) {
         guard let source, source === engine else { return }
         switch signal {
@@ -198,10 +221,15 @@ enum ListeningState: Equatable {
             hearsOther = false
             onBegan()
         case .words(let text):
-            words = text
-            onWords(text)
-        case .turn(let spoken):
+            words = withoutPhrase(text)
+            onWords(words)
+        case .turn(var spoken):
             words = ""
+            let hasWords = !spoken.text.isEmpty
+            spoken.text = withoutPhrase(spoken.text)
+            // Read again in one piece, it begins with the phrase again.
+            if let using, !using.wakePhrases.isEmpty { spoken.whole = spoken.whole.map { WakePhrase.request(in: $0, after: using.wakePhrases) } }
+            if hasWords { expectsPhrase = false }
             onTurn(spoken)
         case .other:
             hearsOther = true

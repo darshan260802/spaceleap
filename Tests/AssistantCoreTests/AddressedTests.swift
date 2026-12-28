@@ -35,6 +35,17 @@ import Testing
 
     @Test func recordedVariantsCount() { #expect(WakePhrase.rest(of: "OK computer go", after: ["Oye computer", "Okay computer", "OK computer"]) == "go") }
 
+    /// One recogniser heard the phrase, another one writes the whole sentence.
+    @Test(arguments: [("Jarvis, open YouTube.", "open YouTube"), ("Jarvis open YouTube", "open YouTube"), ("Travis open YouTube", "open YouTube"), ("Jervis, play lofi", "play lofi"), ("Jar vis open notes", "open notes"),
+                      ("Jarvis", ""), ("Open YouTube", "Open YouTube"), ("search for cats", "search for cats"), ("", "")])
+    func takesTheRequestAfterThePhrase(_ heard: String, _ request: String) { #expect(WakePhrase.request(in: heard, after: ["Jarvis"]) == request) }
+
+    @Test func knowsThePhraseSaidAlone() {
+        for heard in ["Jarve.", "Jarvis", "Jarvi"] { #expect(WakePhrase.isAlone(heard, ["Jarvis"])) }
+        for heard in ["Jar", "service", "Harvest", "Jarvis open YouTube", "job is", ""] { #expect(!WakePhrase.isAlone(heard, ["Jarvis"])) }
+        #expect(!WakePhrase.isAlone("hey body language", ["Hey buddy"]))
+    }
+
     @Test func refusesPhrasesHeardAllDay() {
         #expect(WakePhrase.problem(with: "Hey buddy") == nil)
         for phrase in ["", "hey", "stop it", "please"] { #expect(WakePhrase.problem(with: phrase) != nil) }
