@@ -32,5 +32,5 @@
 - Voice: Qwen3-TTS through mlx-audio (VoiceDesign for a reference, then Base to clone it line by line). Write the name as "Space Leap." Check takes with a transcriber.
 - Measure, since nobody can hear it here: drums at least 5 dB above what surrounds them at 45-160 Hz, voice 6 dB clear at 300-4000 Hz, loudness per bar must climb.
 - `films/part1.js` + `part2.js` are joined by `join.sh`. `lanes()` in part2 proves no two buttons touch.
-- Nimora cut of the same trailer (2026-12-28): `films/nimora.html` sets BRAND, `voice-nimora.json`, `FILM=nimora ./render.sh`, `mix.py mix-nimora.wav voice-nimora`. It opens with
+- Nimora cut of the same trailer (2026-12-28; its N is one ribbon drawn in a single stroke, up, down the diagonal, up, as the user asked): `films/nimora.html` sets BRAND, `voice-nimora.json`, `FILM=nimora ./render.sh`, `mix.py mix-nimora.wav voice-nimora`. It opens with
   "Nimora Labs presents" and ends with "by Nimora Labs", nimoralabs.com/spaceleap. The own cut must never show Nimora; the Nimora cut never mentions the source or the repository.
