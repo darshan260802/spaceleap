@@ -47,6 +47,10 @@ public enum Command: Sendable, Equatable {
     case watch
     /// The user wants something drawn, which has its own tool.
     case draw
+    /// A picture for the document that is open in the app in front.
+    case drawInApp
+    /// Puts a finished picture there. Only the app itself makes this one.
+    case insert(Artwork)
     case say(String)
     case ask(String)
     /// Replies to a question about the screen, where nothing needs doing.
@@ -89,7 +93,8 @@ public enum Command: Sendable, Equatable {
         case .own(.open): "Opening my settings"
         case .own(.update): "Checking for a new version"
         case .watch: "Your turn. I’ll watch."
-        case .draw: "Drawing"
+        case .draw, .drawInApp: "Drawing"
+        case .insert: "Putting the drawing into \(snapshot.appName)"
         case .say(let text), .ask(let text), .answer(let text), .done(let text), .fail(let text): text
         }
     }
@@ -220,8 +225,8 @@ public enum CommandParser {
             command = .mark(.line([from, try spot()], isArrow: true, try label()), lasts: lasts())
         case "draw":
             // Whatever follows would be guesswork. The drawing tool works positions out.
+            command = tokens.first == .word("app") ? .drawInApp : .draw
             tokens = []
-            command = .draw
         case "grid":
             var area: CGRect?, value = try word()
             if let place = numbers(value), place.count == 4 {

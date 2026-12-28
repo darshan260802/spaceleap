@@ -255,6 +255,7 @@ actor LiveDesktop: Desktop {
             try await checkKeyboard()
             try await input.press(combo)
             try await Task.sleep(for: .milliseconds(40))
+        case .insert(let picture): try await paste(picture)
         case .open(let name): try await open(name)
         case .url(let address, let browser, let newTab): try await open(address: address, in: browser, newTab: newTab)
         default: break
@@ -262,6 +263,26 @@ actor LiveDesktop: Desktop {
     }
 
     func releaseAll() async { await input.releaseAll() }
+
+    /// Every editor takes a pasted picture, whatever its own tools are. What the user had copied is put back afterwards.
+    private func paste(_ picture: Artwork) async throws {
+        try await checkKeyboard()
+        // An address or search field would swallow it. A page of text may well take a picture.
+        if let role = FrontApp.current()?.focused?.string(kAXRoleAttribute), [kAXTextFieldRole, kAXComboBoxRole].contains(role) {
+            throw CommandError("a text field has the cursor. Click the empty canvas first, then send draw app again")
+        }
+        guard let png = await InkArtist.png(of: picture) else { throw CommandError("the picture couldn't be made") }
+        let before = await Clipboard.lend(png)
+        do {
+            try await input.press(KeyCombo(key: "v", command: true))
+            // The app reads the picture in its own time.
+            try await Task.sleep(for: .milliseconds(1500))
+        } catch {
+            await Clipboard.putBack(before)
+            throw error
+        }
+        await Clipboard.putBack(before)
+    }
 
     private func checkKeyboard() async throws {
         if await hooks.ownsKeyboard() { throw CommandError("the user is typing to \(Brand.name)") }
@@ -527,5 +548,40 @@ extension Command {
             guard case .point(let point, _) = target else { return nil }
             return snapshot.screenPoint(fromModel: point, space: space)
         }
+    }
+}
+
+/// Uses the clipboard for a moment and leaves it as it was.
+@MainActor private enum Clipboard {
+    struct Before: Sendable {
+        var items: [[NSPasteboard.PasteboardType: Data]]
+        var count: Int
+    }
+
+    static func lend(_ png: Data) -> Before {
+        let board = NSPasteboard.general
+        let items = (board.pasteboardItems ?? []).map { item in
+            Dictionary(item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }, uniquingKeysWith: { first, _ in first })
+        }
+        let item = NSPasteboardItem()
+        item.setData(png, forType: .png)
+        // Asks clipboard managers not to keep it.
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        board.clearContents()
+        board.writeObjects([item])
+        return Before(items: items, count: board.changeCount)
+    }
+
+    static func putBack(_ before: Before) {
+        let board = NSPasteboard.general
+        // Unless the user copied something in the meantime.
+        guard board.changeCount == before.count else { return }
+        board.clearContents()
+        guard !before.items.isEmpty else { return }
+        board.writeObjects(before.items.map { kinds in
+            let item = NSPasteboardItem()
+            for (type, data) in kinds { item.setData(data, forType: type) }
+            return item
+        })
     }
 }

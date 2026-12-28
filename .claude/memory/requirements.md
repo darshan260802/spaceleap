@@ -170,3 +170,11 @@ describe the window, after a failure, for visual requests, or when the model say
   Builds are signed with a local, untrusted "MacBot Development" certificate in the login keychain (user approved 2026-12-26).
 - Preview and test copies must use their own Keychain service name, or macOS prompts the user for MacBot's saved sign-in.
 - Test once per finished phase, not per edit.
+
+## "Draw" has two meanings (2026-12-28, 1.7.2)
+- The user asked for a giraffe in a new Photopea project and it was drawn over the screen. Every request with "draw" went to the drawing tool first, which knew only the app's
+  name (Brave). It now gets the page and window too and answers `app` (belongs in a document), `other` (no drawing) or draws.
+- `draw app` makes the picture with the same tool (Brief.inApp: no card, white page) and pastes it as a PNG; the user's clipboard is put back. Every editor takes a pasted picture.
+  Painting with drags is no option: only straight ones exist. After `app`, covering the screen or finishing without a picture is questioned once.
+- Earlier requests stay OUT of the drawing tool (a test guards that: a piano once became an old YouTube search).
+- Live with a pretend Photopea: the last version sent 51 of 51 finished cases the right way (Sonnet 7, Haiku the rest). One of nine runs gave no answer for 3 minutes, cause unknown. Real Photopea NOT tested.

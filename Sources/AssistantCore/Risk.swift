@@ -32,7 +32,9 @@ public struct RiskRules: Sendable {
 
     public func assess(_ command: Command, in snapshot: Snapshot) -> Risk {
         switch command {
-        case .say, .ask, .answer, .done, .fail, .ignore, .own, .wait, .mark, .clearMarks, .watch, .draw: return .safe
+        case .say, .ask, .answer, .done, .fail, .ignore, .own, .wait, .mark, .clearMarks, .watch, .draw, .drawInApp: return .safe
+        // Pasting is what it comes down to.
+        case .insert: return assess(.key(KeyCombo(key: "v", command: true)), in: snapshot)
         case .url(let raw, _, _):
             guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {
                 return .blocked("Only web links can be opened")

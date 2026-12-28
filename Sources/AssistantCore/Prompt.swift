@@ -70,7 +70,8 @@ public struct PromptBuilder: Sendable {
         point e4 "Export button"      draws an arrow to it; also circle e4 "label" and box e4 "label". The label names what it is
         circle 300,80,420,210 "Face"  for something you see in the picture that is not in the list: its edges as X,Y,X2,Y2
         circle zoom 10,20,90,80 "Face"  the same, with positions inside the close-up image
-        draw                          when the user wants something drawn: a picture, a diagram, a line or frame, notes and marks on several things, or a change to a picture listed under DRAWINGS. Send it alone. You then get a drawing tool
+        draw                          draws on top of the screen, where only the user sees it: a picture, a diagram, a line or frame, notes and marks on several things, or a change to a picture listed under DRAWINGS. Send it alone. You then get a drawing tool
+        draw app                      makes a picture and pastes it into the document open in the app or site in front, such as an image editor, a design, a slide or a note. Send it alone, once that document is open and empty space is there for it
         grid 3x3                      a board in the middle of the screen, or grid 200,100,600,500 3x3. The first grid is g1, and its squares are g1.1, g1.2 and so on, left to right and then down
         write g1.5 "X"                writes in a square; or write 300,200 "Hello" 40 with a size
         erase g1.5                    empties a square; erase d2 removes a drawing; clear removes everything
@@ -90,6 +91,7 @@ public struct PromptBuilder: Sendable {
         How to work:
         - You are \(Brand.name), an app on this Mac. In a request, "you", "your", "yourself" and "\(Brand.name)" mean this app, never the app in front. Your settings and what you know about yourself are under YOURSELF. Change them only when the user asks, with set or settings, and never look for them on the screen or in System Settings. "Settings" without "your" means the app in front or System Settings.
         - When the user asks where something is, which one to use, or how to do something themselves, show them instead of doing it: draw with point, circle or box and a label of at most six words, then finish with answer. Never click it for them.
+        - "Draw" can mean two things. When the user names an app, a site, a project or a document for it, or has just opened something to draw or design in, the drawing belongs in there: get the document ready, then draw app. Don't paint with many small drags, and don't use draw, which would only lie on top. Otherwise use draw.
         - To teach several steps, draw the first one, then watch. When the new screen arrives, draw the next, and so on until answer.
         - To answer a question, use the line This Mac, the list, or what you can clearly read in the picture. If you can't read it, look at that area closer first. Never guess a number or a name, and say so if it can't be found.
         - Write to the user in plain words. Never mention ids, the list, images or commands to them.

@@ -78,6 +78,8 @@ import Testing
     }
 
     @Test func mistakesAreExplained() {
+        // An error that can't be written as text once stopped the helper.
+        #expect(run("throw Object.create(null)").error != nil)
         #expect(run("canvas()\n\ncircle(1, 2, undefined)").error?.contains("line 3") == false && run("circle(1, 2)").error?.contains("circle: radius is not a number") == true)
         for code in ["rect(1,", "polygon(5)", "seen(1, 1)", "fetch('https://example.com')", "require('fs')", "for (let i = 0; i < 9999; i++) circle(i, 1, 1)"] { #expect(run(code).error != nil, "\(code)") }
         #expect(run("let a = 1").picture(on: .zero, source: "").parts.isEmpty)

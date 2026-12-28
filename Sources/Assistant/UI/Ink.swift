@@ -343,9 +343,10 @@ enum InkArtist {
     }
 
     /// A drawing on its own dark card, so it looks the same over any page, or straight on the screen. Its shapes follow each other in quickly.
-    static func sketch(_ picture: Artwork, in rect: CGRect, age: Double, _ canvas: GraphicsContext) {
+    /// `isBare` leaves out the card and the dark edges, for a picture that goes into a document.
+    static func sketch(_ picture: Artwork, in rect: CGRect, age: Double, isBare: Bool = false, _ canvas: GraphicsContext) {
         var canvas = canvas
-        if !picture.isOnScreen {
+        if !picture.isOnScreen, !isBare {
             let grown = min(1, age / 0.25), card = Path(roundedRect: rect.insetBy(dx: -10, dy: -10), cornerRadius: 24, style: .continuous)
             canvas.fill(card, with: .color(night.opacity(0.93 * grown)))
             canvas.stroke(card, with: .color(.white.opacity(0.12 * grown)), lineWidth: 1)
@@ -361,7 +362,7 @@ enum InkArtist {
             if part.tag == "text" {
                 var turned = canvas
                 turned.opacity *= eased
-                if picture.isOnScreen { turned.addFilter(.shadow(color: night.opacity(0.9), radius: 3)) }
+                if picture.isOnScreen, !isBare { turned.addFilter(.shadow(color: night.opacity(0.9), radius: 3)) }
                 turned.translateBy(x: part.position.x, y: part.position.y)
                 turned.rotate(by: .radians(atan2(part.transform.b, abs(part.transform.a) < 1e-9 && abs(part.transform.b) < 1e-9 ? 1 : part.transform.a)))
                 let words = turned.resolve(Text(part.words).font(.ui(part.fontSize, .semibold)).foregroundStyle(colour(part.fill ?? Paint(1, 1, 1))))
@@ -375,9 +376,20 @@ enum InkArtist {
             let line = eased < 1 ? path.trimmedPath(from: 0, to: eased) : path
             func style(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
             // Without a card behind it, a dark edge keeps a line visible on white pages.
-            if picture.isOnScreen, part.fill == nil { canvas.stroke(line, with: .color(night.opacity(0.6 * stroke.alpha)), style: style(part.lineWidth + 3)) }
+            if picture.isOnScreen, !isBare, part.fill == nil { canvas.stroke(line, with: .color(night.opacity(0.6 * stroke.alpha)), style: style(part.lineWidth + 3)) }
             canvas.stroke(line, with: .color(colour(stroke)), style: style(part.lineWidth))
         }
+    }
+
+    /// The picture as a file, see-through where nothing was drawn, and large enough to look sharp in a document.
+    @MainActor static func png(of picture: Artwork) -> Data? {
+        let longest = max(picture.size.width, picture.size.height)
+        guard longest > 0 else { return nil }
+        let view = Canvas { canvas, size in sketch(picture, in: CGRect(origin: .zero, size: size), age: 99, isBare: true, canvas) }.frame(width: picture.size.width, height: picture.size.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.isOpaque = false
+        renderer.scale = 2000 / longest
+        return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
     /// X and O are drawn as strokes, like on paper. Anything else is lettering.

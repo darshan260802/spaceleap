@@ -29,6 +29,7 @@ import Testing
         ("circle 300,80,420,210 \"Face\"", .mark(.region(.circle, CGRect(x: 300, y: 80, width: 120, height: 130), "Face", inCloseUp: false))),
         ("box zoom 1,2,30,40 \"Logo\" keep", .mark(.region(.box, CGRect(x: 1, y: 2, width: 29, height: 38), "Logo", inCloseUp: true), lasts: true)),
         ("draw", .draw),
+        ("draw app", .drawInApp),
         ("grid 3x3", .mark(.grid(nil, columns: 3, rows: 3), lasts: true)),
         ("grid 10,20,310,220 4x2 keep", .mark(.grid(CGRect(x: 10, y: 20, width: 300, height: 200), columns: 4, rows: 2), lasts: true)),
         ("write g1.5 \"X\"", .mark(.write(.cell("g1", 5), "X", size: nil))), ("write 30,40 \"Hi\" 60 keep", .mark(.write(.at(CGPoint(x: 30, y: 40)), "Hi", size: 60), lasts: true)),

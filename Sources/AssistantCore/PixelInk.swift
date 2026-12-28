@@ -8,7 +8,7 @@ enum PixelInk {
     static func instructions(mayDecline: Bool) -> String {
         """
         You draw directly on the user's screen, over the picture you are given. Reply only with drawing commands, one per line, without commentary or code fences.
-        \(mayDecline ? "If the request is not about drawing, or about showing where something is, reply with the single word other.\n" : "")
+        \(mayDecline ? "\(Sketch.elsewhere)\nReply with the single word other if the request is not about drawing, or about showing where something is.\n" : "")
         Every position and size is in picture pixels, absolute, from the top left of the picture, and must be inside it. The app scales them to the real screen.
         line X1,Y1,X2,Y2 [COLOR] [width N]
         arrow X1,Y1,X2,Y2 [COLOR] [width N]             the head is at X2,Y2
@@ -30,7 +30,7 @@ enum PixelInk {
 
     static func request(_ brief: Sketch.Brief, _ trouble: String) -> ModelRequest {
         let size = size(brief)
-        var lines = ["The picture is \(Int(size.width)) wide and \(Int(size.height)) high, and shows the whole screen. 100 picture pixels span \(Int((brief.snapshot.display.width / size.width * 100).rounded())) points."]
+        var lines = ["The picture is \(Int(size.width)) wide and \(Int(size.height)) high, and shows the whole screen. 100 picture pixels span \(Int((brief.snapshot.display.width / size.width * 100).rounded())) points. App in front: \(PromptBuilder.clean(brief.snapshot.appName, limit: 60))"] + brief.context
         if let now = brief.snapshot.drawings.last(where: { !$0.source.isEmpty }) { lines += ["", "DRAWING NOW (you can't see it in the picture)", now.source] }
         lines += ["", "REQUEST"] + brief.wishes
         if !trouble.isEmpty { lines += ["", trouble] }
@@ -43,7 +43,11 @@ enum PixelInk {
         var trouble = "", last = "it sent no drawing"
         for _ in 0..<3 {
             let reply = try await send(request(brief, trouble))
-            if brief.mayDecline, reply.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted) == "other" { return .other }
+            if brief.mayDecline {
+                let word = reply.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
+                if word == "other" { return .other }
+                if word == "app" { return .elsewhere }
+            }
             let (parts, source, problems) = read(reply, in: size(brief))
             if !parts.isEmpty, problems.isEmpty || !trouble.isEmpty { return .picture(Artwork(parts: parts, size: size(brief), isOnScreen: true, source: source), issues: []) }
             last = problems.first ?? "it sent no drawing commands"

@@ -105,6 +105,12 @@ public actor TaskRunner {
     /// The last thing done was drawing on the screen.
     private var endedWithMark = false
     private var hasOnlyTold = false
+    /// The drawing tool said this drawing isn't one for the screen. Drawing there after all is questioned once.
+    private var belongsElsewhere = false
+    /// The user asked for a picture in an app and it isn't there yet. Finishing without it is questioned once.
+    private var owesPicture = false
+    /// The picture made for the document in front, and for which words. Pasting it again doesn't need a new one.
+    private var made: (wishes: [String], picture: Artwork)?
     /// What is being worked on, with any misheard name put right.
     public private(set) var request = ""
     private var refusedGuess: String?
@@ -317,6 +323,13 @@ public actor TaskRunner {
             case .other:
                 steering = Array(wishes.dropFirst())
                 return nil
+            case .elsewhere:
+                steering = Array(wishes.dropFirst())
+                // It is work in an app, so the other windows don't matter.
+                isShowing = false
+                belongsElsewhere = true
+                owesPicture = true
+                return nil
             case .look: hasLooked = true
             case .picture(let picture, _):
                 await hooks.event(.step("Drawing"))
@@ -325,6 +338,47 @@ public actor TaskRunner {
             case .nothing(let reason): return .failed("The model didn’t manage to draw it (\(reason)). Try again, or choose another model in Settings.")
             }
         }
+    }
+
+    /// Makes a picture and puts it into the document in front.
+    private func drawInApp(_ line: ParsedLine) async throws -> Flow {
+        trailIssue = "it was a drawing"
+        let wishes = [request] + journal.filter { $0.action == "USER SAYS" }.map(\.outcome)
+        if made?.wishes != wishes {
+            snapshot = try await desktop.snapshot(closeUp: nil, picture: .always, wide: false)
+            var brief = Sketch.Brief(wishes: wishes, snapshot: snapshot, space: prompt.coordinates)
+            brief.inApp = true
+            do {
+                guard case .picture(let picture, _) = try await Sketch.make(brief, send: written, run: drawer) else { return fail(line, "the picture didn't come out") }
+                made = (wishes, picture)
+            } catch is Changed { return .replan }
+        }
+        try await waitWhilePaused()
+        guard let picture = made?.picture, steering.isEmpty else { return .replan }
+        let paste = Command.insert(picture), live = await desktop.refresh(snapshot, for: paste)
+        guard live.bundleID == snapshot.bundleID else { return fail(line, "\(live.appName) came to the front unexpectedly") }
+        snapshot = live
+        switch rules.assess(paste, in: snapshot) {
+        case .safe: break
+        case .blocked(let reason): return fail(line, "not allowed: \(reason)")
+        case .confirm(let reason):
+            guard await hooks.confirm(reason) else {
+                try Task.checkCancellation()
+                journal.append(JournalEntry(line.source, "the user said no; do not try this again"))
+                progressed = true
+                return .replan
+            }
+        }
+        await hooks.event(.step(paste.summary(in: snapshot)))
+        do { try await desktop.perform(paste, in: snapshot) } catch let error as CommandError { return fail(line, error.description) }
+        actionCount += 1
+        owesPicture = false
+        taken.append(paste.summary(in: snapshot))
+        isProven = false
+        progressed = true
+        wantsPicture = true
+        journal.append(JournalEntry(line.source, "the picture was pasted. Check on the new picture of the screen that it is in the document. If it is, don't draw it again. If it isn't, click the empty canvas and send draw app once more, which pastes the same picture"))
+        return .replan
     }
 
     /// The request changed while its reply was being written.
@@ -439,6 +493,12 @@ public actor TaskRunner {
         case .failure(let error): return fail(line, error.description)
         }
 
+        if belongsElsewhere, command.coversScreen {
+            belongsElsewhere = false
+            trailIssue = "it needed a second try"
+            journal.append(JournalEntry(line.source, "NOT DRAWN: this would only lie on top of the screen, not in any document. If the user wants the picture in the app or site, get its document ready and send draw app. Send this again only if it really is meant for the screen"))
+            return .replan
+        }
         switch command {
         case .say(let text):
             if isOffer(text) { return acceptOffer(text) }
@@ -471,6 +531,12 @@ public actor TaskRunner {
                 emptyDones += 1
                 trailIssue = "it needed a second try"
                 journal.append(JournalEntry(line.source, "REJECTED: you have not carried out any command yet. Do the task now, step by step. Only if the screen shows it is already done, reply done again"))
+                return .replan
+            }
+            if owesPicture {
+                owesPicture = false
+                trailIssue = "it needed a second try"
+                journal.append(JournalEntry(line.source, "NOT FINISHED: the picture hasn't been made yet. Get an empty document ready in the app, then send draw app. Only if there is no way to do that, say so with fail"))
                 return .replan
             }
             guard isProven else {
@@ -530,6 +596,7 @@ public actor TaskRunner {
             journal.append(JournalEntry(line.source, "close-up attached"))
             progressed = true
             return .replan
+        case .drawInApp: return try await drawInApp(line)
         case .draw:
             guard let drawn = try await sketch(request, mayDecline: false) else { return .replan }
             return .finish(drawn)
@@ -774,6 +841,14 @@ extension Command {
         case .fill(_, let id): [id]
         case .mark(.around(_, let target, _), _): ids(target)
         default: []
+        }
+    }
+
+    /// Large drawings on top of the screen, as opposed to pointing something out.
+    var coversScreen: Bool {
+        switch self {
+        case .draw, .mark(.grid, _): true
+        default: false
         }
     }
 

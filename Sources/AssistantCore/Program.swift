@@ -65,7 +65,7 @@ public enum DrawingProgram {
         context.exceptionHandler = { _, value in
             guard problem == nil, let value else { return }
             let line = value.objectForKeyedSubscript("line")?.toInt32() ?? 0
-            problem = (line > 0 ? "line \(line): " : "") + String(value.toString().prefix(300))
+            problem = (line > 0 ? "line \(line): " : "") + String((value.toString() ?? "the program stopped with an error").prefix(300))
         }
         func area(_ rect: CGRect) -> [Double] { [rect.minX, rect.minY, rect.width, rect.height].map(Double.init) }
         context.setObject(["screen": [input.screen.width, input.screen.height], "elements": input.elements.mapValues(area),

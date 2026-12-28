@@ -573,6 +573,28 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(!model.requests[1].instructions.contains("single word other"))
     }
 
+    /// "Create a project in Photopea and draw a giraffe" was drawn over the screen instead of in the project.
+    @Test func aDrawingForAnAppGoesIntoIt() async throws {
+        let desktop = FakeDesktop(), model = FakeModel([["app"], ["click e1\ndraw\n"], ["done \"Ready to draw\"\n"], ["draw app\n"], ["canvas(400, 400)\ncircle(200, 200, 150, '#C98B3A')"], ["draw app\n"], ["done \"The giraffe is in the project\"\n"]])
+        var screen = Fixture.snapshot()
+        screen.page = URL(string: "https://www.photopea.com/")
+        await desktop.set(snapshot: screen)
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(), hooks: RunnerHooks(event: { _ in }, confirm: { _ in false }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) },
+                                earlier: [JournalEntry("open Photopea", "done: Opened photopea.com")])
+        #expect(await runner.run("create a new project and draw a giraffe") == .done("The giraffe is in the project"))
+        // It is told where the user is, or it couldn't know.
+        #expect(model.requests[0].text.contains("www.photopea.com"))
+        #expect(model.requests[4].instructions.contains("pasted into the document") && !model.requests[0].instructions.contains("pasted into the document"))
+        // Sent again it pastes the same picture, without asking for another.
+        let pasted = await desktop.performed.compactMap { if case .insert(let picture) = $0 { picture } else { nil } }
+        #expect(pasted.count == 2 && pasted[0] == pasted[1] && pasted[0].size == CGSize(width: 400, height: 400) && model.requests.count == 7)
+        // A small model sent plain draw first, which would have covered the screen.
+        #expect(model.requests[2].text.contains("NOT DRAWN"))
+        // And then called it done without a picture.
+        #expect(model.requests[3].text.contains("NOT FINISHED"))
+        #expect(await drawn(desktop).isEmpty)
+    }
+
     /// Right after a drawing, "where's my battery icon" went to the drawing tool, and the level was read off a picture.
     @Test func aQuestionAfterADrawingIsNotADrawing() async throws {
         let desktop = FakeDesktop(), model = FakeModel([["answer \"It is at 100%\"\n"]])
