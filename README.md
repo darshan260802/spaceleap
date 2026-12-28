@@ -4,7 +4,7 @@
   <p><strong>Say what you need, and Spaceleap does it in your Mac's apps while you watch.</strong></p>
   <p>Free and open source. Works with your ChatGPT plan, with Claude Code, or with the AI model you choose.</p>
 
-  [![Download](https://img.shields.io/github/v/release/darshan260802/spaceleap?label=download&color=ffc747)](https://github.com/darshan260802/spaceleap/releases/latest)
+  [![Download](https://img.shields.io/github/v/release/darshan260802/spaceleap?label=download&color=f2551f)](https://github.com/darshan260802/spaceleap/releases/latest)
   ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-black)
   ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-required-black)
   [![MIT licence](https://img.shields.io/github/license/darshan260802/spaceleap?color=black)](LICENSE)
