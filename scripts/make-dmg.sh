@@ -2,7 +2,6 @@
 # Builds the app and packs it into dist/<name>-<version>.dmg.
 set -eu
 cd "$(dirname "$0")/.."
-if [ "${CLAUDE_CODE:-}" = 1 ]; then echo "Claude Code must not be in a published version yet" >&2; exit 1; fi
 ./scripts/build-app.sh
 NAME="$(plutil -extract CFBundleName raw Resources/Info.plist)"
 VERSION="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"

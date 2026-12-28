@@ -2,15 +2,12 @@ import AssistantCore
 import Darwin
 import Foundation
 
-/// Uses the Claude Code the user installed and signed in to.
+/// Uses the Claude Code the user installed and signed in to. Spaceleap brings no copy of its own and never changes theirs.
 ///
 /// Work goes to one conversation that stays open, so the model remembers what was done and "go back to the one before" makes sense.
 /// Questions that stand alone, such as drawings and "was that meant for me?", get a short-lived copy of their own.
 struct ClaudeCodeClient: ModelClient {
     let config: ProviderConfig
-
-    /// Off in public versions until Anthropic has said that it is allowed.
-    static let isOffered = Bundle.main.object(forInfoDictionaryKey: "OffersClaudeCode") as? Bool == true
 
     func stream(_ request: ModelRequest) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { continuation in

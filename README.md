@@ -2,7 +2,7 @@
   <img src="docs/images/icon.png" width="128" alt="">
   <h1>Spaceleap</h1>
   <p><strong>Say what you need, and Spaceleap does it in your Mac's apps while you watch.</strong></p>
-  <p>Free and open source. Works with your ChatGPT plan, or with the AI model you choose.</p>
+  <p>Free and open source. Works with your ChatGPT plan, with Claude Code, or with the AI model you choose.</p>
 
   [![Download](https://img.shields.io/github/v/release/darshan260802/spaceleap?label=download&color=ffc747)](https://github.com/darshan260802/spaceleap/releases/latest)
   ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-black)
@@ -119,6 +119,7 @@ Spaceleap needs a model that can read images. Open **Settings > Model** and pick
 | Connection | What you need |
 |---|---|
 | **ChatGPT plan** | Sign in with your Plus or Pro account. It uses your plan's allowance. |
+| **Claude Code** | Claude Code installed on your Mac and signed in with your own Claude plan, such as Pro or Max. It uses your plan's limits. Spaceleap doesn't include it. |
 | **OpenAI compatible** | An address, a model name and usually a key. Works with OpenAI, many cloud services and local servers. |
 | **Anthropic compatible** | An address, a model name and a key. |
 

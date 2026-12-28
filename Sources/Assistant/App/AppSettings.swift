@@ -15,9 +15,6 @@ enum Connection: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Those that can be chosen in this build.
-    static var offered: [Connection] { allCases.filter { $0 != .claudeCode || ClaudeCodeClient.isOffered } }
-
     /// The others have a sign-in of their own.
     var usesKey: Bool { self == .openAI || self == .anthropic }
 
@@ -195,7 +192,6 @@ struct AppSettings: Codable, Equatable {
         read(.connection, into: &connection)
         read(.chatGPT, into: &chatGPT)
         read(.claudeCode, into: &claudeCode)
-        if connection == .claudeCode, !ClaudeCodeClient.isOffered { connection = .chatGPT }
         read(.openAI, into: &openAI)
         read(.anthropic, into: &anthropic)
         read(.testedThinking, into: &testedThinking)

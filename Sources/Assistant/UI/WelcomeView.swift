@@ -26,7 +26,7 @@ struct WelcomeView: View {
             .environment(\.colorScheme, .dark)
             VStack(alignment: .leading, spacing: 26) {
             VStack(spacing: 0) {
-                step("Connect a model", "Use your ChatGPT plan or your own API key.", isDone: hasModel, button: "Connect…", action: openModelSettings)
+                step("Connect a model", "Use your ChatGPT plan, Claude Code or your own API key.", isDone: hasModel, button: "Connect…", action: openModelSettings)
                 Divider()
                 step("Screen Recording", "Lets \(Brand.name) see what you're working on.", isDone: model.permissions.screen, button: "Allow…", action: model.permissions.requestScreen)
                 Divider()

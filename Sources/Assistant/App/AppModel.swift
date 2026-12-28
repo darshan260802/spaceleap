@@ -1107,7 +1107,7 @@ enum TestState: Equatable {
     // MARK: Claude Code
 
     func loadClaude() async {
-        guard ClaudeCodeClient.isOffered, !isAskingClaude else { return }
+        guard !isAskingClaude else { return }
         isAskingClaude = true
         defer { isAskingClaude = false }
         do {

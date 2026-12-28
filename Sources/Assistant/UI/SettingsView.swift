@@ -513,7 +513,7 @@ private struct ModelPage: View {
     var body: some View {
         Section {
             Picker("Connect with", selection: $model.settings.connection) {
-                ForEach(Connection.offered) { Text($0.title).tag($0) }
+                ForEach(Connection.allCases) { Text($0.title).tag($0) }
             }
         }
         .onChange(of: model.settings.connection, initial: true) { old, new in
@@ -689,6 +689,7 @@ private struct PlanSection: View {
 
 private struct ClaudeSection: View {
     @Bindable var model: AppModel
+    @LocalState private var isInstalled = ClaudeProgram.file != nil
 
     var body: some View {
         Section {
@@ -702,13 +703,12 @@ private struct ClaudeSection: View {
                 Picker("Model", selection: $model.settings.claudeCode.model) {
                     ForEach(ClaudeCode.models, id: \.0) { Text($0.1).tag($0.0) }
                 }
-            } else if ClaudeProgram.file == nil {
+            } else if !isInstalled {
                 LabeledContent {
-                    Button("How to Install…") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) }
-                    Button("Check Again") { Task { await model.loadClaude() } }
+                    Button("Install…") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) }.buttonStyle(LauncherButton(isPrimary: true))
                 } label: {
                     Text("Claude Code isn’t on this Mac")
-                    Note("Install it first, then come back here.")
+                    Note("Opens Anthropic’s instructions. \(Brand.name) notices when it is installed.")
                 }
             } else {
                 LabeledContent {
@@ -727,9 +727,20 @@ private struct ClaudeSection: View {
             }
             if let error = model.claudeError { Text(error).font(.ui(12)).foregroundStyle(Theme.warning) }
         } footer: {
-            Note("Uses the limits of your Claude plan, the same ones as your own work in Claude Code. It remembers the conversation until it has been quiet for half an hour.")
+            if model.claude == nil {
+                Note("You need a Claude plan that includes Claude Code, such as Pro or Max. Install Claude Code from Anthropic, sign in with that plan, and choose a model here. \(Brand.name) uses your own copy and brings none itself.")
+            } else { Note("Uses the limits of your Claude plan, the same ones as your own work in Claude Code. It remembers the conversation until it has been quiet for half an hour.") }
         }
-        .task { if model.claude == nil { await model.loadClaude() } }
+        .task {
+            if model.claude == nil { await model.loadClaude() }
+            // It may be installed while this page is open.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                let found = ClaudeProgram.file != nil
+                if found, !isInstalled { await model.loadClaude() }
+                isInstalled = found
+            }
+        }
     }
 }
 

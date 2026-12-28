@@ -9,8 +9,8 @@
 4. Work on a separate branch, install and open the build when done. Not a release.
 
 ## Decided
-- Claude Code stays out of public releases until Anthropic says in writing that it is allowed. `OffersClaudeCode` in the built Info.plist switches it on,
-  `CLAUDE_CODE=1 scripts/build-app.sh` sets it, and make-dmg.sh refuses such a build.
+- Claude Code is in the public version from 1.6.0 (user's decision, 2026-12-28, knowing that Anthropic's terms don't clearly settle it). Never ship its
+  program: only the user's own unmodified copy is used, signed in through its own flow. Without it: an Install button and a note that a Claude plan is needed.
 - The same memory for the ChatGPT plan and API keys comes later, after measuring its cost there. For now they get the steps of recent requests as text.
 
 ## Measured (2026-12-28, Claude Code 2.1.358, the user's Pro login, made-up screens)
@@ -37,6 +37,4 @@ Two people at exactly the same moment still can't be separated.
   A new conversation starts at 90k (Haiku) or 150k tokens, after 30 quiet minutes, or with other settings; then the last 10 requests with their steps go as text.
 - Live check: remembered clicks before a stopped reply, Haiku and Sonnet. Not checked: reaching the plan's limit, signing in from the app.
 - Fixed on the way: a hold also kept the MODEL waiting, though the notes said it starts at the first pause. Now only acting waits.
-- After every public release, also install a local build with the same version for the user (`CLAUDE_CODE=1 scripts/build-app.sh`, copy to /Applications).
-  Otherwise the in-app update replaces their copy and Claude Code is gone.
 - Charging money, the licence and an Apple Developer account are for later (user, 2026-12-28). Don't bring them up again unasked.
