@@ -52,12 +52,13 @@ Needs a Mac with Apple silicon and macOS 26 or later.
 1. Download the `.dmg` from the [latest release](https://github.com/darshan260802/spaceleap/releases/latest) and open it.
 2. Drag Spaceleap into Applications, then open it from there. macOS says it can't check the app and doesn't open it.
 3. Go to **System Settings > Privacy & Security**, scroll down to Security and click **Open Anyway**. Confirm with your password.
-4. Open Spaceleap again if it doesn't start by itself. The welcome window helps you connect a model and allow two permissions.
+4. Open Spaceleap again if it doesn't start by itself. The setup then goes through the model, voice, memory, permissions and the rest,
+   one step at a time. You can skip it, and start it again under **Settings > General**.
 
 [Why does macOS warn me?](#why-does-macos-warn-me-about-the-app)
 
 <p align="center">
-  <img src="docs/images/welcome.png" width="400" alt="The welcome window, which connects a model and asks for two permissions">
+  <img src="docs/images/setup.png" width="480" alt="A step of the setup, which explains talking to Spaceleap and has its settings below">
 </p>
 
 ## What you can say
@@ -229,7 +230,7 @@ Or [build it yourself](#build-from-source).
 
 ### Why does it need these permissions?
 **Accessibility** lets it read buttons, click and type. **Screen Recording** lets it see what is on the screen. macOS asks for the
-**Microphone** when you first speak to it.
+**Microphone** when you allow it in the setup or first speak to it.
 
 ### I allowed a permission, but Spaceleap says it's missing
 Quit and reopen Spaceleap. If that doesn't help, remove it from the list in System Settings > Privacy & Security, then add it again.

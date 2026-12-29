@@ -50,7 +50,7 @@ if [ -n "$VARIANT" ]; then
     # Both apps may run at once, so the test one takes neither the shortcut nor the talk key. Only written the first time.
     ID="$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")"
     if ! defaults read "$ID" settings >/dev/null 2>&1; then
-        JSON='{"hasFinishedWelcome":true,"shortcut":"controlOptionSpace","voice":{"startsListening":false,"talkKey":"off","switchesByKey":false,"wakes":false,"speaksReplies":true}}'
+        JSON='{"hasFinishedWelcome":true,"setup":{"isOver":true},"shortcut":"controlOptionSpace","voice":{"startsListening":false,"talkKey":"off","switchesByKey":false,"wakes":false,"speaksReplies":true}}'
         defaults write "$ID" settings -data "$(printf %s "$JSON" | xxd -p | tr -d '\n')"
     fi
 fi

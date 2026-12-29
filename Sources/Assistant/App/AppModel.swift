@@ -105,6 +105,8 @@ enum TestState: Equatable {
     @ObservationIgnored var onPhaseChange: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
     @ObservationIgnored var showSettingsPage: (SettingsPage) -> Void = { _ in }
+    /// Starts the setup from its first step.
+    @ObservationIgnored var showSetup: () -> Void = {}
     /// True clears everything, false leaves boards and other lasting drawings up.
     @ObservationIgnored var clearDrawings: (Bool) -> Void = { _ in }
     @ObservationIgnored var hasLastingDrawings: () -> Bool = { false }
@@ -219,6 +221,11 @@ enum TestState: Equatable {
     private func registerShortcut() { shortcutIsTaken = !HotKey.shared.register(settings.shortcut) }
 
     // MARK: Running a task
+
+    /// Signed in where that is needed, and a model chosen.
+    var hasModel: Bool {
+        !(settings.connection == .chatGPT && planEmail == nil) && !(settings.connection == .claudeCode && claude == nil) && !settings.provider.model.isEmpty
+    }
 
     /// Why a task can't start yet, in words the user can act on.
     var blocker: String? {
@@ -640,10 +647,15 @@ enum TestState: Equatable {
         if isListening, talk == .none, now.opening == .waitsForKey, old.opening != .waitsForKey { stopListening() }
     }
 
-    private func refreshPermissions() {
-        let before = permissions.accessibility
+    /// Also starts what was waiting for a permission.
+    func refreshPermissions() {
+        let before = (permissions.accessibility, permissions.allGranted, permissions.microphone)
         permissions.refresh()
-        if permissions.accessibility != before { talkKey.watch(settings.voice.talkKey) }
+        if permissions.accessibility != before.0 { talkKey.watch(settings.voice.talkKey) }
+        if (permissions.allGranted, permissions.microphone) != (before.1, before.2) {
+            prepareTalkKey()
+            waitForWakePhrase()
+        }
     }
 
     private var isRecordingVoice: Bool {

@@ -59,7 +59,7 @@ struct SettingsView: View {
         .font(.ui(13.5))
         .tint(Theme.accent)
         .frame(width: 720, height: 540)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.permissions.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshPermissions() }
     }
 }
 
@@ -73,59 +73,112 @@ struct Note: View {
 
 private struct GeneralPage: View {
     @Bindable var model: AppModel
-    @LocalState private var launchesAtLogin = false
-    @LocalState private var browsers: [String] = []
 
     var body: some View {
         Section {
-            Picker("Open \(Brand.name)", selection: $model.settings.shortcut) {
-                ForEach(Shortcut.allCases) { Text($0.title).tag($0) }
-            }
-            if model.shortcutIsTaken { Text("Another app is using this shortcut. Choose a different one.").font(.ui(12)).foregroundStyle(Theme.warning) }
-            Picker("Browser", selection: $model.settings.browser) {
-                Text("This Mac's default").tag("")
-                ForEach(browsers, id: \.self) { Text($0).tag($0) }
-            }
-            Toggle("Open at login", isOn: $launchesAtLogin).tint(Theme.track)
-                .onChange(of: launchesAtLogin) { _, value in
-                    model.launchesAtLogin = value
-                    launchesAtLogin = model.launchesAtLogin
-                }
-        }
-        .onAppear {
-            launchesAtLogin = model.launchesAtLogin
-            browsers = Set(AppIndex.browsers().map { $0.deletingPathExtension().lastPathComponent }).sorted()
+            ShortcutRows(model: model)
+            BrowserRow(model: model)
+            LoginRow(model: model)
         }
 
-        Section {
-            TextField("Custom instructions", text: $model.settings.customInstructions, prompt: Text("For example: open links in Safari, keep replies short"), axis: .vertical)
-                .labelsHidden().lineLimit(4...8)
-        } header: { Text("Custom instructions").font(.ui(13, .semibold)) }
+        InstructionsSection(model: model)
 
-        if model.updater.isAvailable {
-            Section {
-                Toggle("Look for new versions", isOn: $model.settings.updates.checks).tint(Theme.track)
-                Toggle(isOn: $model.settings.updates.installs) {
-                    Text("Install them by itself")
-                    Note("Waits until nothing is running, then reopens.")
-                }
-                .tint(Theme.track).disabled(!model.settings.updates.checks)
-                LabeledContent("Version \(Updater.current?.description ?? "")") { Button("Check Now") { model.updater.check(byHand: true) } }
-            } header: { Text("Updates").font(.ui(13, .semibold)) } footer: { Note("Looks on GitHub when \(Brand.name) opens and once a day. Nothing about you is sent.") }
-        }
+        if model.updater.isAvailable { UpdatesSection(model: model) }
 
         Section { PermissionRows(permissions: model.permissions) } header: { Text("Permissions").font(.ui(13, .semibold)) }
+
+        Section {
+            LabeledContent {
+                Button("Start Setup…") { model.showSetup() }
+            } label: {
+                Text("Go through the setup again")
+                Note("Explains every area, one step at a time. Your settings stay as they are until you change them.")
+            }
+        } header: { Text("Setup").font(.ui(13, .semibold)) }
 
         Section { TimingRows(metrics: model.metrics) } header: { Text("Speed on this Mac").font(.ui(13, .semibold)) }
     }
 }
 
-struct PermissionRows: View {
-    let permissions: Permissions
+// The setup shows the same rows and sections as the pages here, so both always change the same settings.
+
+struct ShortcutRows: View {
+    @Bindable var model: AppModel
 
     var body: some View {
-        row("Screen Recording", "Lets \(Brand.name) see what you're working on.", isOn: permissions.screen, action: permissions.requestScreen)
-        row("Accessibility", "Lets \(Brand.name) find buttons, click and type.", isOn: permissions.accessibility, action: permissions.requestAccessibility)
+        Picker("Open \(Brand.name)", selection: $model.settings.shortcut) {
+            ForEach(Shortcut.allCases) { Text($0.title).tag($0) }
+        }
+        if model.shortcutIsTaken { Text("Another app is using this shortcut. Choose a different one.").font(.ui(12)).foregroundStyle(Theme.warning) }
+    }
+}
+
+struct BrowserRow: View {
+    @Bindable var model: AppModel
+    @LocalState private var browsers: [String] = []
+
+    var body: some View {
+        Picker("Browser", selection: $model.settings.browser) {
+            Text("This Mac's default").tag("")
+            ForEach(browsers, id: \.self) { Text($0).tag($0) }
+        }
+        .onAppear { browsers = Set(AppIndex.browsers().map { $0.deletingPathExtension().lastPathComponent }).sorted() }
+    }
+}
+
+struct LoginRow: View {
+    let model: AppModel
+    @LocalState private var launchesAtLogin = false
+
+    var body: some View {
+        Toggle("Open at login", isOn: $launchesAtLogin).tint(Theme.track)
+            .onChange(of: launchesAtLogin) { _, value in
+                // Showing how it is set must not set it.
+                guard value != model.launchesAtLogin else { return }
+                model.launchesAtLogin = value
+                launchesAtLogin = model.launchesAtLogin
+            }
+            .onAppear { launchesAtLogin = model.launchesAtLogin }
+    }
+}
+
+struct InstructionsSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Section {
+            TextField("Custom instructions", text: $model.settings.customInstructions, prompt: Text("For example: open links in Safari, keep replies short"), axis: .vertical)
+                .labelsHidden().lineLimit(4...8)
+        } header: { Text("Custom instructions").font(.ui(13, .semibold)) }
+    }
+}
+
+struct UpdatesSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Section {
+            Toggle("Look for new versions", isOn: $model.settings.updates.checks).tint(Theme.track)
+            Toggle(isOn: $model.settings.updates.installs) {
+                Text("Install them by itself")
+                Note("Waits until nothing is running, then reopens.")
+            }
+            .tint(Theme.track).disabled(!model.settings.updates.checks)
+            LabeledContent("Version \(Updater.current?.description ?? "")") { Button("Check Now") { model.updater.check(byHand: true) } }
+        } header: { Text("Updates").font(.ui(13, .semibold)) } footer: { Note("Looks on GitHub when \(Brand.name) opens and once a day. Nothing about you is sent.") }
+    }
+}
+
+struct PermissionRows: View {
+    let permissions: Permissions
+    var isOnlyMicrophone = false
+
+    var body: some View {
+        if !isOnlyMicrophone {
+            row("Screen Recording", "Lets \(Brand.name) see what you're working on.", isOn: permissions.screen, action: permissions.requestScreen)
+            row("Accessibility", "Lets \(Brand.name) find buttons, click and type.", isOn: permissions.accessibility, action: permissions.requestAccessibility)
+        }
+        row("Microphone", "Lets \(Brand.name) hear you. Not needed for typing.", isOn: permissions.microphone, action: permissions.requestMicrophone)
     }
 
     private func row(_ title: String, _ detail: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -176,7 +229,7 @@ private struct TimingRows: View {
 
 // MARK: Voice
 
-private struct RecognitionSection: View {
+struct RecognitionSection: View {
     @Bindable var model: AppModel
     let languages: [Locale]
 
@@ -292,7 +345,7 @@ private struct DownloadRow: View {
     }
 }
 
-private struct WakeSection: View {
+struct WakeSection: View {
     @Bindable var model: AppModel
 
     private var problem: String? { model.settings.voice.wakes ? WakePhrase.problem(with: model.settings.voice.wakePhrase) : nil }
@@ -337,27 +390,30 @@ private struct WakeSection: View {
 }
 
 private struct VoicePage: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     @LocalState private var languages: [Locale] = []
-    @LocalState private var microphone = Microphone.device
 
-    private var isKnown: Bool { model.voiceProfile?.sample(for: microphone.id) != nil }
+    var body: some View {
+        TalkSection(model: model, languages: languages).task { languages = await SpeechEngine.languages() }
+        ReplySection(model: model)
+        WakeSection(model: model)
+        RecognitionSection(model: model, languages: languages)
+        PeopleSection(model: model)
+        CareSection(model: model)
+        VoiceApprovalSection(model: model)
 
-    private var strictnessNote: String {
-        switch model.settings.voice.strictness {
-        case .relaxed: "Knows you with a cold or from across the room. Someone next to you gets through more easily."
-        case .balanced: "Allows for your voice changing a little."
-        case .strict: "Best with other people around. It may turn you away when you sit further back."
+        Section {
+            LabeledContent("Stop the task") { Text("“Stop”, “Cancel” or \(model.settings.stopsWith.title)") }
+            LabeledContent("Change course") { Text("Just say it, or start with “\(Brand.name)”") }
+        } header: { Text("While \(Brand.name) works").font(.ui(13, .semibold)) } footer: {
+            Note("People talking to each other nearby don’t disturb the task.")
         }
     }
+}
 
-    private var careNote: String {
-        switch model.settings.voice.care {
-        case .relaxed: "Acts on anything that sounds like a request. Best when you are alone."
-        case .balanced: "Checks when it isn’t clear. A remark to a friend may still get through now and then."
-        case .strict: "Best in company or on a call. You may need to say “\(Brand.name)” first more often."
-        }
-    }
+struct TalkSection: View {
+    @Bindable var model: AppModel
+    let languages: [Locale]
 
     private var talkNote: String {
         switch model.settings.voice.talkKey {
@@ -398,14 +454,24 @@ private struct VoicePage: View {
                 ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }
             }
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
-        .task { languages = await SpeechEngine.languages() }
+    }
+}
 
-        ReplySection(model: model)
+struct PeopleSection: View {
+    @Bindable var model: AppModel
+    @LocalState private var microphone = Microphone.device
 
-        WakeSection(model: model)
+    private var isKnown: Bool { model.voiceProfile?.sample(for: microphone.id) != nil }
 
-        RecognitionSection(model: model, languages: languages)
+    private var strictnessNote: String {
+        switch model.settings.voice.strictness {
+        case .relaxed: "Knows you with a cold or from across the room. Someone next to you gets through more easily."
+        case .balanced: "Allows for your voice changing a little."
+        case .strict: "Best with other people around. It may turn you away when you sit further back."
+        }
+    }
 
+    var body: some View {
         Section {
             switch model.learner.state {
             case .reading(let step, let progress, let again):
@@ -468,7 +534,21 @@ private struct VoicePage: View {
                 if now != microphone { microphone = now }
             }
         }
+    }
+}
 
+struct CareSection: View {
+    @Bindable var model: AppModel
+
+    private var careNote: String {
+        switch model.settings.voice.care {
+        case .relaxed: "Acts on anything that sounds like a request. Best when you are alone."
+        case .balanced: "Checks when it isn’t clear. A remark to a friend may still get through now and then."
+        case .strict: "Best in company or on a call. You may need to say “\(Brand.name)” first more often."
+        }
+    }
+
+    var body: some View {
         Section {
             Picker(selection: $model.settings.voice.care) {
                 Text("Relaxed").tag(Addressed.Care.relaxed)
@@ -481,25 +561,26 @@ private struct VoicePage: View {
         } header: { Text("Talking to others").font(.ui(13, .semibold)) } footer: {
             Note("Tells your requests from talk with friends or on a call. When it isn’t clear from the words, your AI model is asked, with your last requests and the name of the app in front. Saying “\(Brand.name)” or holding the talk key always counts.")
         }
+    }
+}
 
+struct VoiceApprovalSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
         Section {
             Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)
         } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
-
-        Section {
-            LabeledContent("Stop the task") { Text("“Stop”, “Cancel” or \(model.settings.stopsWith.title)") }
-            LabeledContent("Change course") { Text("Just say it, or start with “\(Brand.name)”") }
-        } header: { Text("While \(Brand.name) works").font(.ui(13, .semibold)) } footer: {
-            Note("People talking to each other nearby don’t disturb the task.")
-        }
     }
 }
 
 // MARK: Model
 
-private struct ModelPage: View {
+struct ModelPage: View {
     @Bindable var model: AppModel
     @LocalState private var key = ""
+    /// The key as it was read. Settings and the setup can both be open, and only the one it was changed in may save it.
+    @LocalState private var readKey = ""
     @LocalState private var showsAdvanced = false
 
     var body: some View {
@@ -509,10 +590,11 @@ private struct ModelPage: View {
             }
         }
         .onChange(of: model.settings.connection, initial: true) { old, new in
-            if old != new { model.save(key: key, for: old) }
+            if old != new { saveKey(for: old) }
             key = model.savedKey()
+            readKey = key
         }
-        .onDisappear { model.save(key: key, for: model.settings.connection) }
+        .onDisappear { saveKey(for: model.settings.connection) }
 
         switch model.settings.connection {
         case .chatGPT: PlanSection(model: model)
@@ -602,6 +684,12 @@ private struct ModelPage: View {
         }
     }
 
+    private func saveKey(for connection: Connection) {
+        guard key != readKey else { return }
+        model.save(key: key, for: connection)
+        readKey = key
+    }
+
     private var keySection: some View {
         Section {
             if model.settings.connection == .openAI {
@@ -613,14 +701,14 @@ private struct ModelPage: View {
             TextField("Base URL", text: $model.settings.provider.baseURL).autocorrectionDisabled()
             TextField("Model", text: $model.settings.provider.model, prompt: Text("Model name")).autocorrectionDisabled()
             SecureField("API key", text: $key, prompt: Text("Sealed on this Mac"))
-                .onSubmit { model.save(key: key, for: model.settings.connection) }
+                .onSubmit { saveKey(for: model.settings.connection) }
         }
     }
 
     @ViewBuilder private var testRow: some View {
         LabeledContent {
             Button("Test Connection") {
-                model.save(key: key, for: model.settings.connection)
+                saveKey(for: model.settings.connection)
                 model.test()
             }
             .disabled(model.testState == .running || model.settings.provider.model.isEmpty)
@@ -765,8 +853,17 @@ extension Thinking {
 // MARK: Control
 
 private struct ControlPage: View {
+    let model: AppModel
+
+    var body: some View {
+        PointerSection(model: model)
+        AskingSection(model: model)
+        BlockedSection(model: model)
+    }
+}
+
+struct PointerSection: View {
     @Bindable var model: AppModel
-    @LocalState private var isChoosing = false
 
     var body: some View {
         Section {
@@ -792,7 +889,13 @@ private struct ControlPage: View {
             }
             .disabled(model.settings.stopNeedsThree)
         } footer: { Note("\(model.settings.usesOwnPointer ? "Click" : "Move the mouse") or type in another app to take over. \(Brand.name) carries on after you pause.") }
+    }
+}
 
+struct AskingSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
         Section {
             Toggle(isOn: $model.settings.allowsEverything) {
                 Text("Allow everything without asking")
@@ -802,7 +905,14 @@ private struct ControlPage: View {
         } header: { Text("Asking first").font(.ui(13, .semibold)) } footer: {
             Note("For a short while only: point at the bar and hold the shield for a second. It lasts until the bar closes or you press \(model.settings.stopsWith.title), and the moon turns gold meanwhile. Passwords, the apps below and \(Brand.name)’s own protections stay as they are.")
         }
+    }
+}
 
+struct BlockedSection: View {
+    @Bindable var model: AppModel
+    @LocalState private var isChoosing = false
+
+    var body: some View {
         Section {
             ForEach(model.settings.blockedApps) { app in
                 LabeledContent(app.name) {
@@ -822,7 +932,7 @@ private struct ControlPage: View {
 
 // MARK: Privacy
 
-private struct PrivacyPage: View {
+struct PrivacyPage: View {
     @Bindable var model: AppModel
 
     private var destination: String {

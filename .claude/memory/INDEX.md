@@ -9,4 +9,5 @@
 - claude-code-and-cafe.md: hearing only the user among others, "meant for me", Claude Code with one ongoing session: asked, decided, measured
 - memory-feature.md: persistent memory, personal details, who may stop it, stop key, double press of the talk key: asked, found, not yet checked live
 - voice-control.md: push to talk, wake phrase, only my voice, ignoring other talk: what was asked, decided and measured
+- onboarding.md: the step by step setup (1.11.0): asked, decided, when it is shown, how to test it without the real settings
 - reply-voices.md: natural spoken replies (Phonon): why, how it works, measured, limits, how to build the separate test app

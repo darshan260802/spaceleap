@@ -223,8 +223,8 @@
 
 <section class="block" id="install">
   <div class="install"><div><h2>Install it.</h2><a class="get" id="real" href="https://github.com/darshan260802/spaceleap/releases/latest/download/Spaceleap.dmg">Download Spaceleap<span data-release="version"></span></a><small><span data-release="size"></span>Needs a Mac with Apple silicon and macOS 26 or later. <a href="https://github.com/darshan260802/spaceleap/releases/latest">Release notes</a></small></div>
-    <ol><li>Open the download and drag Spaceleap into Applications.</li><li>Open it from there. macOS says it can’t check the app and doesn’t open it.</li><li>Go to <b>System Settings</b>, <b>Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b>. Confirm with your password.</li><li>Open Spaceleap again if it doesn’t start. The welcome window helps you connect a model and allow Screen Recording and Accessibility.</li><li>Press <b>Control-Space</b> and talk.</li></ol>
-    <img src="assets/welcome.webp" width="1160" height="1068" loading="lazy" alt="The welcome window, which connects a model and asks for two permissions"></div>
+    <ol><li>Open the download and drag Spaceleap into Applications.</li><li>Open it from there. macOS says it can’t check the app and doesn’t open it.</li><li>Go to <b>System Settings</b>, <b>Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b>. Confirm with your password.</li><li>Open Spaceleap again if it doesn’t start. The setup goes through the model, voice, memory, permissions and the rest, one step at a time. You can skip it and start it again in Settings.</li><li>Press <b>Control-Space</b> and talk.</li></ol>
+    <img src="assets/setup.webp" width="720" height="692" loading="lazy" alt="A step of the setup, which explains talking to Spaceleap and has its settings below"></div>
 </section>
 
 <section class="block" id="faq">
@@ -232,7 +232,7 @@
   <div class="faq">
     <details><summary>Why does macOS warn me about the app?</summary><p>Apple checks apps only from members of its paid developer programme, and Spaceleap isn’t registered there. Only continue if you downloaded it from this page or from GitHub. <span data-release-check hidden>To compare your download, run <code class="line">shasum -a 256 ~/Downloads/Spaceleap.dmg</code> in Terminal. It should print <code data-release="checksum"></code></span></p></details>
     <details><summary>Is it really free?</summary><p>Yes. Spaceleap is free and open source under the MIT licence. The AI model may cost money: a ChatGPT plan or Claude Code uses your plan’s allowance, other providers charge for use, and a model on your own Mac costs nothing.</p></details>
-    <details><summary>Why does it need these permissions?</summary><p><b>Accessibility</b> lets it read buttons, click and type. <b>Screen Recording</b> lets it see what’s on the screen. macOS asks for the <b>Microphone</b> when you first speak to it.</p></details>
+    <details><summary>Why does it need these permissions?</summary><p><b>Accessibility</b> lets it read buttons, click and type. <b>Screen Recording</b> lets it see what’s on the screen. macOS asks for the <b>Microphone</b> when you allow it in the setup or first speak to it.</p></details>
     <details><summary>I allowed a permission, but it says it’s missing</summary><p>Quit and reopen Spaceleap. If that doesn’t help, remove it from the list in System Settings, Privacy &amp; Security, then add it again.</p></details>
     <details><summary>It mishears me</summary><p>Under Settings, Voice, choose your own kind of English or another language, then <a href="#hear">try another recogniser</a>. Spaceleap also compares unusual words with the names of your apps and popular sites by how they sound.</p></details>
     <details><summary>It points at the wrong thing</summary><p>That’s usually the model. Press Test Connection to see whether yours points accurately, or try a stronger one.</p></details>

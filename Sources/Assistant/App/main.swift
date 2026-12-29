@@ -17,7 +17,7 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
     private let ink = Ink()
     private let cursor = OwnCursor()
     private var settingsWindow: NSWindow?
-    private var welcomeWindow: NSWindow?
+    private var setupWindow: NSWindow?
     private var drawingsWindow: NSWindow?
     private var updateWindow: NSWindow?
 
@@ -37,8 +37,9 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         panel = LauncherPanel(model: model)
         model.onPhaseChange = { [weak self] in self?.panel.phaseChanged() }
         model.showDrawings = { [weak self] in self?.showDrawings() }
-        model.showSettings = { [weak self] in self?.openSetup() }
+        model.showSettings = { [weak self] in self?.showWhatIsMissing() }
         model.showSettingsPage = { [weak self] in self?.showSettings($0) }
+        model.showSetup = { [weak self] in self?.showSetup() }
         model.updater.onFound = { [weak self] in self?.showUpdate() }
         model.clearDrawings = { [weak self] all in all ? self?.ink.clear() : self?.ink.clearPassing() }
         model.ownPointer = { [weak self] in self?.cursor.spot }
@@ -50,19 +51,20 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         model.showLauncher = { [weak self] in self?.panel.showQuietly() ?? false }
         model.closeWindows = { [weak self] in
             self?.settingsWindow?.close()
-            self?.welcomeWindow?.close()
+            self?.setupWindow?.close()
             NSApp.deactivate()
         }
         HotKey.shared.action = { [weak self] in self?.panel.toggle() }
         makeMenus()
         model.start()
-        if !model.settings.hasFinishedWelcome { showWelcome() }
+        // On a new Mac, and once after updating from a version without it.
+        if model.settings.setup.isDue { showSetup() }
         // Test builds open where there is something to test.
         else if let page = (Bundle.main.infoDictionary?["OpensSettingsPage"] as? String).flatMap(SettingsPage.init) { showSettings(page) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        model.settings.hasFinishedWelcome ? panel.summon() : showWelcome()
+        model.settings.setup.isDue ? showSetup() : panel.summon()
         return false
     }
 
@@ -85,8 +87,9 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
 
     // MARK: Windows
 
-    private func openSetup() {
-        !model.permissions.allGranted && !model.settings.hasFinishedWelcome ? showWelcome() : showSettings(.model)
+    /// Where to do what a task is still waiting for.
+    private func showWhatIsMissing() {
+        model.settings.setup.isDue ? showSetup() : showSettings(model.permissions.allGranted ? .model : .general)
     }
 
     private func showSettings(_ page: SettingsPage) {
@@ -110,19 +113,39 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         present(window)
     }
 
-    private func showWelcome() {
-        if welcomeWindow == nil {
-            let view = WelcomeView(model: model, openModelSettings: { [weak self] in self?.showSettings(.model) }, finish: { [weak self] in
-                self?.model.settings.hasFinishedWelcome = true
-                self?.welcomeWindow?.close()
+    private func showSetup() {
+        // It takes the place of the settings, so nothing is changed in two windows at once.
+        settingsWindow?.close()
+        if let setupWindow, setupWindow.isVisible || setupWindow.isMiniaturized { return present(setupWindow) }
+        let view = SetupView(model: model) { [weak self] finished in
+            self?.endSetup()
+            self?.setupWindow?.close()
+            guard finished else { return }
+            Task {
+                // The closing window still passes the keyboard on, and the bar goes away when it loses it.
+                try? await Task.sleep(for: .milliseconds(200))
                 self?.panel.summon()
-            })
-            let window = window(view, title: "Welcome to \(Brand.name)")
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            welcomeWindow = window
+            }
         }
-        present(welcomeWindow!)
+        let window = window(view, title: "Set Up \(Brand.name)")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        setupWindow = window
+        present(window)
+        // Otherwise the first text field is selected, and a stray key would replace what the user saved in it.
+        Task { window.makeFirstResponder(nil) }
+    }
+
+    /// Finished or skipped, so it doesn't come back by itself.
+    private func endSetup() {
+        model.settings.setup.end()
+        model.settings.hasFinishedWelcome = true
+    }
+
+    /// Only asked when the user closes a window. Quitting, or a task that needs the screen, leaves the setup unfinished.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === setupWindow { endSetup() }
+        return true
     }
 
     private func window(_ view: some View, title: String) -> NSWindow {
@@ -147,6 +170,8 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         window.orderFrontRegardless()
         Task {
             for _ in 0..<10 where !NSApp.isActive {
+                // Closed in the meantime, so it must not come back.
+                guard window.isVisible else { return }
                 NSApp.activate(ignoringOtherApps: true)
                 NSRunningApplication.current.activate(options: [.activateAllWindows])
                 window.makeKeyAndOrderFront(nil)
@@ -162,9 +187,12 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
-        let isLast = ![settingsWindow, welcomeWindow, drawingsWindow, updateWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
+        let isLast = ![settingsWindow, setupWindow, drawingsWindow, updateWindow].contains { $0 != nil && $0 !== closing && $0?.isVisible == true }
         if closing === drawingsWindow { model.drawingComparison.stop() }
         if isLast { NSApp.setActivationPolicy(.accessory) }
+        // SwiftUI doesn't end the views of a closed window by itself. They save what was typed and stop their checks when they go.
+        // Every window is made anew when it is shown. Later, because the button that closed it may still be at work.
+        Task { closing?.contentViewController = nil }
     }
 
     // MARK: Menus

@@ -182,7 +182,9 @@ struct AppSettings: Codable, Equatable {
     var stopKey = StopKey()
     /// The browser for new pages. Empty uses the Mac's default.
     var browser = ""
+    /// Only read by versions up to 1.10.0. Kept so that going back to one of them doesn't show its welcome window again.
     var hasFinishedWelcome = false
+    var setup = SetupProgress()
     var updates = UpdateSettings()
     /// The model writes positions itself instead of choosing from what the app found.
     var drawsByPosition = false
@@ -220,6 +222,7 @@ struct AppSettings: Codable, Equatable {
         read(.stopKey, into: &stopKey)
         read(.browser, into: &browser)
         read(.hasFinishedWelcome, into: &hasFinishedWelcome)
+        read(.setup, into: &setup)
         read(.updates, into: &updates)
         read(.drawsByPosition, into: &drawsByPosition)
         read(.blockedApps, into: &blockedApps)
