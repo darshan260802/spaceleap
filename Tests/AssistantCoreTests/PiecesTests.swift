@@ -29,13 +29,6 @@ struct PiecesTests {
         #expect(old != new && pieces.settle(old, isMeant: true).isEmpty && !pieces.isEmpty)
     }
 
-    /// Its own voice can leak into the microphone, so without a learned voice nothing said over a reply counts.
-    @Test func onlyTheUsersOwnVoiceCountsOverAReply() {
-        #expect(SpeakerCheck.countsOverReply(.sure, knowsVoice: true))
-        #expect(!SpeakerCheck.countsOverReply(.sure, knowsVoice: false))
-        for verdict in [SpeakerCheck.Verdict.user, .unclear, .stranger] { #expect(!SpeakerCheck.countsOverReply(verdict, knowsVoice: true)) }
-    }
-
     /// A step dropped because the user went on talking still has to be done.
     @Test func theModelIsToldWhatBecomesOfDroppedSteps() {
         #expect(PromptBuilder().instructions.contains("USER SAYS"))

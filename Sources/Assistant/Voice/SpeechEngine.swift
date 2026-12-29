@@ -25,6 +25,8 @@ enum SpeechSignal: Sendable {
     /// Everything heard so far in this turn.
     case words(String)
     case turn(SpokenWords)
+    /// Whose voice the phrase being said sounds like, about a second at a time.
+    case voice(SpeakerCheck.Verdict)
     /// Whoever is speaking now isn't the user, so nobody has to wait for them.
     case other
     case failed(String)
@@ -67,6 +69,8 @@ actor SpeechEngine {
     private var hasUser = false
     /// How much speech there was when it was last checked who is speaking.
     private var checkedAt = 0
+    /// The same for telling early on that it is the user, who may be talking over a reply.
+    private var matchedAt = 0
     /// Somebody else was speaking when the last phrase was cut off, and most likely still is.
     private var isOthersTurn = false
     /// A finished request that waits, because somebody went on speaking.
@@ -270,6 +274,7 @@ actor SpeechEngine {
             spoken = []
             hasUser = false
             checkedAt = 0
+            matchedAt = 0
             lead = []
             sound = []
             // The gate opened on the two frames before this one counted.
@@ -281,7 +286,10 @@ actor SpeechEngine {
                 sound += heard
             }
             recording += samples
-            if isSpeech, dropsStrangers { followSpeaker() }
+            if isSpeech, dropsStrangers {
+                followSpeaker()
+                matchSpeaker()
+            }
         }
         if isOpen {
             if isSpeech { spokenFor += seconds }
@@ -333,6 +341,15 @@ actor SpeechEngine {
             onSignal(.other)
             passOn()
         }
+    }
+
+    /// Says whose voice it is from 0.8 seconds of speech on, long before the phrase is over. Only the last moments count, since a phrase may begin
+    /// with the reply being read or with somebody else.
+    private func matchSpeaker() {
+        let first = Int(0.8 * VoicePrint.rate), next = Int(0.4 * VoicePrint.rate)
+        guard sound.count >= first, matchedAt == 0 || sound.count - matchedAt >= next, let voice else { return }
+        matchedAt = sound.count
+        onSignal(.voice(voice.judge(Array(sound.suffix(Int(VoicePieces.window * VoicePrint.rate))))))
     }
 
     /// A request that was finished before somebody else began to speak doesn't wait for them.

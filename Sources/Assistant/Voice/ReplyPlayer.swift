@@ -36,6 +36,7 @@ final class ReplyPlayer: @unchecked Sendable {
         queue.async { [self] in
             if after, self.onEnd != nil { self.onEnd = onEnd; return }
             clear()
+            player.volume = 1
             self.onEnd = onEnd
             pace.rate = Float(speed)
             // At its own pace the voice goes through untouched.
@@ -66,6 +67,8 @@ final class ReplyPlayer: @unchecked Sendable {
     }
 
     func stop() { queue.async { [self] in clear() } }
+
+    func soften(_ value: Bool) { queue.async { [self] in player.volume = value ? 0.25 : 1 } }
 
     private func clear() {
         round += 1

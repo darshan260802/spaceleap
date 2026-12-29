@@ -12,6 +12,12 @@ struct ReplySection: View {
     var body: some View {
         Section {
             Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies).tint(Theme.track)
+            Toggle(isOn: $model.settings.voice.speaksWhenOff) {
+                Text("Speak when the mic is off")
+                Note("Otherwise switching the microphone off silences replies too. With push to talk they are always spoken.")
+            }
+            .tint(Theme.track)
+            .disabled(!model.settings.voice.speaksReplies)
             Picker("Voices", selection: $model.settings.voice.reply.engine) {
                 Text("Natural").tag(ReplySpeech.Engine.natural)
                 Text("Apple").tag(ReplySpeech.Engine.apple)

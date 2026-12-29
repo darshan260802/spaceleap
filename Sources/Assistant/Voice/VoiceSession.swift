@@ -24,6 +24,8 @@ enum ListeningState: Equatable {
     /// The words so far, while they are being said.
     @ObservationIgnored var onWords: (String) -> Void = { _ in }
     @ObservationIgnored var onTurn: (SpokenWords) -> Void = { _ in }
+    /// Whose voice it sounds like, while the words are being said. Only with a learned voice.
+    @ObservationIgnored var onVoice: (SpeakerCheck.Verdict) -> Void = { _ in }
     /// Somebody else is speaking now.
     @ObservationIgnored var onOther: () -> Void = {}
     /// Puts the names from a second language into the English words.
@@ -231,6 +233,7 @@ enum ListeningState: Equatable {
             if let using, !using.wakePhrases.isEmpty { spoken.whole = spoken.whole.map { WakePhrase.request(in: $0, after: using.wakePhrases) } }
             if hasWords { expectsPhrase = false }
             onTurn(spoken)
+        case .voice(let verdict): onVoice(verdict)
         case .other:
             hearsOther = true
             onOther()

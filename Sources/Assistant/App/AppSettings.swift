@@ -66,6 +66,8 @@ struct VoiceSettings: Codable, Equatable {
     var language = ""
     var approvesByVoice = false
     var speaksReplies = false
+    /// Also while the user has the microphone off.
+    var speaksWhenOff = false
     var reply = ReplySpeech()
     /// Listen only to the voice that was learned.
     var onlyMe = false
@@ -124,6 +126,7 @@ struct VoiceSettings: Codable, Equatable {
         language = (try? saved.decode(String.self, forKey: .language)) ?? ""
         approvesByVoice = (try? saved.decode(Bool.self, forKey: .approvesByVoice)) ?? false
         speaksReplies = (try? saved.decode(Bool.self, forKey: .speaksReplies)) ?? false
+        speaksWhenOff = (try? saved.decode(Bool.self, forKey: .speaksWhenOff)) ?? false
         reply = (try? saved.decode(ReplySpeech.self, forKey: .reply)) ?? ReplySpeech()
         onlyMe = (try? saved.decode(Bool.self, forKey: .onlyMe)) ?? false
         strictness = (try? saved.decode(SpeakerCheck.Strictness.self, forKey: .strictness)) ?? .balanced

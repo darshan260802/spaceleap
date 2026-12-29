@@ -133,6 +133,8 @@ import Testing
     @Test func onlySpokenRepliesAreWrittenForTheEar() {
         #expect(PromptBuilder(isSpoken: true).instructions.contains("read aloud"))
         #expect(!PromptBuilder().instructions.contains("read aloud by"))
+        // Updates are spoken too, and somebody who speaks up during a task gets an answer.
+        #expect(PromptBuilder(isSpoken: true).instructions.contains("texts of say, answer") && PromptBuilder(isSpoken: true).instructions.contains("one short say that answers it"))
     }
 
     @Test func everyChoiceHasAVoice() {

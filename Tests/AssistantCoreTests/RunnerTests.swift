@@ -143,6 +143,18 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(model.requests[1].text.contains("USER SAYS -> use the other one"))
     }
 
+    /// What the model says while it works, also in answer to the user, is passed on to be read aloud before the task ends.
+    @Test func updatesDuringATaskArePassedOn() async {
+        actor Heard { var notes: [String] = []; func add(_ event: RunnerEvent) { if case .note(let text) = event { notes.append(text) } } }
+        let heard = Heard(), desktop = FakeDesktop()
+        let model = FakeModel([["say \"Looking for flights\"\nclick e1\n", "WAIT"], ["say \"Sure, Friday instead\"\nclick e2\nexpect text \"yes\"\ndone \"end\"\n"]])
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(isSpoken: true), rules: RiskRules(),
+                                hooks: RunnerHooks(event: { await heard.add($0) }, confirm: { _ in true }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, expectTimeout: .milliseconds(50))
+        await desktop.set(onPerform: { if await runner.guidance.isEmpty { await runner.steer("make it Friday") } })
+        #expect(await runner.run("book a flight") == .done("end"))
+        #expect(await heard.notes == ["Looking for flights", "Sure, Friday instead"])
+    }
+
     @Test func pausingStopsActionsAndReadsTheScreenAgain() async throws {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\n"], ["done \"end\"\n"]])
         let runner = runner(desktop, model)

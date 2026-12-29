@@ -247,7 +247,7 @@ struct LauncherView: View {
     }
 
     private var micButton: some View {
-        Button { isListening ? model.stopListening() : model.startListening() } label: {
+        Button { isListening ? model.mute() : model.startListening() } label: {
             Group {
                 if model.voice.state.isActive, !isListening { ProgressView().controlSize(.small) }
                 else { Image(systemName: isListening ? "mic.fill" : "mic.slash.fill").font(.system(size: 14)) }

@@ -10,12 +10,15 @@ import Observation
     let pack = VoicePack()
     private(set) var isSpeaking = false
     private(set) var isPreviewing = false
+    /// What is being read, or was last. The microphone may pick it up.
+    @ObservationIgnored private(set) var saying = ""
     /// What was used last, so Settings can say so.
     private(set) var source: Source?
     /// Why the chosen voice wasn't used last time, if it should have been.
     private(set) var problem: String?
 
     @ObservationIgnored private var line = SpeechLine()
+    @ObservationIgnored private var queue = SpokenQueue()
     @ObservationIgnored private var helper: SpeechHelper?
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private let player = ReplyPlayer()
@@ -55,17 +58,23 @@ import Observation
     func preview(_ speech: ReplySpeech, locale: Locale) {
         failures = 0
         // Loading for the first time is slow, and a preview should let the chosen voice be heard rather than another one.
+        stop()
         say(Self.sample, speech, locale: locale, patience: 90)
         isPreviewing = isSpeaking
     }
 
-    /// Takes the place of whatever is being said.
-    func say(_ text: String, _ speech: ReplySpeech, locale: Locale, patience: Double = 1.5) {
-        stop()
-        let phrases = ReplyPhrases.flowing(text)
-        guard !phrases.isEmpty else { return }
+    /// A reply takes the place of the one being said. An update waits its turn.
+    func say(_ text: String, _ speech: ReplySpeech, locale: Locale, patience: Double = 1.5, as kind: SpokenQueue.Kind = .reply) {
         self.speech = speech
         self.locale = locale
+        if queue.add(text, kind) == .now { begin(text, patience: patience) }
+    }
+
+    private func begin(_ text: String, patience: Double = 1.5) {
+        silence()
+        let phrases = ReplyPhrases.flowing(text)
+        guard !phrases.isEmpty else { return ended() }
+        saying = text
         isSpeaking = true
         problem = nil
         let numbered = line.begin(phrases)
@@ -80,6 +89,14 @@ import Observation
     }
 
     func stop() {
+        queue.clear()
+        silence()
+    }
+
+    /// Quieter while it is being found out whether the user is talking to it. Only the natural voice can do that.
+    func soften(_ value: Bool) { if isSpeaking { player.soften(value) } }
+
+    private func silence() {
         turn += 1
         watch?.cancel()
         unsent = []
@@ -157,6 +174,7 @@ import Observation
     private func ended() {
         isSpeaking = false
         isPreviewing = false
+        if let next = queue.ended() { return begin(next) }
         rest()
     }
 

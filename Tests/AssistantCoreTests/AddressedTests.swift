@@ -13,6 +13,22 @@ import Testing
 
     @Test func instructionsAboutPeopleStillStart() { #expect(Addressed.judge("Email her the invoice", isWorking: false) == .yes) }
 
+    /// "I will be calling you Friday, so update your wake phrase" was taken for talk about a phone call, and dropped.
+    @Test func talkingToItAboutItselfIsNotDropped() {
+        for care in Addressed.Care.allCases {
+            for words in ["I will be calling you Friday so update your wake phrase", "I will, I will be calling you Friday, so update your wake phrase to Friday.", "I'll be calling you Friday from now on", "From now on your name is Friday"] {
+                #expect(Addressed.judge(words, isWorking: false, care: care) == .yes && Addressed.judge(words, isWorking: true, care: care) == .yes)
+            }
+        }
+        #expect(Addressed.judge("I will be calling you on Friday", isWorking: false, care: .balanced) == .unsure)
+        // The model has the last word on these. The rules alone used to refuse them.
+        for words in ["You're too slow today, think less", "That was wrong, you clicked the other one", "You should ask me before you send anything"] {
+            #expect(Addressed.judge(words, isWorking: false, care: .balanced) == .unsure && Addressed.judge(words, isWorking: true, care: .balanced) == .unsure)
+        }
+        for words in ["he said you were late", "are you coming to lunch on Friday", "what did you do yesterday"] { #expect(Addressed.judge(words, isWorking: false, care: .balanced) == .no) }
+        #expect(Addressed.instructions.contains("wake phrase"))
+    }
+
     @Test(arguments: [("85", 85), (" 7.", 7), ("Score: 40", 40), ("0", 0), ("", nil), ("yes", nil), ("900", nil)] as [(String, Int?)])
     func readsTheScore(_ reply: String, _ expected: Int?) { #expect(Addressed.score(reply) == expected) }
 

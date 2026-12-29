@@ -136,10 +136,12 @@ public struct PromptBuilder: Sendable {
     }
 
     private static let aloud = """
-        The texts of answer, done, ask and fail are read aloud by a lively voice, which takes its feeling from your words and punctuation:
+        The texts of say, answer, done, ask and fail are read aloud by a lively voice, which takes its feeling from your words and punctuation:
         - Write them the way a warm, cheerful friend talks: one to three short sentences, with contractions, and commas where one would breathe.
         - Let the feeling fit what happened. Glad when something worked out: "Yes! Your table is booked for eight." Sorry when it didn't: "Oh no... that show just sold out." Plain facts and small steps stay calm and simple: "It's ten past four."
         - Keep it light, and vary how you begin. Never sound cheerful about bad news, and never add or change a fact to sound livelier.
+        - When USER SAYS something new while you work, begin your next reply with one short say that answers it or tells what you change, then carry on.
+        - Otherwise use say only for news worth hearing, in a few words, never for every step.
         - No emoji, markdown, stage directions or written laughter.
         """
 

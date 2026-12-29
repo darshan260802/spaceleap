@@ -16,6 +16,7 @@ extension AppModel {
             onOff("wake", "Open when the wake phrase is said", voice.wakes),
             .init("wake-phrase", "Wake phrase", voice.wakePhrase, []),
             onOff("speak-replies", "Read replies aloud", voice.speaksReplies),
+            onOff("speak-when-mic-off", "Read replies aloud even while the microphone is switched off", voice.speaksWhenOff),
             onOff("approve-by-voice", "Approve steps by voice", voice.approvesByVoice, guarded: ["on"]),
             .init("pointer", "Its own pointer or the user's", settings.usesOwnPointer ? "own" : "mine", ["own", "mine"]),
             .init("pointer-speed", "Pointer speed", settings.pointerSpeed.rawValue, PointerSpeed.allCases.map(\.rawValue)),
@@ -57,6 +58,7 @@ extension AppModel {
                 new.voice.wakePhrase = value
                 new.voice.wakeHeard = []
             case "speak-replies": new.voice.speaksReplies = isOn
+            case "speak-when-mic-off": new.voice.speaksWhenOff = isOn
             case "approve-by-voice": new.voice.approvesByVoice = isOn
             case "only-my-voice": new.voice.onlyMe = isOn
             case "voice-match": new.voice.strictness = SpeakerCheck.Strictness(rawValue: value) ?? new.voice.strictness

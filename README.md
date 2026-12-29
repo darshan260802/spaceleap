@@ -178,7 +178,10 @@ another app's files.
 
 ## Choose how it sounds
 
-Turn on **Speak replies** under **Settings > Voice**. Replies are spoken while the microphone is on.
+Turn on **Speak replies** under **Settings > Voice**. Replies and short updates are spoken in live voice and with push to talk. Switch the microphone off with its button and they stay silent
+too, unless you turn on **Speak when the mic is off**.
+
+Talk over a reply to end it. With **Only listen to me** on, only your voice does that, and only when you are talking to Spaceleap. What you say becomes your next request.
 
 - **Natural** voices need one free download of 153 MB. After that they work offline, and your replies are never uploaded. Until then, Apple's voice speaks.
 - Pick female or male, then young, adult or middle-aged, then a voice, and press **Play** to hear it. The age is how the voice's maker describes
@@ -202,6 +205,7 @@ There is no Spaceleap server, no account and no analytics.
 
 **Goes to the model you chose, while you use it**
 - Your request, and recent ones for context.
+- Words that may or may not have been meant for Spaceleap, to find out which, and the reply it is reading if you talk over it.
 - What it remembers that fits the request. Saved personal details go along only when a task needs them.
 - The text and buttons on your screen, the names of open windows and apps, and the date and battery level.
 - A picture of your screen, when the task needs one. Spaceleap doesn't save these pictures. Your provider's own rules apply to what it receives.

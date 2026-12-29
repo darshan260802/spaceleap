@@ -138,6 +138,18 @@ enum TestState: Equatable {
     /// Further parts of the request the model is being asked about.
     @ObservationIgnored private var pieces = SpokenPieces<(text: String, whole: String?)>()
     let speaker = Speaker()
+    @ObservationIgnored private var aloud = Aloud()
+    /// What is said over a reply being read, until it is known whether the user is cutting in.
+    @ObservationIgnored private var interruption = Interruption()
+    @ObservationIgnored private var overWords = ""
+    /// The phrase being said began while a reply was read.
+    @ObservationIgnored private var beganOver = false
+    /// The user cut in, and the rest of that sentence is still to come. It is meant for Spaceleap.
+    @ObservationIgnored private var hasCutIn = false
+    @ObservationIgnored private var overCheck: Task<Void, Never>?
+    @ObservationIgnored private var checkedWords = 0
+    /// A reply that came while the talk key was held, and what the bar showed with it.
+    @ObservationIgnored private var held: (text: String, phase: Phase)?
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
     /// What was done for the request that just ended.
@@ -178,6 +190,7 @@ enum TestState: Equatable {
         voice.onBegan = { [weak self] in self?.speechBegan() }
         voice.onTurn = { [weak self] in self?.heard($0) }
         voice.onWords = { [weak self] in self?.hearing($0) }
+        voice.onVoice = { [weak self] in self?.recognised($0) }
         voice.onOther = { [weak self] in self?.otherSpeaks() }
         talkKey.onEvent = { [weak self] in self?.talked($0) }
         talkKey.onDouble = { [weak self] in self?.switchTalkMode() }
@@ -244,7 +257,11 @@ enum TestState: Equatable {
     func launcherOpened() {
         refreshPermissions()
         rest?.cancel()
+        // A bar that opens for typing has the microphone off until the user talks.
+        if settings.voice.opening == .types, !isListening { aloud.micOff() } else { aloud.micOn() }
         guard blocker == nil else { return }
+        // Loading the voice takes a moment, and the microphone that used to start it may stay off.
+        if settings.voice.speaksReplies { speaker.prepare(settings.voice.reply, locale: settings.voice.locale) }
         measurePointing()
         let client = client()
         Task { await desktop.prepare() }
@@ -464,6 +481,7 @@ enum TestState: Equatable {
 
     func stop(_ cause: StopCause = .button) {
         speaker.stop()
+        forgetCutIn()
         clearDrawings(true)
         pauseCheck?.cancel()
         guard phase.isRunning else { return }
@@ -523,7 +541,9 @@ enum TestState: Equatable {
         case .stopped:
             // The user's own stop never gets here, so something else cut it off, and that must not go unnoticed.
             remember("cut off before it was finished")
-            phase = .finished("I was cut off before I finished. Ask me again and I’ll carry on.", succeeded: false)
+            let words = "I was cut off before I finished. Ask me again and I’ll carry on."
+            phase = .finished(words, succeeded: false)
+            reply(words)
         case .overheard:
             let words = currentTask
             phase = .idle
@@ -585,10 +605,12 @@ enum TestState: Equatable {
 
     func startListening() { startListening(with: nil) }
 
-    /// With `open`, the microphone that heard the wake phrase stays on.
-    private func startListening(with open: Handover?) {
+    /// With `open`, the microphone that heard the wake phrase stays on. Somebody who starts it wants to talk, so a reply being read ends,
+    /// unless it only changes how it listens.
+    private func startListening(with open: Handover?, endsReply: Bool = true) {
         guard !isListening else { return }
-        speaker.stop()
+        aloud.micOn()
+        if endsReply { speaker.stop() }
         wake.stop()
         hint = nil
         let names = [Brand.name] + (open == nil ? [] : [settings.voice.wakePhrase]) + AppIndex.names()
@@ -622,8 +644,16 @@ enum TestState: Equatable {
         Task { await Transcriber.shared.prepare(file, names: names) }
     }
 
+    /// The user switched the microphone off by hand, which silences replies unless they chose otherwise. Everything else that closes it doesn't.
+    func mute() {
+        aloud.micOff()
+        if !settings.voice.speaksWhenOff { speaker.stop() }
+        stopListening()
+    }
+
     func stopListening() {
         silence?.cancel()
+        forgetCutIn()
         voice.stop()
         Task { await Transcriber.shared.rest() }
         let runner = runner
@@ -648,7 +678,7 @@ enum TestState: Equatable {
         // Whose voice counts is settled when listening starts.
         if isListening, talk == .none, now.onlyMe != old.onlyMe || now.language != old.language || now.recogniser != old.recogniser || now.strictness != old.strictness {
             stopListening()
-            startListening()
+            startListening(with: nil, endsReply: false)
         }
         if (now.talkKey, now.language, now.recogniser, now.namesLanguage) != (old.talkKey, old.language, old.recogniser, old.namesLanguage) { prepareTalkKey() }
         // From now on the key opens the microphone.
@@ -712,8 +742,11 @@ enum TestState: Equatable {
             openedByTalk = showLauncher()
             guard blocker == nil else { return }
             talk = .held
+            held = nil
             talkID += 1
+            aloud.micOn()
             speaker.stop()
+            forgetCutIn()
             pauseCheck?.cancel()
             silence?.cancel()
             let runner = runner
@@ -742,6 +775,7 @@ enum TestState: Equatable {
     private func endTalk() {
         talk = .none
         talkID += 1
+        defer { readHeld() }
         if wasLive {
             let runner = runner
             Task {
@@ -792,7 +826,7 @@ enum TestState: Equatable {
     private func settleWoken(isOver: Bool = false) {
         guard voice.isWoken, hasWokenRequest, talk == .none, isOver || !(phase.isRunning && spoken.isOpen) else { return }
         stopListening()
-        if settings.voice.opening == .listens { startListening() }
+        if settings.voice.opening == .listens { startListening(with: nil, endsReply: false) }
     }
 
     func recordWakePhrase() {
@@ -839,6 +873,7 @@ enum TestState: Equatable {
 
     private func speechBegan() {
         waitForSpeech()
+        if speaker.isSpeaking { beganOver = true }
         guard !speaker.isSpeaking else { return }
         // Once it is working, somebody talking is no reason to stop. `hearing` looks at what is said.
         if phase.isRunning, !spoken.isOpen, talk == .none { return }
@@ -858,6 +893,10 @@ enum TestState: Equatable {
 
     /// Words as they come in. Work pauses only for those that sound like a correction, not for people talking nearby.
     private func hearing(_ text: String) {
+        if speaker.isSpeaking, talk == .none {
+            overWords = text
+            return considerCuttingIn()
+        }
         guard phase.isRunning, !spoken.isOpen, talk == .none, !speaker.isSpeaking, Addressed.judge(text, isWorking: true) == .yes else { return }
         let runner = runner
         Task { await runner?.hold("speaking") }
@@ -866,15 +905,144 @@ enum TestState: Equatable {
     /// Others may talk for as long as they like. The user's request goes on without waiting for them.
     private func otherSpeaks() {
         guard talk == .none else { return }
+        interruption.forgetVoice()
         let runner = runner
         Task { await runner?.release("speaking") }
         confirmPause()
     }
 
+    // MARK: Talking over a reply
+
+    private func recognised(_ verdict: SpeakerCheck.Verdict) {
+        guard speaker.isSpeaking, talk == .none else { return }
+        interruption.hear(verdict)
+        considerCuttingIn()
+    }
+
+    private var situation: VoiceIntent.Situation {
+        switch phase {
+        // After a question, even a bare "yes" is an answer.
+        case .finished(let result, _) where result.contains("?"): .asking
+        case .idle, .finished: .idle
+        case .working, .paused: .working
+        case .confirming: .confirming
+        case .asking: .asking
+        }
+    }
+
+    private func isCuttingIn(_ words: String, whole: SpeakerCheck.Verdict? = nil) -> Interruption.Answer {
+        var step = ""
+        if case .confirming(let reason) = phase { step = reason }
+        return interruption.judge(words, over: speaker.saying, whole: whole, knowsVoice: knowsVoice, in: situation, step: step, care: settings.voice.care, isKnown: !plans(for: words).isEmpty)
+    }
+
+    /// Looks at the words while they are being said, so the reply ends as soon as it is clear that the user is talking to it.
+    private func considerCuttingIn() {
+        let words = overWords, count = words.split(separator: " ").count
+        switch isCuttingIn(words) {
+        case .no: break
+        case .yes: cutIn()
+        case .ask:
+            // The model is asked again only once there is more to judge by.
+            guard overCheck == nil, count >= 2, count >= checkedWords + 2 else { return }
+            checkedWords = count
+            if knowsVoice { speaker.soften(true) }
+            overCheck = Task {
+                let isMeant = await isMeant(words, task: spoken.text, aloud: speaker.saying) ?? false
+                guard !Task.isCancelled else { return }
+                overCheck = nil
+                guard speaker.isSpeaking else { return }
+                if isMeant { cutIn() } else {
+                    speaker.soften(false)
+                    considerCuttingIn()
+                }
+            }
+        }
+    }
+
+    /// The reply ends here, with whatever waited behind it. The sentence itself is still being said.
+    private func cutIn() {
+        speaker.stop()
+        held = nil
+        hasCutIn = true
+        endCheck()
+        Self.log.notice("Cut in on a reply")
+        guard phase.isRunning else { return }
+        let runner = runner
+        Task { await runner?.hold("speaking") }
+    }
+
+    /// Nothing said so far counts any more.
+    private func forgetCutIn() {
+        endCheck()
+        interruption.clear()
+        hasCutIn = false
+    }
+
+    private func endCheck() {
+        overCheck?.cancel()
+        overCheck = nil
+        checkedWords = 0
+        overWords = ""
+        interruption.forgetVoice()
+    }
+
+    /// A sentence that ended while a reply was read. True when it has been dealt with.
+    private func isSaidOver(_ words: SpokenWords) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime, answer = isCuttingIn(words.text, whole: words.verdict)
+        endCheck()
+        speaker.soften(false)
+        switch answer {
+        case .yes:
+            speaker.stop()
+            held = nil
+            Self.log.notice("Cut in on a reply")
+            heard(whole(words, at: now), isDirect: true)
+        case .no:
+            // Too short to tell the voice by, such as "wait". It is the beginning if the user goes on.
+            if words.verdict == .unclear, !words.isDoubtful, Addressed.judge(words.text, isWorking: phase.isRunning) != .no { _ = interruption.keep(words.text, at: now) }
+            if knowsVoice, VoiceIntent.read(words.text, in: .working) == .stop { announce("Was that you? Press \(settings.stopsWith.title) to stop") }
+        case .ask:
+            let id = interruption.keep(words.text, at: now)
+            if knowsVoice { speaker.soften(true) }
+            Task {
+                let isMeant = await isMeant(words.text, task: spoken.text, aloud: speaker.saying) ?? false
+                // Said along with words that counted, or the talk key was pressed.
+                guard interruption.holds(id) else { return }
+                guard isMeant else {
+                    interruption.drop(id)
+                    return speaker.soften(false)
+                }
+                speaker.stop()
+                held = nil
+                Self.log.notice("Cut in on a reply")
+                var all = words
+                all.text = interruption.take(at: now)
+                if all.text != words.text { all.whole = nil }
+                heard(all, isDirect: true)
+            }
+        }
+        return true
+    }
+
+    /// With what was said over the reply just before, so nothing is missing from the beginning.
+    private func whole(_ words: SpokenWords, at now: Double) -> SpokenWords {
+        var all = words
+        all.text = interruption.take(with: knowsVoice ? words.text : Echo.without(speaker.saying, in: words.text), at: now)
+        if all.text != words.text { all.whole = nil }
+        return all
+    }
+
     /// `isDirect` when the words can only have been meant for Spaceleap.
     private func heard(_ words: SpokenWords, isDirect: Bool = false) {
+        var words = words
+        let hasCutIn = hasCutIn && !words.text.isEmpty, beganOver = beganOver
+        if !isDirect {
+            (self.beganOver, self.hasCutIn) = (false, false)
+            if hasCutIn { words = whole(words, at: ProcessInfo.processInfo.systemUptime) }
+        }
         // After the wake phrase, too, it is clear who is being spoken to.
-        let isDirect = isDirect || talk != .none || voice.isWoken
+        let isDirect = isDirect || hasCutIn || talk != .none || voice.isWoken
         // Whatever these words lead to, the wait counts from here. Anyone who says "umm" is still thinking.
         if words.isHesitation { actsAt = max(actsAt, .now + .seconds(1.5)) }
         else if !words.text.isEmpty { lastPause = (words.finished, words.quietSince) }
@@ -895,33 +1063,31 @@ enum TestState: Equatable {
             // The key was let go and these were the last words.
             if talk == .closing { endTalk() }
         }
+        if talk != .none { speaker.stop() }
+        else if !text.isEmpty {
+            if speaker.isSpeaking { if isSaidOver(words) { return } }
+            // The reply ended first, and these are its own last words.
+            else if beganOver, !hasCutIn, !knowsVoice, Echo.isEcho(text, of: speaker.saying) { return }
+        } else {
+            // Noise, or somebody else.
+            endCheck()
+            speaker.soften(false)
+        }
         // Only the user stops it. "Stop" alone can be too short to tell a voice by, and then the key is the sure way.
-        if phase.isRunning, talk == .none, settings.voice.onlyMe, voiceProfile != nil, words.isDoubtful || verdict == .unclear || verdict == .stranger,
+        if phase.isRunning, talk == .none, !hasCutIn, settings.voice.onlyMe, voiceProfile != nil, words.isDoubtful || verdict == .unclear || verdict == .stranger,
            VoiceIntent.read(text, in: .working) == .stop {
             Self.log.notice("Ignored a stop from an unknown voice")
             return announce("Was that you? Press \(settings.stopsWith.title) to stop")
         }
         // It may have been the user. Said on its own it stays up for a moment instead of vanishing, and nothing is done.
-        if words.isDoubtful, !spoken.isOpen {
+        if words.isDoubtful, !spoken.isOpen, !hasCutIn {
             if !phase.isRunning { letPass("Was that you? “\(text)”", for: .milliseconds(3500)) }
             return
         }
-        let situation: VoiceIntent.Situation = switch phase {
-        // After a question, even a bare "yes" is an answer.
-        case .finished(let result, _) where result.contains("?"): .asking
-        case .idle, .finished: .idle
-        case .working, .paused: .working
-        case .confirming: .confirming
-        case .asking: .asking
-        }
+        let situation = situation
         var step = ""
         if case .confirming(let reason) = phase { step = reason }
         let intent = VoiceIntent.read(text, in: situation, step: step)
-        // Spaceleap's own voice may leak into the microphone, so only Stop counts while it talks.
-        if speaker.isSpeaking, intent != .stop {
-            guard case .say = intent, SpeakerCheck.countsOverReply(verdict, knowsVoice: knowsVoice) else { return }
-            speaker.stop()
-        }
         if voice.isWoken, intent != .ignore {
             hasWokenRequest = true
             // Not before these words have been dealt with.
@@ -1022,10 +1188,10 @@ enum TestState: Equatable {
     }
 
     /// Whether the model thinks the words were meant for Spaceleap. Nil when it gave no answer in time.
-    private func isMeant(_ words: String, task: String) async -> Bool? {
+    private func isMeant(_ words: String, task: String, aloud: String = "") async -> Bool? {
         let client = client(), least = settings.voice.care.least
         let question = Addressed.question(words, task: task, recent: earlier.suffix(4).map { "\($0.entry.action) -> \($0.entry.outcome.prefix(80))" },
-                                          app: NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
+                                          app: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", aloud: aloud)
         return await withTaskGroup(of: Int?.self) { group in
             group.addTask {
                 var reply = ""
@@ -1043,6 +1209,7 @@ enum TestState: Equatable {
 
     /// Drops a request that turned out to be talk between people. Nothing had been done for it yet.
     private func withdraw(_ words: String) {
+        Self.log.notice("Task \(self.runID) taken back: not meant for it")
         abandonRun()
         pieces.clear()
         takeover?.cancel()
@@ -1102,8 +1269,19 @@ enum TestState: Equatable {
     /// Reads a drawing's label aloud when replies are spoken.
     func speak(_ label: String) { if !label.isEmpty { reply(label) } }
 
-    private func reply(_ text: String) {
-        if settings.voice.speaksReplies, isListening { speaker.say(text, settings.voice.reply, locale: settings.voice.locale) }
+    private func reply(_ text: String, as kind: SpokenQueue.Kind = .reply) {
+        switch aloud.answer(isWanted: settings.voice.speaksReplies, evenWhenOff: settings.voice.speaksWhenOff, isKeyHeld: talk == .held) {
+        case .now: speaker.say(text, settings.voice.reply, locale: settings.voice.locale, as: kind)
+        case .afterKey: held = (text, phase)
+        case .never: break
+        }
+    }
+
+    /// Reads what came while the user was talking, unless their words have moved things on.
+    private func readHeld() {
+        guard let last = held else { return }
+        held = nil
+        if last.phase == phase { reply(last.text) }
     }
 
     private func restSoon() {
@@ -1161,7 +1339,9 @@ enum TestState: Equatable {
             // A drawing is hundreds of steps of the same kind. One leap is enough for them.
             if case .working(let before) = phase, before.hasPrefix("Drawing"), text.hasPrefix("Drawing") {} else { leaps += 1 }
             phase = .working(text)
-        case .note(let text): phase = .working(text)
+        case .note(let text):
+            phase = .working(text)
+            reply(text, as: .update)
         case .heard(let text):
             spoken.correct(to: text)
             currentTask = text
@@ -1184,6 +1364,8 @@ enum TestState: Equatable {
     private func isAnswerable() -> String {
         switch settings.voice.opening {
         case .waitsForKey where !isListening: return "Hold \(settings.voice.talkKey.title) and say “Go ahead”"
+        // Switched off by the user's own hand, so it stays off.
+        case .listens where !isListening && aloud.isMicOff: return "Click Allow to continue"
         case .listens where !isListening && talk == .none: startListening()
         default: break
         }

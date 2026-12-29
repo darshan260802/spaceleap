@@ -8,10 +8,6 @@ public enum SpeakerCheck {
     /// `unclear` when too little was said to tell.
     public enum Verdict: Sendable, Equatable { case unclear, user, sure, stranger }
 
-    /// Whether words said while a reply is read aloud are the user's. The reply itself may leak into the microphone, so it takes a learned
-    /// voice, and no doubt about it. Without one everything is `sure`.
-    public static func countsOverReply(_ verdict: Verdict, knowsVoice: Bool) -> Bool { knowsVoice && verdict == .sure }
-
     /// Seconds of actual speech, and the least likeness accepted for it. Short words carry little of a voice.
     private static let limits: [(seconds: Double, likeness: Double)] = [(0.4, 0.3), (0.5, 0.34), (0.8, 0.42), (1, 0.44), (1.5, 0.46), (2, 0.48), (3, 0.5)]
 

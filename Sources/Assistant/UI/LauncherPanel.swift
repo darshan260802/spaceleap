@@ -40,9 +40,9 @@ import SwiftUI
 
     func toggle() {
         guard isVisible else { return summon() }
-        if model.settings.voice.opening == .waitsForKey { model.isListening ? model.stopListening() : model.phase.isRunning ? model.startListening() : dismiss() }
+        if model.settings.voice.opening == .waitsForKey { model.isListening ? model.mute() : model.phase.isRunning ? model.startListening() : dismiss() }
         else if model.settings.voice.startsListening {
-            if model.phase.isRunning { model.isListening ? model.stopListening() : model.startListening() }
+            if model.phase.isRunning { model.isListening ? model.mute() : model.startListening() }
             else { model.isListening ? dismiss() : model.startListening() }
         } else if isKeyWindow { model.phase.isRunning ? giveBackKeyboard() : dismiss() }
         else { summon() }
