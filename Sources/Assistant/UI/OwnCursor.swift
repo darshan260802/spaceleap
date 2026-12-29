@@ -1,4 +1,5 @@
 import AppKit
+import AssistantCore
 
 /// Spaceleap's own pointer: a small orange arrow with a moon in tow. It shows where Spaceleap is working while the user keeps theirs.
 @MainActor final class OwnCursor {
@@ -6,6 +7,9 @@ import AppKit
     private let art = CursorArt()
     private var place: CGPoint?
     private var fading: Task<Void, Never>?
+    private let trail = TrailSheet()
+    /// Everything is allowed without asking, which turns the stars of the trail gold, like the moon.
+    var isTrusted: () -> Bool { get { trail.isGold } set { trail.isGold = newValue } }
     private static let size = CGSize(width: 46, height: 46)
 
     /// Glides to a point, given with a top-left origin. Returns when it is there.
@@ -38,6 +42,7 @@ import AppKit
 
     func hide() {
         fading?.cancel()
+        trail.clear()
         guard let panel, panel.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 }) { [weak panel] in
             MainActor.assumeIsolated { if panel?.alphaValue == 0 { panel?.orderOut(nil) } }
@@ -53,6 +58,7 @@ import AppKit
 
     private func show(at point: CGPoint) {
         place = point
+        if let panel { trail.follow(point, under: panel) }
         guard let panel, let main = NSScreen.screens.first else { return }
         // One point off the tip, so nothing that asks what is at the tip ever finds this window.
         panel.setFrameOrigin(NSPoint(x: point.x + 1, y: main.frame.maxY - point.y - 1 - Self.size.height))
@@ -70,6 +76,95 @@ import AppKit
         new.setAccessibilityElement(false)
         art.frame = NSRect(origin: .zero, size: Self.size)
         new.contentView = art
+        panel = new
+        return new
+    }
+}
+
+/// Draws the trail on a clear sheet of its own, which is only there while there is something to see.
+@MainActor private final class TrailSheet {
+    var isGold: () -> Bool = { false }
+    private var trail = Trail()
+    private var panel: NSPanel?
+    private var drawing: Task<Void, Never>?
+    private let stage = CALayer(), ribbon = CAShapeLayer(), stars = CAShapeLayer()
+    /// From the tip into the arrow, so the ribbon comes out from behind it.
+    private static let inset = 7.0
+    private static let white = CGColor(gray: 1, alpha: 1)
+    /// The gold of the moon in Face.swift.
+    private static let gold = CGColor(red: 1, green: 0.79, blue: 0.32, alpha: 1)
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    func follow(_ tip: CGPoint, under pointer: NSPanel) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        trail.add(CGPoint(x: tip.x + Self.inset, y: tip.y + Self.inset), at: now)
+        guard drawing == nil else { return }
+        drawing = Task { [weak self, weak pointer] in
+            while !Task.isCancelled, let self, let pointer, !trail.isGone(at: now) {
+                draw(under: pointer)
+                try? await Task.sleep(for: .milliseconds(12))
+            }
+            guard !Task.isCancelled else { return }
+            self?.clear()
+        }
+    }
+
+    func clear() {
+        drawing?.cancel()
+        drawing = nil
+        trail.clear()
+        panel?.orderOut(nil)
+        (ribbon.path, ribbon.shadowPath, stars.path) = (nil, nil, nil)
+    }
+
+    private func draw(under pointer: NSPanel) {
+        guard let main = NSScreen.screens.first, let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: pointer.frame.minX, y: pointer.frame.maxY - 2)) }) ?? pointer.screen else { return }
+        let panel = panel ?? make()
+        if panel.frame != screen.frame { panel.setFrame(screen.frame, display: false) }
+        let time = now, dots = CGMutablePath()
+        // The paths have a top-left origin on the main screen, and so has the stage on this one.
+        var shift = CGAffineTransform(translationX: -screen.frame.minX, y: screen.frame.maxY - main.frame.maxY)
+        for star in trail.stars(at: time) {
+            // They fade by getting smaller, so all of them fit in one shape.
+            let radius = star.radius * star.opacity.squareRoot()
+            dots.addEllipse(in: CGRect(x: star.center.x - radius, y: star.center.y - radius, width: radius * 2, height: radius * 2))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stage.frame = CGRect(origin: .zero, size: screen.frame.size)
+        stage.opacity = Float(trail.opacity(at: time))
+        // Only the blurred shape has an edge that can be seen. The narrow one inside it makes the middle fully black.
+        ribbon.path = trail.outline(at: time, width: Trail.width * 0.45).copy(using: &shift)
+        ribbon.shadowPath = trail.outline(at: time).copy(using: &shift)
+        stars.path = dots.copy(using: &shift)
+        stars.fillColor = isGold() ? Self.gold : Self.white
+        CATransaction.commit()
+        if !panel.isVisible { panel.order(.below, relativeTo: pointer.windowNumber) }
+    }
+
+    private func make() -> NSPanel {
+        let new = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        new.level = .screenSaver
+        new.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        new.isOpaque = false
+        new.backgroundColor = .clear
+        new.hasShadow = false
+        new.ignoresMouseEvents = true
+        new.hidesOnDeactivate = false
+        new.setAccessibilityElement(false)
+        let view = NSView()
+        view.wantsLayer = true
+        view.setAccessibilityElement(false)
+        new.contentView = view
+        stage.isGeometryFlipped = true
+        ribbon.fillColor = CGColor(gray: 0, alpha: 0.9)
+        ribbon.shadowColor = CGColor(gray: 0, alpha: 1)
+        ribbon.shadowOpacity = 0.92
+        ribbon.shadowRadius = 2.2
+        ribbon.shadowOffset = .zero
+        for part in [ribbon, stars] { stage.addSublayer(part) }
+        view.layer?.addSublayer(stage)
         panel = new
         return new
     }

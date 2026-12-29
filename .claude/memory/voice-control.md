@@ -31,7 +31,7 @@
 - **Wake phrase:** SpeechGate plus Apple's recogniser, matched by sound; the built-in microphone without echo cancellation. Off by default.
 - **Talk not meant for it:** `Addressed` settles clear cases; idle, the model may reply `ignore`; working, a short question goes to the model while the
   task carries on.
-- **Own pointer:** macOS has one pointer. Skydive says its cursor styles keep the user's "parked". Ours borrows it for ~18 ms per click (40 of 40
+- **Own pointer (replaced, see after-1.11.0.md: it borrows the user's only to hover, drag and draw):** macOS has one pointer. Skydive says its cursor styles keep the user's "parked". Ours borrows it for ~18 ms per click (40 of 40
   clicks and scrolls landed in a test window). Hovering and dragging still need it for as long as they last.
 - **Movable bar:** MoveHandle.swift; place kept as shares of the screen in `barPlace`, double-click puts it back.
 

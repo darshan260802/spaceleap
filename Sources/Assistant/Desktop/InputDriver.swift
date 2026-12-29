@@ -1,4 +1,5 @@
-import CoreGraphics
+import AppKit
+@preconcurrency import ApplicationServices
 import Foundation
 import AssistantCore
 
@@ -31,9 +32,13 @@ actor InputDriver {
     private var heldKeys: Set<CGKeyCode> = []
     var speed: PointerSpeed = .fast
 
-    /// Set while Spaceleap shows a pointer of its own.
+    /// Set while Spaceleap has a pointer of its own. Events are then handed straight to the window they are for, and the user's pointer stays free.
+    /// Only what can't work that way borrows it: hovering, dragging and drawing.
     private var show: PointerShow?
-    /// Where the user's pointer was before it was borrowed.
+    /// The window its own pointer is working in, and where in it the pointer is.
+    private var aim: ScreenWindow?
+    private var place = CGPoint.zero
+    /// Where the user's pointer was before it was borrowed. Nil while it isn't.
     private var home: CGPoint?
     /// Where it was taken.
     private var away = CGPoint.zero
@@ -44,22 +49,55 @@ actor InputDriver {
         self.show = show
     }
 
-    private var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
+    private var pointer: CGPoint { show == nil || home != nil ? CGEvent(source: nil)?.location ?? .zero : place }
 
     private func send(_ event: CGEvent?) {
         event?.setIntegerValueField(.eventSourceUserData, value: Self.marker)
         event?.post(tap: .cghidEventTap)
     }
 
+    /// Tells a window where in it an event happened. Without that, apps drop events that didn't come from the real pointer. It isn't part of the
+    /// public interface, so it is looked up, and if a later macOS lacks it the user's pointer is borrowed.
+    private static let setWindowPlace: (@convention(c) (CGEvent, CGPoint) -> Void)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation")
+        .map { unsafeBitCast($0, to: (@convention(c) (CGEvent, CGPoint) -> Void).self) }
+    /// The number of the window an event belongs to.
+    private static let windowField = CGEventField(rawValue: 51)!
+
+    /// With the user's pointer, also a borrowed one, this is an ordinary event. With its own, the event goes to the window in `aim`, and the user's pointer stays free.
+    private func sendMouse(_ event: CGEvent?) {
+        guard show != nil, home == nil else { return send(event) }
+        guard let event, let aim else { return }
+        event.setIntegerValueField(.eventSourceUserData, value: Self.marker)
+        event.setIntegerValueField(Self.windowField, value: Int64(aim.id))
+        for field in [CGEventField.mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent] { event.setIntegerValueField(field, value: Int64(aim.id)) }
+        if event.type != .mouseMoved, event.type != .scrollWheel, event.getIntegerValueField(.mouseEventClickState) == 0 { event.setIntegerValueField(.mouseEventClickState, value: 1) }
+        event.flags = []
+        place = event.location
+        Self.setWindowPlace?(event, CGPoint(x: place.x - aim.frame.minX, y: place.y - aim.frame.minY))
+        event.postToPid(aim.processID)
+    }
+
     // MARK: Pointer
 
-    /// Hovering needs the real pointer to stay where it is, so it goes home only when the next step or the task ends it.
-    func move(to point: CGPoint) async throws { try await approach(point) }
+    /// Apps learn from macOS that the pointer rests on something, and it only knows the real one. That has to stay where it is, so it goes home
+    /// when the next step or the task ends it.
+    func move(to point: CGPoint) async throws { try await approach(point, borrows: true) }
 
-    /// macOS has one pointer, and every click happens under it. With a pointer of our own, the user's is borrowed only for the
-    /// moment of the click (about 18 ms) and then put back.
-    private func approach(_ point: CGPoint) async throws {
+    private func approach(_ point: CGPoint, borrows: Bool = false) async throws {
         guard let show else { return try await glide(to: point, type: .mouseMoved, duration: speed.duration) }
+        // What opened under a hovering pointer closes when it leaves, so the step after that still uses it.
+        let window = borrows || home != nil ? nil : Self.window(at: point)
+        guard let window else { return try await borrow(point, show) }
+        aim = window
+        await show.move(point, speed.duration)
+        try Task.checkCancellation()
+        place = point
+        sendMouse(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+        await show.press()
+    }
+
+    /// macOS has one pointer of its own. It is taken for as long as the step lasts and then put back.
+    private func borrow(_ point: CGPoint, _ show: PointerShow) async throws {
         await show.move(point, speed.duration)
         try Task.checkCancellation()
         // Taking the pointer in the middle of the user's own drag would drop what they hold.
@@ -94,9 +132,40 @@ actor InputDriver {
         CGAssociateMouseAndMouseCursorPosition(1)
     }
 
+    /// Nil when nothing there can be reached without the user's pointer.
+    private static func window(at point: CGPoint) -> ScreenWindow? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let windows = list.compactMap { info -> ScreenWindow? in
+            guard let id = info[kCGWindowNumber] as? Int, let pid = info[kCGWindowOwnerPID] as? pid_t, let bounds = info[kCGWindowBounds], let frame = CGRect(dictionaryRepresentation: bounds as! CFDictionary) else { return nil }
+            return ScreenWindow(id: id, processID: pid, layer: info[kCGWindowLayer] as? Int ?? 0, frame: frame)
+        }
+        guard setWindowPlace != nil else { return nil }
+        return WindowPick.window(at: point, owner: element(at: point)?.processID, own: ProcessInfo.processInfo.processIdentifier, in: windows)
+    }
+
+    private static func element(at point: CGPoint) -> AXNode? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.25)
+        var found: AXUIElement?
+        return AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found) == .success ? found.map(AXNode.init) : nil
+    }
+
+    /// The menu bar belongs to macOS and not to a window of the app, so what is in it is pressed by name. False when it is something else.
+    private func pressInMenuBar(at point: CGPoint) async throws -> Bool {
+        guard let show, let node = Self.element(at: point), node.string(kAXRoleAttribute) == kAXMenuBarItemRole else { return false }
+        await show.move(point, speed.duration)
+        try Task.checkCancellation()
+        await show.press()
+        // An app that shows its menu answers only once the menu is closed.
+        let result = AXUIElementPerformAction(node.ref, kAXPressAction as CFString)
+        guard result == .success || result == .cannotComplete else { throw CommandError("that menu didn't open") }
+        return true
+    }
+
     func click(_ kind: ClickKind, at point: CGPoint) async throws {
-        try await approach(point)
         defer { goHome() }
+        if kind == .click, try await pressInMenuBar(at: point) { return }
+        try await approach(point)
         let isRight = kind == .right
         let button: CGMouseButton = isRight ? .right : .left
         for count in 1...(kind == .double ? 2 : 1) {
@@ -106,17 +175,18 @@ actor InputDriver {
                 event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
                 event?.flags = []
                 heldButton = isDown ? button : nil
-                send(event)
+                sendMouse(event)
                 if isDown || show != nil { try await Task.sleep(for: .milliseconds(isDown ? 12 : 4)) }
             }
         }
     }
 
     func drag(from: CGPoint, to: CGPoint) async throws {
-        try await approach(from)
+        // macOS follows the real pointer when something is dropped.
+        try await approach(from, borrows: true)
         defer { goHome() }
         heldButton = .left
-        send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left))
+        sendMouse(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left))
         // Apps need a moment to recognise a drag at each end.
         try await Task.sleep(for: .milliseconds(80))
         try await glide(to: to, type: .leftMouseDragged, duration: max(0.25, speed.duration))
@@ -131,17 +201,18 @@ actor InputDriver {
         let usual = speed
         speed = .instant
         defer { speed = usual }
-        try await approach(first)
+        // Many canvases draw only while the real button is held.
+        try await approach(first, borrows: true)
         defer { goHome() }
         try await Task.sleep(for: .milliseconds(12))
         heldButton = .left
-        send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: first, mouseButton: .left))
+        sendMouse(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: first, mouseButton: .left))
         try await Task.sleep(for: .milliseconds(20))
         var ran = 0.0, before = first
         for point in path.dropFirst() {
             // On Stop, the button is let go by `releaseAll`.
             try Task.checkCancellation()
-            send(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+            sendMouse(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
             away = point
             ran += hypot(point.x - before.x, point.y - before.y)
             before = point
@@ -166,9 +237,12 @@ actor InputDriver {
         case .left: (0, lines)
         case .right: (0, -lines)
         }
-        send(CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0))
+        let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0)
+        guard show != nil, let point else { return send(event) }
+        if home == nil { event?.location = point }
+        sendMouse(event)
         // It goes to whatever is under the pointer when it arrives.
-        if show != nil { try await Task.sleep(for: .milliseconds(12)) }
+        if home != nil { try await Task.sleep(for: .milliseconds(12)) }
     }
 
     private func glide(to end: CGPoint, type: CGEventType, duration: Double) async throws {
@@ -179,14 +253,14 @@ actor InputDriver {
                 try Task.checkCancellation()
                 let t = Double(step) / Double(steps), eased = 1 - pow(1 - t, 3)
                 let point = CGPoint(x: start.x + (end.x - start.x) * eased, y: start.y + (end.y - start.y) * eased)
-                send(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
+                sendMouse(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
                 away = point
                 await show?.move(point, 0)
                 try await Task.sleep(for: .milliseconds(8))
             }
         }
         away = end
-        send(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: end, mouseButton: .left))
+        sendMouse(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: end, mouseButton: .left))
     }
 
     // MARK: Keyboard
@@ -265,6 +339,6 @@ actor InputDriver {
     private func releaseButton(at point: CGPoint) {
         guard let button = heldButton else { return }
         heldButton = nil
-        send(CGEvent(mouseEventSource: source, mouseType: button == .right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: point, mouseButton: button))
+        sendMouse(CGEvent(mouseEventSource: source, mouseType: button == .right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: point, mouseButton: button))
     }
 }

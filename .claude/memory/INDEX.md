@@ -11,3 +11,4 @@
 - voice-control.md: push to talk, wake phrase, only my voice, ignoring other talk: what was asked, decided and measured
 - onboarding.md: the step by step setup (1.11.0): asked, decided, when it is shown, how to test it without the real settings
 - reply-voices.md: natural spoken replies (Phonon): why, how it works, measured, limits, how to build the separate test app
+- after-1.11.0.md: update hang, words lost while talking, pointer that borrows the user's only to hover, drag and draw: causes, what was changed, what is unproven

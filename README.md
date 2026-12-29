@@ -35,7 +35,7 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
 - **Asks first, unless you'd rather it didn't.** Hold the shield on the bar and it stops asking until the bar closes.
 - **Is good company.** The little planet follows your pointer, nods when you pause, dozes off when nothing happens, and giggles when you click it.
-- **Has a pointer of its own**, and puts yours back after every click.
+- **Has a pointer of its own**, and borrows yours only to drag, draw or hover.
 - **Knows its own settings.** Say "Switch to push to talk" or "Open your settings".
 - **Speaks your language.** English, Chinese, Hindi, Spanish, French, Japanese and every other language Apple's recogniser on your Mac knows. You can mix a second
   one into English, as in "Play Arz Kiya Hai on YouTube".

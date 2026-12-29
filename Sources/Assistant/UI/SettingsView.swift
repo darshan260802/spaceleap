@@ -874,7 +874,7 @@ struct PointerSection: View {
             }
             Toggle(isOn: $model.settings.usesOwnPointer) {
                 Text("Use its own pointer")
-                Note("\(Brand.name) points with an orange arrow and leaves yours where it is. It borrows yours only for the instant of a click.")
+                Note("\(Brand.name) clicks and scrolls with an orange arrow and leaves yours free. It borrows yours only to drag, draw or hover, and puts it back.")
             }
             .tint(Theme.track)
             Picker("Stop key", selection: $model.settings.stopKey.key) {
