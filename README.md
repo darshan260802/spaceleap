@@ -122,8 +122,8 @@ Choose these under **Settings > Voice**:
 - **Holding the key leaves your music alone.** It uses the Mac's own microphone when your headphones are on Bluetooth.
 - **Only listen to me** learns your voice from three sentences. Do this once for each microphone you use, such as your headphones and your Mac:
   the same voice sounds different on each. If it turns you away, or lets others in, change **Voice match**. It is a filter, not a
-  lock: voices can be alike, and anyone may still say the opening phrase. "Stop" has to come from you too. Said quickly, it can be too short to know
-  your voice by, so the stop key is the sure way.
+  lock: voices can be alike, and anyone may still say the opening phrase. "Stop" is obeyed unless the voice is clearly somebody else's.
+  Then Spaceleap waits for a moment and asks, and a second "Stop" always counts.
 - **Press the talk key twice** to switch between live and push to talk. A task under way carries on.
 - **Meant for Spaceleap** decides how sure it must be that you are talking to it and not to a friend or on a call: Relaxed, Balanced or Strict.
   When your words don't make it clear, your AI model is asked. Saying "Spaceleap" or holding the talk key always counts.

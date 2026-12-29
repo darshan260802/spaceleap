@@ -203,8 +203,35 @@ public enum VoiceIntent: Sendable, Equatable {
 
     private static let stops: Set<String> = [
         "stop", "stop it", "stop that", "stop now", "stop stop", "please stop", "stop please", "cancel", "cancel that", "cancel it", "never mind", "nevermind",
-        "abort", "halt", "stop \(Brand.spoken)", "\(Brand.spoken) stop", "stop listening",
+        "abort", "halt", "stop \(Brand.spoken)", "\(Brand.spoken) stop", "stop listening", "stop the task", "cancel the task",
     ]
+    private static let stopping: Set<String> = ["stop", "cancel", "abort", "halt"]
+    /// What people say around a "stop" without asking for anything else.
+    private static let aroundStop: Set<String> = [
+        "it", "that", "this", "now", "please", "just", "hey", "hi", "oh", "oi", "ah", "wait", "no", "yes", "yeah", "ok", "okay", "right", "already", "immediately", "at", "once", "here", "there",
+        "i", "said", "say", "you", "can", "could", "will", "would", "bro", "buddy", "man", "dude", "guys", "everything", "all", "doing", "working", "talking", "speaking", "reading", "listening", Brand.spoken,
+    ]
+    private static let never: Set<String> = ["don't", "dont", "not", "never", "won't", "can't", "cannot"]
+
+    /// Whether this asks to stop and for nothing else, however it is shouted: "Stop, stop, stop!", "Bro, stop it now." `names` are what the assistant is called.
+    public static func isStop(_ text: String, names: [String] = []) -> Bool {
+        let words = plainWords(text), called = Set(names.flatMap(plainWords))
+        guard words.contains(where: stopping.contains) else { return false }
+        if let first = words.first, stopping.contains(first), denies.contains(words.dropFirst().joined(separator: " ")) { return true }
+        guard Set(words).isDisjoint(with: never) else { return false }
+        func isPure(_ words: [String]) -> Bool { words.contains(where: stopping.contains) && words.allSatisfy { stopping.contains($0) || aroundStop.contains($0) || called.contains($0) } }
+        // A word shouted before it is easily misheard: "Broke, stop it." for "Bro, stop it."
+        let parts = text.split { ",.!?;…".contains($0) }.map { plainWords(String($0)) }.filter { !$0.isEmpty }
+        return isPure(words) || (parts.count > 1 && isPure(parts[parts.count - 1]) && parts.dropLast().reduce(0) { $0 + $1.count } <= 3)
+    }
+
+    /// How often it is asked for in one breath.
+    static func stopWords(in text: String) -> Int { plainWords(text).count(where: stopping.contains) }
+
+    private static func plainWords(_ text: String) -> [String] {
+        Brand.joined(text.lowercased().replacingOccurrences(of: "’", with: "'").split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " ")).split(separator: " ").map(String.init)
+    }
+
     private static let allows: Set<String> = ["allow", "allowed", "approve", "approved", "go ahead", "go for it", "do it", "do that", "confirm", "confirmed", "proceed", "continue", "carry on", "permit"]
     private static let opening: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please", "just", "now", "i", Brand.spoken]
     private static let closing: Set<String> = ["please", "it", "that", "this", "now", "them", "thanks", "the", "message", "mail", "email", "file", "yes"]
@@ -233,7 +260,7 @@ public enum VoiceIntent: Sendable, Equatable {
             .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " ")
         let plain = Brand.joined(heard)
         guard !plain.isEmpty else { return .ignore }
-        if stops.contains(plain) { return .stop }
+        if stops.contains(plain) || (isStop(text) && !(situation == .confirming && denies.contains(plain))) { return .stop }
         if SpokenTidy.isEnding(plain) { return .ignore }
         switch situation {
         case .asking: return .say(text)

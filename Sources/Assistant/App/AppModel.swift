@@ -142,6 +142,7 @@ enum TestState: Equatable {
     /// What is said over a reply being read, until it is known whether the user is cutting in.
     @ObservationIgnored private var interruption = Interruption()
     @ObservationIgnored private var overWords = ""
+    @ObservationIgnored private var stopping = Stopping()
     /// The phrase being said began while a reply was read.
     @ObservationIgnored private var beganOver = false
     /// The user cut in, and the rest of that sentence is still to come. It is meant for Spaceleap.
@@ -627,7 +628,7 @@ enum TestState: Equatable {
 
     /// Whoever holds the key is the user, so with it no voice is turned away.
     private func setup(_ names: [String], forKey: Bool) -> VoiceSession.Setup {
-        VoiceSession.Setup(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), profile: settings.voice.onlyMe && !forKey ? voiceProfile : nil, strictness: settings.voice.strictness,
+        VoiceSession.Setup(locale: settings.voice.locale, vocabulary: Array(names.prefix(151)), names: settings.voice.wakePhrases, profile: settings.voice.onlyMe && !forKey ? voiceProfile : nil, strictness: settings.voice.strictness,
                            usesModel: settings.voice.usesModel, second: settings.voice.namesLocale, isPlain: forKey)
     }
 
@@ -897,10 +898,12 @@ enum TestState: Equatable {
             overWords = text
             return considerCuttingIn()
         }
-        guard phase.isRunning, !spoken.isOpen, talk == .none, !speaker.isSpeaking, Addressed.judge(text, isWorking: true) == .yes else { return }
+        guard phase.isRunning, !spoken.isOpen, talk == .none, !speaker.isSpeaking, isStop(text) || Addressed.judge(text, isWorking: true) == .yes else { return }
         let runner = runner
         Task { await runner?.hold("speaking") }
     }
+
+    private func isStop(_ text: String) -> Bool { VoiceIntent.isStop(text, names: settings.voice.wakePhrases) }
 
     /// Others may talk for as long as they like. The user's request goes on without waiting for them.
     private func otherSpeaks() {
@@ -933,7 +936,7 @@ enum TestState: Equatable {
     private func isCuttingIn(_ words: String, whole: SpeakerCheck.Verdict? = nil) -> Interruption.Answer {
         var step = ""
         if case .confirming(let reason) = phase { step = reason }
-        return interruption.judge(words, over: speaker.saying, whole: whole, knowsVoice: knowsVoice, in: situation, step: step, care: settings.voice.care, isKnown: !plans(for: words).isEmpty)
+        return interruption.judge(isStop(words) ? "stop" : words, over: speaker.saying, whole: whole, knowsVoice: knowsVoice, in: situation, step: step, care: settings.voice.care, isKnown: !plans(for: words).isEmpty)
     }
 
     /// Looks at the words while they are being said, so the reply ends as soon as it is clear that the user is talking to it.
@@ -1001,7 +1004,6 @@ enum TestState: Equatable {
         case .no:
             // Too short to tell the voice by, such as "wait". It is the beginning if the user goes on.
             if words.verdict == .unclear, !words.isDoubtful, Addressed.judge(words.text, isWorking: phase.isRunning) != .no { _ = interruption.keep(words.text, at: now) }
-            if knowsVoice, VoiceIntent.read(words.text, in: .working) == .stop { announce("Was that you? Press \(settings.stopsWith.title) to stop") }
         case .ask:
             let id = interruption.keep(words.text, at: now)
             if knowsVoice { speaker.soften(true) }
@@ -1063,7 +1065,35 @@ enum TestState: Equatable {
             // The key was let go and these were the last words.
             if talk == .closing { endTalk() }
         }
+        // Comes before everything else. Who may stop it is decided by `Stopping`.
+        let isObeyed = isStop(text) && talk == .none && (phase.isRunning || speaker.isSpeaking)
+        if isObeyed {
+            let isEcho = speaker.isSpeaking && Echo.saysStop(speaker.saying)
+            guard !knowsVoice || hasCutIn || stopping.counts(text, verdict: verdict, isDoubtful: words.isDoubtful, isEcho: isEcho, at: ProcessInfo.processInfo.systemUptime) else {
+                Self.log.notice("Asked again after a stop in another voice")
+                endCheck()
+                speaker.soften(false)
+                // A shout can sound like somebody else. Nothing more is done until the user has had time to say it again.
+                if phase.isRunning {
+                    let runner = runner
+                    Task {
+                        await runner?.hold("stop")
+                        try? await Task.sleep(for: .seconds(5))
+                        await runner?.release("stop")
+                    }
+                }
+                return announce("\(phase.isRunning ? "Waiting. " : "")Was that you? Say “Stop” again, or press \(settings.stopsWith.title)")
+            }
+            endCheck()
+            speaker.stop()
+            held = nil
+            // It may have been somebody else, and then the bar mustn't vanish. The reply ends, and that is all.
+            if !phase.isRunning, knowsVoice, !hasCutIn, words.isDoubtful || verdict == .unclear || verdict == .stranger { return }
+        }
+        // With nothing to stop it would close the bar, and somebody else mustn't do that.
+        if !isObeyed, verdict == .stranger, knowsVoice, talk == .none, isStop(text) { return }
         if talk != .none { speaker.stop() }
+        else if isObeyed {}
         else if !text.isEmpty {
             if speaker.isSpeaking { if isSaidOver(words) { return } }
             // The reply ended first, and these are its own last words.
@@ -1073,21 +1103,15 @@ enum TestState: Equatable {
             endCheck()
             speaker.soften(false)
         }
-        // Only the user stops it. "Stop" alone can be too short to tell a voice by, and then the key is the sure way.
-        if phase.isRunning, talk == .none, !hasCutIn, settings.voice.onlyMe, voiceProfile != nil, words.isDoubtful || verdict == .unclear || verdict == .stranger,
-           VoiceIntent.read(text, in: .working) == .stop {
-            Self.log.notice("Ignored a stop from an unknown voice")
-            return announce("Was that you? Press \(settings.stopsWith.title) to stop")
-        }
         // It may have been the user. Said on its own it stays up for a moment instead of vanishing, and nothing is done.
-        if words.isDoubtful, !spoken.isOpen, !hasCutIn {
+        if words.isDoubtful, !spoken.isOpen, !hasCutIn, !isObeyed {
             if !phase.isRunning { letPass("Was that you? “\(text)”", for: .milliseconds(3500)) }
             return
         }
         let situation = situation
         var step = ""
         if case .confirming(let reason) = phase { step = reason }
-        let intent = VoiceIntent.read(text, in: situation, step: step)
+        let intent = VoiceIntent.read(isObeyed && !VoiceIntent.isStop(text) ? "stop" : text, in: situation, step: step)
         if voice.isWoken, intent != .ignore {
             hasWokenRequest = true
             // Not before these words have been dealt with.

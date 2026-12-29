@@ -45,6 +45,8 @@ enum ListeningState: Equatable {
     struct Setup: Equatable {
         var locale: Locale
         var vocabulary: [String] = []
+        /// What it is called.
+        var names: [String] = []
         /// With a profile, only that voice is listened to.
         var profile: VoiceProfile?
         var strictness = SpeakerCheck.Strictness.balanced
@@ -151,7 +153,7 @@ enum ListeningState: Equatable {
             setup.wakePhrases.isEmpty ? try VoiceGuard(profile: setup.profile, strictness: setup.strictness) : try VoiceGuard(profile: setup.profile, strictness: setup.strictness, device: { "background" })
         }.value
         let source = SignalSource()
-        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, waitsForModel: setup.wakePhrases.isEmpty, second: setup.second,
+        let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, names: setup.names, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, waitsForModel: setup.wakePhrases.isEmpty, second: setup.second,
                                   mix: { @MainActor [weak self] in self?.mix($0, $1) ?? $0 }, continues: { @MainActor [weak self] in self?.continues() ?? false }) { [weak self] signal in
             Task { @MainActor in self?.receive(signal, from: source.engine) }
         }

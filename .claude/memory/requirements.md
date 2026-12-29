@@ -108,6 +108,8 @@ describe the window, after a failure, for visual requests, or when the model say
 - Voice check: CAM++ (Apache 2.0, 14 MB) with the average voice removed, which halved the mistakes. Measured on 26 LibriSpeech speakers, separate
   recordings: equal error 1.6% at 2 s, 4.0% at 1 s, 7.6% at 0.6 s; 4.5% at 2 s with others talking behind. Not yet tested on the user's voice.
   The downloaded model takes exactly 500 frames (its page says any length). CPU only: the Neural Engine took 39 s to prepare.
+- **"Stop" must always work for the user** (2026-12-29). It is obeyed unless the voice is clearly somebody else's; then the work waits 5 s and a second "stop" counts
+  whoever says it (`Stopping`, after-1.13.0.md). This replaces the stricter rule in the next line.
 - "Stop" worked for anyone until 2026-12-28. The user reversed that: with "Only listen to me" on, only their voice stops it (see memory-feature.md). Voice approval needs a sure match, so a short "Allow" isn't enough.
 - Do NOT sign test tools with Spaceleap's id and certificate to borrow its permissions (blocked 2026-12-27). Use the preview id and tests without access.
 

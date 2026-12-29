@@ -16,6 +16,8 @@ public struct Interruption: Sendable {
 
     private var isSure = false
     private var alike = 0
+    /// The last thing heard was clearly somebody else.
+    private var isOther = false
     private var pieces: [(id: Int, text: String, time: Double)] = []
     private var lastID = 0
 
@@ -26,9 +28,9 @@ public struct Interruption: Sendable {
     /// The voice so far in a phrase that is still being said, a second or so at a time. One close match may be chance, so it takes two of them.
     public mutating func hear(_ verdict: SpeakerCheck.Verdict) {
         switch verdict {
-        case .sure: isSure = true
-        case .user: alike += 1
-        case .stranger: alike = 0
+        case .sure: (isSure, isOther) = (true, false)
+        case .user: (alike, isOther) = (alike + 1, false)
+        case .stranger: (alike, isOther) = (0, true)
         case .unclear: break
         }
     }
@@ -36,7 +38,7 @@ public struct Interruption: Sendable {
     public var isUser: Bool { isSure || alike >= 2 }
 
     /// The phrase is over, or somebody else speaks now.
-    public mutating func forgetVoice() { (isSure, alike) = (false, 0) }
+    public mutating func forgetVoice() { (isSure, alike, isOther) = (false, 0, false) }
 
     // MARK: Whether it counts
 
@@ -44,6 +46,8 @@ public struct Interruption: Sendable {
     /// `isKnown` means the words are a command Spaceleap knows by heart.
     public func judge(_ words: String, over reply: String, whole: SpeakerCheck.Verdict? = nil, knowsVoice: Bool, in situation: VoiceIntent.Situation = .idle, step: String = "",
                       care: Addressed.Care = .balanced, isKnown: Bool = false) -> Answer {
+        // A short "stop" is over before a voice can be told. It ends the reply unless it is clearly somebody else or the reply's own word.
+        if knowsVoice, !isOther, whole != .stranger, !Echo.saysStop(reply), VoiceIntent.isStop(words) { return .yes }
         if knowsVoice { guard isUser || whole == .sure || whole == .user else { return .no } }
         // The learned voice already tells the reply from the user, who may well use the same words.
         else if Echo.isEcho(words, of: reply) { return .no }
@@ -99,6 +103,9 @@ public enum Echo {
         let share = Double(marks(heard, words(reply), least: 2).count { $0 }) / Double(heard.count)
         return share >= 0.8
     }
+
+    /// A "stop" that is heard now may then be the reply's own.
+    public static func saysStop(_ reply: String) -> Bool { VoiceIntent.stopWords(in: reply) > 0 }
 
     /// The text without longer passages of the reply. All of it when nothing else would be left.
     public static func without(_ reply: String, in text: String) -> String {

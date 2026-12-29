@@ -102,6 +102,9 @@ public struct PhraseBook: Sendable {
         return text
     }
 
+    /// What was said before a phrase.
+    public func text(before id: Int) -> String { phrases.reduce("") { $1.id >= id ? $0 : SpokenTurn.join($0, $1.words.text) } }
+
     public func text(except id: Int) -> String { phrases.reduce("") { $1.id == id ? $0 : SpokenTurn.join($0, $1.words.text) } }
 
     public mutating func take() -> String {

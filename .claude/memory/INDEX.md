@@ -5,6 +5,7 @@
 - ../../docs/superpowers/specs and plans: approved design and phase plans
 - Code map: Sources/AssistantCore (pure logic, tested), Sources/Assistant (App, Desktop, Voice, Providers, UI)
 - speech.md: Cohere Transcribe 2, Silero, how Handy works, facts about the engine, what is still unchecked
+- after-1.13.0.md: why "stop" was ignored, how it is decided now, and the rule for it
 - launch-video.md: the launch film in brag-output/, how it is built, rules for music and licences
 - claude-code-and-cafe.md: hearing only the user among others, "meant for me", Claude Code with one ongoing session: asked, decided, measured
 - memory-feature.md: persistent memory, personal details, who may stop it, stop key, double press of the talk key: asked, found, not yet checked live

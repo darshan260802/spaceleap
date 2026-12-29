@@ -42,6 +42,8 @@ actor SpeechEngine {
     private let locale: Locale
     private let vocabulary: [String]
     private let usesModel: Bool
+    /// What it is called, which people say along with "stop".
+    private let names: [String]
     /// Another language for names, and how to put its reading into the English one.
     private let second: Locale?
     private let mix: @Sendable (String, String) async -> String
@@ -111,11 +113,12 @@ actor SpeechEngine {
     private let waitsForModel: Bool
 
     /// `continues` tells whether words said now would still belong to the request before them.
-    init(locale: Locale, vocabulary: [String], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, turns: TurnDetector? = nil, usesModel: Bool = false, waitsForModel: Bool = true, second: Locale? = nil,
+    init(locale: Locale, vocabulary: [String], names: [String] = [], voice: VoiceGuard? = nil, dropsStrangers: Bool = true, turns: TurnDetector? = nil, usesModel: Bool = false, waitsForModel: Bool = true, second: Locale? = nil,
          mix: @escaping @Sendable (String, String) async -> String = { first, _ in first },
          continues: @escaping @Sendable () async -> Bool = { false }, onSignal: @escaping @Sendable (SpeechSignal) -> Void) {
         self.locale = locale
         self.vocabulary = vocabulary
+        self.names = names
         self.voice = voice
         self.dropsStrangers = dropsStrangers
         self.turns = turns
@@ -412,8 +415,15 @@ actor SpeechEngine {
                 return voice.map { .init(verdict: $0.judge(spoken.prefix(80_000 / frame).flatMap { sound[$0..<min($0 + frame, sound.count)] })) }
             }.value ?? .init(verdict: .sure)
             let verdict = sorted.verdict
-            let isStop = VoiceIntent.read(turn.words(of: id), in: .working) == .stop
-            // "Stop" has to come from the user like everything else. It is only spared the second reading, so it works at once.
+            let isStop = VoiceIntent.isStop(turn.words(of: id), names: self.names)
+            // "Stop" waits for nothing: no second reading, no pause in which more might come, and no other phrase, since people shout it several times.
+            // Whose voice it is goes along with it, and whether that counts is decided by `Stopping`.
+            if isStop, turn.text(before: id).isEmpty, setup != nil {
+                let words = SpokenWords(text: Self.presentable(turn.words(of: id)), quietSince: quietSince, verdict: verdict, isDoubtful: sorted.isDoubtful)
+                turn.remove(id)
+                if id == phrase { (held, began) = (nil, nil) }
+                return onSignal(.turn(words))
+            }
             var own: [Int16]?, doubted = ""
             if dropsStrangers {
                 if sorted.isDoubtful { doubted = turn.words(of: id) }

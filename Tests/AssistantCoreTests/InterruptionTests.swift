@@ -22,11 +22,17 @@ import Testing
 
     /// Colleagues, a market, a video: whatever they say.
     @Test func otherVoicesChangeNothing() {
-        for words in [request, "stop", "open the door", "Spaceleap, stop"] {
+        for words in [request, "open the door", "Spaceleap, open Notes"] {
             for one in [Interruption(), after(.stranger, .stranger), after(.unclear, .unclear), after(.user), after(.user, .stranger, .user)] {
                 #expect(one.judge(words, over: reply, knowsVoice: true, care: .relaxed) == .no)
             }
             for whole in [SpeakerCheck.Verdict.stranger, .unclear] { #expect(Interruption().judge(words, over: reply, whole: whole, knowsVoice: true) == .no) }
+        }
+        // A short "stop" ends the reply unless the voice is clearly somebody else's: too little of it was heard to say that it isn't the user.
+        for words in ["stop", "Stop, stop!", "Spaceleap, stop"] {
+            #expect(Interruption().judge(words, over: reply, knowsVoice: true) == .yes && Interruption().judge(words, over: reply, whole: .unclear, knowsVoice: true) == .yes)
+            #expect(after(.stranger).judge(words, over: reply, knowsVoice: true) == .no && Interruption().judge(words, over: reply, whole: .stranger, knowsVoice: true) == .no)
+            #expect(Interruption().judge(words, over: "Say stop to end this.", knowsVoice: true) == .no)
         }
         // The user spoke, and then somebody else.
         var one = after(.sure)
