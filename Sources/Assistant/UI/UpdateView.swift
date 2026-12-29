@@ -41,6 +41,10 @@ struct UpdateView: View {
                     title("Installing \(release.version.description)")
                     ProgressView().controlSize(.small)
                     detail("\(Brand.name) reopens in a moment.")
+                case .waiting(let release):
+                    title("\(release.version.description) is ready")
+                    detail("\(Brand.name) reopens as soon as what it is doing is finished. Restarting now stops it.")
+                    buttons { Button("Restart Now") { updater.restartNow() }.keyboardShortcut(.defaultAction) }
                 case .failed(let problem):
                     title("That didn’t work")
                     detail(problem)
@@ -60,7 +64,7 @@ struct UpdateView: View {
 
     private var mood: Mood {
         switch updater.state {
-        case .checking, .downloading, .installing: .working
+        case .checking, .downloading, .installing, .waiting: .working
         case .current, .available: .happy
         case .failed: .sad
         case .idle: .idle

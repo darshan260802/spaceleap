@@ -22,6 +22,8 @@ struct UpdateSettings: Codable, Equatable {
         case available(Release)
         case downloading(Release, Double)
         case installing(Release)
+        /// In place, and about to restart once the running task is done.
+        case waiting(Release)
         case failed(String)
     }
 
@@ -31,8 +33,8 @@ struct UpdateSettings: Codable, Equatable {
     @ObservationIgnored var settings: () -> UpdateSettings = { UpdateSettings() }
     /// Shows the question whether to install.
     @ObservationIgnored var onFound: () -> Void = {}
-    /// False while a task runs or somebody is talking.
-    @ObservationIgnored var isQuiet: () -> Bool = { true }
+    @ObservationIgnored var activity: () -> Activity = { Activity() }
+    @ObservationIgnored private var restartsNow = false
     @ObservationIgnored private let feed: URL?
     @ObservationIgnored private let trusts: @Sendable (URL) -> Bool
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -72,7 +74,7 @@ struct UpdateSettings: Codable, Equatable {
     /// `byHand` shows the outcome whatever it is, and forgets that a version was skipped.
     func check(byHand: Bool) {
         switch state {
-        case .checking, .downloading, .installing: if byHand { onFound() }; return
+        case .checking, .downloading, .installing, .waiting: if byHand { onFound() }; return
         default: break
         }
         guard let feed, trusts(feed) else { state = .failed("This copy doesn’t update itself."); if byHand { onFound() }; return }
@@ -90,8 +92,12 @@ struct UpdateSettings: Codable, Equatable {
                 state = .available(release)
                 if byHand { return }
                 if settings().installs {
-                    while !isQuiet() { try await Task.sleep(for: .seconds(20)) }
-                    install()
+                    let began = ContinuousClock.now
+                    while !UpdateWait.mayRestart(activity(), byHand: false, waited: began.duration(to: .now)) {
+                        if UpdateWait.shouldAsk(byHand: false, waited: began.duration(to: .now)) { return onFound() }
+                        try await Task.sleep(for: .seconds(20))
+                    }
+                    install(byHand: false)
                 } else if settings().skipped != release.version.description { onFound() }
             } catch is CancellationError { state = .idle }
             // Nobody asked, so being offline is nothing to report.
@@ -99,9 +105,10 @@ struct UpdateSettings: Codable, Equatable {
         }
     }
 
-    func install() {
+    func install(byHand: Bool = true) {
         guard case .available(let release) = state else { return }
         state = .downloading(release, 0)
+        restartsNow = false
         work = Task {
             do {
                 let app = Bundle.main.bundleURL
@@ -110,8 +117,7 @@ struct UpdateSettings: Codable, Equatable {
                 defer { try? FileManager.default.removeItem(at: image.deletingLastPathComponent()) }
                 state = .installing(release)
                 try await Task.detached { try Self.replace(app, from: image, version: release.version) }.value
-                // The new version may already be in place, but a task is never cut short for it.
-                while !isQuiet() { try await Task.sleep(for: .seconds(2)) }
+                try await waitForTurn(release, byHand: byHand)
                 try? FileManager.default.removeItem(at: image.deletingLastPathComponent())
                 Self.reopen(app)
             } catch is CancellationError { state = .available(release) }
@@ -120,6 +126,24 @@ struct UpdateSettings: Codable, Equatable {
     }
 
     func cancel() { work?.cancel() }
+
+    /// Doesn't wait for the running task any longer.
+    func restartNow() { restartsNow = true }
+
+    /// The new version is in place by now. This always ends, or shows the user a button that ends it.
+    private func waitForTurn(_ release: Release, byHand: Bool) async throws {
+        let began = ContinuousClock.now
+        var hasAsked = false
+        while !restartsNow, !UpdateWait.mayRestart(activity(), byHand: byHand, waited: began.duration(to: .now)) {
+            if state != .waiting(release) { state = .waiting(release) }
+            if !hasAsked, UpdateWait.shouldAsk(byHand: byHand, waited: began.duration(to: .now)) {
+                hasAsked = true
+                onFound()
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        state = .installing(release)
+    }
 
     // MARK: Steps
 
@@ -220,6 +244,8 @@ struct UpdateSettings: Codable, Equatable {
         helper.executableURL = URL(filePath: "/bin/sh")
         helper.arguments = ["-c", "for i in $(seq 100); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.2; done; /usr/bin/open \"$2\"", "sh", "\(ProcessInfo.processInfo.processIdentifier)", app.path]
         try? helper.run()
+        // Quitting saves the memory and tidies up in browsers. If any of that gets stuck, the update must not. Off the main thread, which may be what is stuck.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { _exit(0) }
         // Not from in here: quitting waits for work on the main actor, and that can't start until this has returned.
         RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
     }

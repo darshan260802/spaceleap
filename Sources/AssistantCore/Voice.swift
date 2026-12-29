@@ -138,6 +138,39 @@ public struct SpokenRequest: Sendable, Equatable {
     public mutating func correct(to words: String) { text = words }
 }
 
+/// Parts of an unfinished request that wait to hear whether they were meant for it, in the order they were said.
+///
+/// Each may take seconds, and people go on talking. A part is never passed on before the ones said earlier, and none gets lost.
+public struct SpokenPieces<Piece: Sendable>: Sendable {
+    private var waiting: [(id: Int, piece: Piece, isMeant: Bool?)] = []
+    private var lastID = 0
+
+    public init() {}
+
+    public var isEmpty: Bool { waiting.isEmpty }
+
+    public mutating func add(_ piece: Piece) -> Int {
+        lastID += 1
+        waiting.append((lastID, piece, nil))
+        return lastID
+    }
+
+    /// Returns every part whose turn has come. None for a part that was cleared.
+    public mutating func settle(_ id: Int, isMeant: Bool) -> [(piece: Piece, isMeant: Bool)] {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return [] }
+        waiting[index].isMeant = isMeant
+        var ready: [(piece: Piece, isMeant: Bool)] = []
+        while let first = waiting.first, let isMeant = first.isMeant {
+            ready.append((first.piece, isMeant))
+            waiting.removeFirst()
+        }
+        return ready
+    }
+
+    /// The request is over. Answers that still come in change nothing.
+    public mutating func clear() { waiting = [] }
+}
+
 /// Small talk answered on the spot, without the model.
 public enum Greeting {
     private static let replies: [String: String] = [

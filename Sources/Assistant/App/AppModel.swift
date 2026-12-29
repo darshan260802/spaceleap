@@ -135,6 +135,8 @@ enum TestState: Equatable {
     @ObservationIgnored private var hasWokenRequest = false
     /// The recording of the request so far has other people in it, so it can't be read again as a whole.
     @ObservationIgnored private var isMixed = false
+    /// Further parts of the request the model is being asked about.
+    @ObservationIgnored private var pieces = SpokenPieces<(text: String, whole: String?)>()
     let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
@@ -201,7 +203,10 @@ enum TestState: Equatable {
         talkKey.watch(settings.voice.talkKey)
         waitForWakePhrase()
         updater.settings = { [weak self] in self?.settings.updates ?? UpdateSettings() }
-        updater.isQuiet = { [weak self] in self.map { $0.phase == .idle && !$0.isListening && $0.draft.isEmpty } ?? true }
+        updater.activity = { [weak self] in
+            guard let self else { return Activity() }
+            return Activity(isWorking: phase.isRunning, isTalking: talk != .none || !voice.words.isEmpty || isTalking, hasDraft: !draft.isEmpty)
+        }
         updater.start()
         Task {
             try? await Task.sleep(for: .seconds(2))
@@ -353,6 +358,7 @@ enum TestState: Equatable {
         let isKnown = !plans.isEmpty && plans.allSatisfy { $0.isEasyToRedo || !$0.isOpenEnded }
         actsAt = lastPause.since + .seconds(settings.voice.pace.wait(after: task, finished: lastPause.finished, isKnown: isKnown))
         run = Task {
+            if !pieces.isEmpty { await runner.hold("pieces") }
             if waits {
                 await runner.hold("pause")
                 confirmPause()
@@ -461,6 +467,7 @@ enum TestState: Equatable {
         clearDrawings(true)
         pauseCheck?.cancel()
         guard phase.isRunning else { return }
+        pieces.clear()
         remember("stopped by the user")
         forgetReplay()
         run?.cancel()
@@ -498,6 +505,7 @@ enum TestState: Equatable {
 
     private func finish(_ outcome: Outcome, _ id: Int) {
         guard id == runID else { return }
+        pieces.clear()
         cleanUp()
         finishedAt = .now
         let word = switch outcome { case .done: "done"; case .failed: "failed"; case .stopped: "cut off"; case .overheard: "not meant for it" }
@@ -910,7 +918,10 @@ enum TestState: Equatable {
         if case .confirming(let reason) = phase { step = reason }
         let intent = VoiceIntent.read(text, in: situation, step: step)
         // Spaceleap's own voice may leak into the microphone, so only Stop counts while it talks.
-        if speaker.isSpeaking, intent != .stop { return }
+        if speaker.isSpeaking, intent != .stop {
+            guard case .say = intent, SpeakerCheck.countsOverReply(verdict, knowsVoice: knowsVoice) else { return }
+            speaker.stop()
+        }
         if voice.isWoken, intent != .ignore {
             hasWokenRequest = true
             // Not before these words have been dealt with.
@@ -950,7 +961,9 @@ enum TestState: Equatable {
         var isAnswer = false
         if case .asking = phase { isAnswer = true }
         let isOpen = phase.isRunning && spoken.isOpen
-        let verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty)
+        var verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty)
+        // "He wants it before lunch" sounds like talk, but in the middle of the user's own request it may well belong to it.
+        if isOpen, verdict == .no, knowsVoice, words.verdict == .sure || words.verdict == .user { verdict = .unsure }
         func pass(certain: Bool) { deliver(request, isSpoken: true, isCertain: certain, whole: isMixed ? nil : words.whole) }
         switch verdict {
         case .no where !isAnswer || request.split(separator: " ").count > 3:
@@ -958,17 +971,21 @@ enum TestState: Equatable {
             isMixed = true
             if !phase.isRunning { letPass(request) }
         case .unsure where isAnswer: pass(certain: false)
-        case .unsure where isWorking || isOpen:
+        case .unsure where isOpen:
+            let id = add(request, words)
+            // The rest of an unfinished sentence is more likely than not.
+            Task { settle(id, isMeant: await isMeant(request, task: spoken.text) ?? true) }
+        // Not ahead of what was said before it.
+        case .yes where isOpen && !pieces.isEmpty: settle(add(request, words), isMeant: true)
+        case .unsure where isWorking:
             // The work goes on while the model decides. Only words meant for it may change the task.
-            let id = runID, runner = runner
-            if isOpen { Task { await runner?.hold("meant") } }
+            let id = runID
             Task {
-                // The rest of an unfinished sentence is more likely than not. While it works, a correction can be said again.
-                let isMeant = await isMeant(request, task: spoken.text) ?? isOpen
+                // A correction can be said again.
+                let isMeant = await isMeant(request, task: spoken.text) ?? false
                 if id == runID, phase.isRunning {
-                    if isMeant { deliver(request, isSpoken: true, isCertain: false, whole: isOpen && !isMixed ? words.whole : nil) } else { isMixed = true }
+                    if isMeant { deliver(request, isSpoken: true, isCertain: false) } else { isMixed = true }
                 }
-                await runner?.release("meant")
             }
         case .unsure:
             // Reading the screen and thinking start now, and acting waits for the answer.
@@ -983,6 +1000,25 @@ enum TestState: Equatable {
             }
         default: pass(certain: verdict == .yes)
         }
+    }
+
+    /// Whether other voices are told apart from the user's.
+    private var knowsVoice: Bool { settings.voice.onlyMe && voiceProfile != nil }
+
+    /// Nothing is done until it is known whether these words belong to the request.
+    private func add(_ request: String, _ words: SpokenWords) -> Int {
+        let runner = runner
+        Task { await runner?.hold("pieces") }
+        return pieces.add((request, words.whole))
+    }
+
+    private func settle(_ id: Int, isMeant: Bool) {
+        for (piece, isMeant) in pieces.settle(id, isMeant: isMeant) where phase.isRunning {
+            if isMeant { deliver(piece.text, isSpoken: true, isCertain: false, whole: isMixed ? nil : piece.whole) } else { isMixed = true }
+        }
+        guard pieces.isEmpty else { return }
+        let runner = runner
+        Task { await runner?.release("pieces") }
     }
 
     /// Whether the model thinks the words were meant for Spaceleap. Nil when it gave no answer in time.
@@ -1008,6 +1044,7 @@ enum TestState: Equatable {
     /// Drops a request that turned out to be talk between people. Nothing had been done for it yet.
     private func withdraw(_ words: String) {
         abandonRun()
+        pieces.clear()
         takeover?.cancel()
         spoken = SpokenRequest()
         phase = .idle
