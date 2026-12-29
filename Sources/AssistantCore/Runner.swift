@@ -749,8 +749,11 @@ public actor TaskRunner {
     }
 
     /// "I can't play that copyrighted song", with the play button on the screen.
-    private func isRefusal(_ text: String) -> Bool {
-        let plain = text.lowercased().replacingOccurrences(of: "’", with: "'")
+    private func isRefusal(_ text: String) -> Bool { Self.isRefusal(text) }
+
+    static func isRefusal(_ text: String) -> Bool {
+        // Replies that are read aloud may begin with a feeling: "Oh no, I can't open that."
+        let plain = text.lowercased().replacingOccurrences(of: "’", with: "'").replacing(/^(?:(?:oh no|oh|aww?|ah|hmm+|ugh|well)\b[\s,.!…]*)+/, with: "")
         return ["i can't", "i cannot", "i can not", "i won't", "i'm unable", "i am unable", "i'm not able", "i'm sorry", "sorry,", "unable to"].contains { plain.hasPrefix($0) }
     }
 

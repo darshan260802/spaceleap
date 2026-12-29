@@ -6,6 +6,8 @@ import SwiftUI
 if CommandLine.arguments.dropFirst().first == DrawingProcess.argument { DrawingProcess.serve() }
 // Another one that only holds the speech model.
 if CommandLine.arguments.dropFirst().first == TranscriberProcess.argument { TranscriberProcess.serve() }
+// And one that only holds the voice for replies.
+if CommandLine.arguments.dropFirst().first == SpeechProcess.argument { SpeechProcess.serve() }
 if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument { TranscriberProcess.serveNames() }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -55,6 +57,8 @@ if CommandLine.arguments.dropFirst().first == TranscriberProcess.namesArgument {
         makeMenus()
         model.start()
         if !model.settings.hasFinishedWelcome { showWelcome() }
+        // Test builds open where there is something to test.
+        else if let page = (Bundle.main.infoDictionary?["OpensSettingsPage"] as? String).flatMap(SettingsPage.init) { showSettings(page) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

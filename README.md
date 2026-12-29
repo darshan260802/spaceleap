@@ -29,6 +29,7 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
 - **Paints in your drawing app.** With one open, on the Mac or in the browser, it uses that app's own brush on your canvas, stroke by stroke.
 - **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore other people.
+- **Answers out loud**, if you like. Choose from 27 natural voices, young to middle-aged, American and British, all made on your Mac.
 - **Opens hands-free.** Choose a phrase such as "Hey buddy", or hold right ⌘ to talk from any app.
 - **Gives you time to think.** It hears from your words and your tone whether you have finished a sentence.
 - **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
@@ -174,6 +175,17 @@ another app's files.
   region is India, or if Hindi or Gujarati is one of its languages.
 - The model for speech is separate from the [AI model](#choose-a-model) that carries out your requests.
 
+## Choose how it sounds
+
+Turn on **Speak replies** under **Settings > Voice**. Replies are spoken while the microphone is on.
+
+- **Natural** voices need one free download of 153 MB. After that they work offline, and your replies are never uploaded. Until then, Apple's voice speaks.
+- Pick female or male, then young, adult or middle-aged, then a voice, and press **Play** to hear it. The age is how the voice's maker describes
+  its sound. **Speed** goes from 0.8 to 1.3.
+- The first time, the voice can take up to a minute to get ready.
+- With replies spoken, your AI model is asked to write them the way people talk, with a little feeling. The voice follows the words; there is no switch for a mood.
+- Natural voices speak **English** only. Other languages use the best Apple voice on your Mac.
+
 ## Privacy
 
 There is no Spaceleap server, no account and no analytics.
@@ -270,4 +282,4 @@ Spaceleap is available under the [MIT licence](LICENSE).
 
 It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`), the CAM++ voice model from 3D-Speaker
 (Apache License 2.0), Silero VAD and transcribe.cpp (MIT), Smart Turn (BSD 2-Clause, all in `Resources/Voice`), and potion-base-8M (MIT, in `Resources/Memory`). The optional speech model is Cohere Transcribe 2
-(Apache License 2.0), downloaded from Hugging Face. Spaceleap is not affiliated with Apple, OpenAI, Anthropic or Cohere.
+(Apache License 2.0), downloaded from Hugging Face. The natural voices are Phonon by Gradium, run with FluidAudio (both Apache License 2.0). Spaceleap is not affiliated with Apple, OpenAI, Anthropic, Cohere, Gradium or Fluid Inference.

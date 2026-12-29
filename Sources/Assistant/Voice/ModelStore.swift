@@ -154,7 +154,7 @@ import Observation
 }
 
 /// One connection that adds to a partly downloaded file.
-private final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // Used only on the session's own queue, which runs one call at a time.
     private let file: FileHandle
     private let total: Int64

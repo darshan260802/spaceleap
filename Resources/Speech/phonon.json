@@ -1,0 +1,232 @@
+{
+ "source": "FluidInference/pocket-tts-coreml",
+ "revision": "c2e998e269e4d4b51f74061faddb8450cd8f9a9a",
+ "folder": "phonon/phonon-31m-en",
+ "files": [
+  {
+   "path": "LICENSE",
+   "bytes": 11357,
+   "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  {
+   "path": "arch.json",
+   "bytes": 811,
+   "sha256": "15f402005db3f2cf2274cfa6173c3661ee906111b2a7722d967af30e188e32d8"
+  },
+  {
+   "path": "constants_bin/bos_emb.bin",
+   "bytes": 128,
+   "sha256": "1010476e005ac8b08a2fb3d73d853327148d818ec09e4df99611840233081fac"
+  },
+  {
+   "path": "constants_bin/default.safetensors",
+   "bytes": 3073840,
+   "sha256": "97e27eac43ac5b9e789db9a4789e2d1c80205bee59db9f51161309b53a3cc5eb"
+  },
+  {
+   "path": "constants_bin/en_gb_Maeve.safetensors",
+   "bytes": 3073840,
+   "sha256": "7b425930d4fff6d9592e6d52ddde901777acd172e5f3515a80cd8aa61262603b"
+  },
+  {
+   "path": "constants_bin/en_us_Easton.safetensors",
+   "bytes": 3073840,
+   "sha256": "9bf671faf8d513bf30ef40118709182061130581aec6afa31f3ea6706f61e748"
+  },
+  {
+   "path": "constants_bin/en_us_Zoey.safetensors",
+   "bytes": 3073840,
+   "sha256": "4a51147a22b68b377b2dddcdb1e0b9a0985208eb4534da004ba3ae3f2f7b2856"
+  },
+  {
+   "path": "constants_bin/input_bias.bin",
+   "bytes": 2048,
+   "sha256": "413a43837805c4c2aecb37743799c7773b21a7decd9edd5d3c065600846a3871"
+  },
+  {
+   "path": "constants_bin/speaker_proj_weight.bin",
+   "bytes": 1048576,
+   "sha256": "0f5d6b5433ce622fcb9b93885c5cab82ba1537ef6cea60de56a811f2b6f1c79c"
+  },
+  {
+   "path": "constants_bin/text_embed_table.bin",
+   "bytes": 8194048,
+   "sha256": "4a41cf481b98ddad78ec6f50dda7eca2a5033ea75cd1fa54d7381231d65818e7"
+  },
+  {
+   "path": "constants_bin/tokenizer.model",
+   "bytes": 65045,
+   "sha256": "82e4572006d64d483317074c22c368e87779640b6f3a9dcd07b7caae32b030ce"
+  },
+  {
+   "path": "mimi_decoder.mlmodelc/analytics/coremldata.bin",
+   "bytes": 243,
+   "sha256": "12f9e3aea28056a789b9a35c7ffcb6eeb53a607d8358998c1d25a41fdc49ee17"
+  },
+  {
+   "path": "mimi_decoder.mlmodelc/coremldata.bin",
+   "bytes": 1852,
+   "sha256": "89525846d461c4dbc7a593c9719bfee18a7284b8d11f464d8860f37199dc875a"
+  },
+  {
+   "path": "mimi_decoder.mlmodelc/model.mil",
+   "bytes": 95070,
+   "sha256": "f6ca7ee07fe0cacb6fea7558a1f5c8b10ed80e8e94f965585946326f731db830"
+  },
+  {
+   "path": "mimi_decoder.mlmodelc/weights/weight.bin",
+   "bytes": 44897216,
+   "sha256": "fc998dd13becc51a05e74b2f7efd4bc0f05defafdc6baefe0a424ee6f7427e5a"
+  },
+  {
+   "path": "pocket_state.json",
+   "bytes": 2918,
+   "sha256": "9675b15fd9d221ea935df8f9ed60698735e14a5855693c65de2a125efab3b62c"
+  },
+  {
+   "path": "pocket_state.mlmodelc/analytics/coremldata.bin",
+   "bytes": 243,
+   "sha256": "931c1ec027815fbcfd55c4757a3d21c3c46ad12586a366ec24b16ed64e8439ef"
+  },
+  {
+   "path": "pocket_state.mlmodelc/coremldata.bin",
+   "bytes": 4771,
+   "sha256": "10091f1e21e7be6ad7be9f7509697b8ff075cdce3806f2eef3f582f5d45556c2"
+  },
+  {
+   "path": "pocket_state.mlmodelc/model.mil",
+   "bytes": 744313,
+   "sha256": "70df3c50476ba5c9526bfc3e5a9f8a2d2912652bb8d4a41f91904f45a1d23070"
+  },
+  {
+   "path": "pocket_state.mlmodelc/weights/weight.bin",
+   "bytes": 79068864,
+   "sha256": "cbe7fe8d1843021a9ad2995fda682ef85f949290ef65a58b8976b2c2e2a64502"
+  },
+  {
+   "path": "voices/en_gb_Alfie.safetensors",
+   "bytes": 256208,
+   "sha256": "928da5fe853e548488b72e4b021f00235612b5ca2b47facbf2bd0b489a2b955c"
+  },
+  {
+   "path": "voices/en_gb_Bryony.safetensors",
+   "bytes": 256208,
+   "sha256": "c629fa40c4f9e467769fe5762e4957d40e135b64026bd1df1e89bd9e55b951ff"
+  },
+  {
+   "path": "voices/en_gb_Edwin.safetensors",
+   "bytes": 256208,
+   "sha256": "46c12febb46f0d21db6ab48842a6bad20440c5670f4f914129c432edc0712bac"
+  },
+  {
+   "path": "voices/en_gb_Elodie-Rose.safetensors",
+   "bytes": 256208,
+   "sha256": "b55f81a8f4bebba232e9c324126f87253789bbd12608970e0eb837c469e3940a"
+  },
+  {
+   "path": "voices/en_gb_Freya.safetensors",
+   "bytes": 256208,
+   "sha256": "09609a149e2e6331b6ddc75168441e9bea013ad277c17dc8d01806afe7526e03"
+  },
+  {
+   "path": "voices/en_gb_Hugh.safetensors",
+   "bytes": 256208,
+   "sha256": "7ce9388b0e5122009280be57d0ce0a46151e92e1a1ec927f88e386b9e6d402a0"
+  },
+  {
+   "path": "voices/en_gb_Imogen.safetensors",
+   "bytes": 256208,
+   "sha256": "b464982a70d2991318db971173e2f5c3fffb7d2bd11730be256eb3b434d88e2c"
+  },
+  {
+   "path": "voices/en_gb_Lottie.safetensors",
+   "bytes": 256208,
+   "sha256": "4f32bd8a11f8499c8abb333278c799a1c2370e1899c07a9caed07e33322d1233"
+  },
+  {
+   "path": "voices/en_gb_Maeve.safetensors",
+   "bytes": 256208,
+   "sha256": "be1231af76129234ff1aa8b7d03531e2c1410d6599eb085c0e9bc7335bd79eb4"
+  },
+  {
+   "path": "voices/en_gb_Pippa.safetensors",
+   "bytes": 256208,
+   "sha256": "d9dc45f9ebb4b4f702244ff10910929b86d9304f5fb815572355ee815a8e6954"
+  },
+  {
+   "path": "voices/en_gb_Spencer.safetensors",
+   "bytes": 256208,
+   "sha256": "44814129100cc56a90ee76c220c2565e3f6ddece97689c7a8eee3692aaaed900"
+  },
+  {
+   "path": "voices/en_gb_Teddy.safetensors",
+   "bytes": 256208,
+   "sha256": "6cca4e57bb4ebf644be9293bcabacb6f170ac9a7f092ada6567c5931d31db841"
+  },
+  {
+   "path": "voices/en_gb_Toby.safetensors",
+   "bytes": 256208,
+   "sha256": "ff348465a91e0e0895df388746463a195d1c7482b82f04b2451650bd54597ca7"
+  },
+  {
+   "path": "voices/en_us_Delia.safetensors",
+   "bytes": 256208,
+   "sha256": "896122da57b3e7f83886f1c009b9b537cbf63c04e4cc592d72dd935622c3cb77"
+  },
+  {
+   "path": "voices/en_us_Easton.safetensors",
+   "bytes": 256208,
+   "sha256": "3fb875c9b120b314d7dac804812aeaf50f5d0c6e3a8be798951b792483078cd1"
+  },
+  {
+   "path": "voices/en_us_Everly.safetensors",
+   "bytes": 256208,
+   "sha256": "64c37adead347b6b4c5acfc3e5883341bcdcd94538a146e521a1f9ec0fad1d6b"
+  },
+  {
+   "path": "voices/en_us_Hadley.safetensors",
+   "bytes": 256208,
+   "sha256": "4c5e11a691dfe73d6dc307cf83cfb00df8c866cbdbf4e128561adddfbdd0820d"
+  },
+  {
+   "path": "voices/en_us_Harper.safetensors",
+   "bytes": 256208,
+   "sha256": "44bbecc069b7c1872ba548ceddde8064ff674feed9989313191449fce72d2a08"
+  },
+  {
+   "path": "voices/en_us_Juniper.safetensors",
+   "bytes": 256208,
+   "sha256": "c79e69a6f8228c6e31dd5ae9e573a79ab23abfc0d9140f62e57e123f10a41822"
+  },
+  {
+   "path": "voices/en_us_Micah.safetensors",
+   "bytes": 256208,
+   "sha256": "b32ba16219f3908461dcdeddd2aa9bf4e85a46fa165065b30a6e022476231684"
+  },
+  {
+   "path": "voices/en_us_Miles.safetensors",
+   "bytes": 256208,
+   "sha256": "eb0e61e9354e1fa7c1647530ff0c5ce4ea6f96fa65729594e443765208fe761e"
+  },
+  {
+   "path": "voices/en_us_Preston.safetensors",
+   "bytes": 256208,
+   "sha256": "e3448287e6555990069383a6e0bc3f3a27baa6be69b30e28844d6d569f3239c4"
+  },
+  {
+   "path": "voices/en_us_Russell.safetensors",
+   "bytes": 256208,
+   "sha256": "4f87038dbd52f1304be60288769c422d4335b78f14af6342341a4824e4e06231"
+  },
+  {
+   "path": "voices/en_us_Trevor.safetensors",
+   "bytes": 256208,
+   "sha256": "831bd36e9bda1a0471cb02ae281aefdcec403ba5e5abf73f0c240304c2e7a722"
+  },
+  {
+   "path": "voices/en_us_Zoey.safetensors",
+   "bytes": 256208,
+   "sha256": "d867f9f751360f32540c0cfb32055f95b607e51f1b023b429edd739de2ad04ef"
+  }
+ ]
+}

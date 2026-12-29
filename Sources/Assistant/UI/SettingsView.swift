@@ -397,9 +397,10 @@ private struct VoicePage: View {
                 Text("Same as this Mac").tag("")
                 ForEach(languages, id: \.identifier) { Text(SpeechEngine.name(of: $0)).tag($0.identifier) }
             }
-            Toggle("Speak replies", isOn: $model.settings.voice.speaksReplies).tint(Theme.track)
         } footer: { Note("Speech is turned into text on this Mac. The microphone turns off after 45 seconds of quiet when nothing is running.") }
         .task { languages = await SpeechEngine.languages() }
+
+        ReplySection(model: model)
 
         WakeSection(model: model)
 

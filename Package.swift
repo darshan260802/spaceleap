@@ -4,6 +4,10 @@ import PackageDescription
 let package = Package(
     name: "Spaceleap",
     platforms: [.macOS(.v26)],
+    dependencies: [
+        // Runs the natural reply voices. Only its speech part is built.
+        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.8", traits: ["TTS"]),
+    ],
     targets: [
         .target(name: "AssistantCore"),
         // transcribe.cpp, which runs the speech models. The checksum pins this exact build.
@@ -14,7 +18,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Assistant",
-            dependencies: ["AssistantCore", "CTranscribe"],
+            dependencies: ["AssistantCore", "CTranscribe", .product(name: "FluidAudio", package: "FluidAudio")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "AssistantCoreTests", dependencies: ["AssistantCore"]),

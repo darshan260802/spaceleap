@@ -243,18 +243,3 @@ enum ListeningState: Equatable {
 
 /// Which engine a signal comes from. One that is resting has nothing to say any more.
 @MainActor private final class SignalSource { weak var engine: SpeechEngine? }
-
-/// Optional spoken replies.
-@MainActor final class Speaker {
-    private let synthesizer = AVSpeechSynthesizer()
-    var isSpeaking: Bool { synthesizer.isSpeaking }
-
-    func say(_ text: String, locale: Locale) {
-        synthesizer.stopSpeaking(at: .immediate)
-        let speech = AVSpeechUtterance(string: text)
-        speech.voice = AVSpeechSynthesisVoice(language: locale.identifier(.bcp47))
-        synthesizer.speak(speech)
-    }
-
-    func stop() { synthesizer.stopSpeaking(at: .immediate) }
-}

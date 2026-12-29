@@ -133,7 +133,7 @@ enum TestState: Equatable {
     @ObservationIgnored private var hasWokenRequest = false
     /// The recording of the request so far has other people in it, so it can't be read again as a whole.
     @ObservationIgnored private var isMixed = false
-    @ObservationIgnored private let speaker = Speaker()
+    let speaker = Speaker()
     @ObservationIgnored private var earlier: [(entry: JournalEntry, time: Date)] = []
     @ObservationIgnored private var currentTask = ""
     /// What was done for the request that just ended.
@@ -399,7 +399,7 @@ enum TestState: Equatable {
 
     /// What is remembered is filled in by the runner, once it knows that the model is needed.
     private func prompt(isHeard: Bool) -> PromptBuilder {
-        PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, own: ownSettings,
+        PromptBuilder(customInstructions: settings.customInstructions, coordinates: settings.coordinates, isHeard: isHeard, isSpoken: settings.voice.speaksReplies, own: ownSettings,
                       notes: settings.remembers ? Notes() : nil)
     }
 
@@ -580,6 +580,7 @@ enum TestState: Equatable {
         knownNames = Set((names + SoundAlike.sites).flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) })
         speechModels.refresh()
         prepareSpeechModel()
+        if settings.voice.speaksReplies { speaker.prepare(settings.voice.reply, locale: settings.voice.locale) }
         var setup = setup(names, forKey: talk == .held)
         if open != nil { setup.wakePhrases = settings.voice.wakePhrases }
         voice.start(setup, with: open)
@@ -1053,7 +1054,7 @@ enum TestState: Equatable {
     func speak(_ label: String) { if !label.isEmpty { reply(label) } }
 
     private func reply(_ text: String) {
-        if settings.voice.speaksReplies, isListening { speaker.say(text, locale: settings.voice.locale) }
+        if settings.voice.speaksReplies, isListening { speaker.say(text, settings.voice.reply, locale: settings.voice.locale) }
     }
 
     private func restSoon() {

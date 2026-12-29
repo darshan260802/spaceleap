@@ -33,14 +33,17 @@ public struct PromptBuilder: Sendable {
     public var coordinates: CoordinateSpace
     /// The microphone also hears people who aren't talking to Spaceleap.
     public var isHeard: Bool
+    /// Replies are read aloud.
+    public var isSpoken: Bool
     public var own: OwnSettings
     /// What is remembered and fits the task. Nil while the memory is switched off.
     public var notes: Notes?
 
-    public init(customInstructions: String = "", coordinates: CoordinateSpace = .pixels, isHeard: Bool = false, own: OwnSettings = OwnSettings(), notes: Notes? = nil) {
+    public init(customInstructions: String = "", coordinates: CoordinateSpace = .pixels, isHeard: Bool = false, isSpoken: Bool = false, own: OwnSettings = OwnSettings(), notes: Notes? = nil) {
         self.own = own
         self.notes = notes
         self.isHeard = isHeard
+        self.isSpoken = isSpoken
         self.customInstructions = customInstructions
         self.coordinates = coordinates
     }
@@ -123,12 +126,21 @@ public struct PromptBuilder: Sendable {
         - Requests are usually spoken. Names of apps, sites and people are often written down as ordinary words that sound the same, so when words make no sense, think of the name they sound like. Act on what was clearly meant.
         - Never handle passwords or codes. Ask the user to enter them.
         """
+        if isSpoken { text += "\n\n" + Self.aloud }
         // Only what never changes goes in here. What is remembered goes with the task.
         if notes != nil { text += "\n\n" + Self.memory }
         let custom = customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { text += "\n\nThe user's standing preferences:\n\(custom)" }
         return text
     }
+
+    private static let aloud = """
+        The texts of answer, done, ask and fail are read aloud by a lively voice, which takes its feeling from your words and punctuation:
+        - Write them the way a warm, cheerful friend talks: one to three short sentences, with contractions, and commas where one would breathe.
+        - Let the feeling fit what happened. Glad when something worked out: "Yes! Your table is booked for eight." Sorry when it didn't: "Oh no... that show just sold out." Plain facts and small steps stay calm and simple: "It's ten past four."
+        - Keep it light, and vary how you begin. Never sound cheerful about bad news, and never add or change a fact to sound livelier.
+        - No emoji, markdown, stage directions or written laughter.
+        """
 
     private static let memory = """
         Your memory lasts from one task to the next. Its commands go before done or answer in the same reply, and don't count as doing the task:

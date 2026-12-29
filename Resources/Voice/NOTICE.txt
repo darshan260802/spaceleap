@@ -16,6 +16,12 @@ SmartTurn.gguf
 Frameworks/CTranscribe.framework
   transcribe.cpp 0.6.0 (handy-computer/transcribe.cpp), MIT License, with ggml and miniz (MIT). See LICENSE-Speech.txt.
 
+FluidAudio 0.18.8 (Fluid Inference), Apache License 2.0, part of the app. See Speech/LICENSE-Phonon.txt for the licence text.
+
 Not included, downloaded only if chosen in Settings
+  Phonon 31m English and its voices (Gradium, building on Pocket TTS and Mimi by Kyutai), Apache License 2.0, converted by
+  Fluid Inference. The voices Marlowe and Brooklyn in Speech/voices are part of the app, converted by Spaceleap from
+  huggingface.co/gradium/phonon-voices, revision 6eb682034a8b7ddf8b0cc14664975b93f1bcb403. The rest:
+  huggingface.co/FluidInference/pocket-tts-coreml, revision c2e998e269e4d4b51f74061faddb8450cd8f9a9a.
   Cohere Transcribe 2 (Cohere Labs), Apache License 2.0, converted by the transcribe.cpp authors:
   huggingface.co/handy-computer/cohere-transcribe-2.0-gguf, revision c5ee570b152bafdede71a08da15a10526d889209.
