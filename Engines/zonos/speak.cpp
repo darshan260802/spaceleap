@@ -139,6 +139,18 @@ std::optional<int> with_company(const zonos3_tokenizer & tok, const std::string 
     return (int) before.size() + 1;
 }
 
+// Whether nothing is heard in the moment that begins with this row, judged as its makers do.
+bool is_silent(const std::vector<std::vector<int32_t>> & stream, int moment) {
+    const auto & rules = zonos3_short::registry();
+    int64_t score = 0;
+    for (int k = 0; k < rules.n_codebooks; ++k) {
+        const int32_t code = stream[moment + k][k];
+        if (code < 0 || code >= rules.codebook_size) return false;
+        score += rules.weights[(size_t) k * rules.codebook_size + code];
+    }
+    return score > rules.threshold;
+}
+
 // Writes speech for a prompt row by row, and watches which word is being read. Where words are skipped, repeated or made up it goes back and tries again.
 // `on_rows` gets every row that is final.
 bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3_prompt & prompt, const zonos3_laci::LaciHeads & heads,
@@ -164,6 +176,7 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
     params.n_codebooks = books;
     params.condition_values = std::vector<int>(prompt.cond.buckets.begin(), prompt.cond.buckets.end());
     params.short_text = company;
+    const int delay = params.cfg.stop_boost_delay;
     zonos3_laci::LaciSession session(std::move(params));
     zonos3_laci::ProbeControl probe;
     probe.text_len = length;
@@ -181,6 +194,9 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
     int limit = longest;
     if (!zonos3_batch_slot_prefill(state, 0, ids.data(), prompt.n_rows, prompt.cond, logits.data())) return false;
     bool has_reading = false;
+    // Where the whole text had been read. A quarter of a second of silence after that is the end: the voice sometimes goes on with a word of its own.
+    constexpr int hush = 4;
+    int read = -1;
     for (;;) {
         if (has_reading) {
             session.on_step(probe, slot.step, slot.readout.argmax, (double) slot.readout.centroid);
@@ -193,14 +209,26 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
         if (slot.eos_frame >= 0) over = std::max(0, slot.eos_frame - session.attempt_start());
         session.append(slot.next_ids, over);
         if (probe.stop) slot.done = true;
+        const int count = (int) session.stream().size(), last = count - books;
+        if (read < 0 && !company && session.stop_boost() > 0) read = count - delay;
+        if (read >= 0 && last - hush + 1 >= read) {
+            int quiet = 0;
+            while (quiet < hush && is_silent(session.stream(), last - quiet)) ++quiet;
+            if (quiet == hush) {
+                end = last - hush + 3;
+                hand_over(session.drain(true));
+                return true;
+            }
+        }
         if (!slot.done) {
             if (!hand_over(session.drain())) return true;
         } else {
             const auto again = session.finish_attempt();
             if (!again) {
-                const bool goes_on = hand_over(session.drain(true));
+                // Known before the last rows are handed over, so that none after the end are played.
                 end = session.end() && session.end()->second ? *session.end()->second : -1;
-                return goes_on || true;
+                hand_over(session.drain(true));
+                return true;
             }
             const auto & stream = session.stream();
             ids.resize((size_t) base * wide);
@@ -216,6 +244,7 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
             look(session.probe_mask());
             probe.mask.reset();
             probe.stop = has_reading = false;
+            read = -1;
             limit = again->max_tokens;
             dice = sampler((uint32_t) again->seed.value_or(seed));
             for (int row = prompt.prefill_frames; row < again->n_rows; ++row) dice->accept(std::vector<int>(stream[row].begin(), stream[row].begin() + books));
@@ -311,7 +340,9 @@ int main(int argc, char ** argv) {
         if (!zonos3_build_prompt(model, text, options, prompt)) return false;
 
         const int books = (int) model.hp.n_codebooks, lead = prompt.prefill_frames, size = zac_samples_per_frame(decoder);
-        std::vector<int32_t> codes;
+        // Begins with the silence the prompt ends in, as `lead` and the place of the end count from there. Without it, 0.2 s made after the end is heard
+        // as a glitch, and 0.2 s of the beginning is lost.
+        std::vector<int32_t> codes = zonos3_prefill_codes(model, prompt);
         zac_stream stream;
         Resampler resampler;
         Edges edges;
@@ -328,11 +359,14 @@ int main(int argc, char ** argv) {
             if (!is_silent && !ready.empty() && is_wanted()) answer(order.id, sound, ready.data(), ready.size());
             audio.clear();
         };
+        int eos = -1;
+        // Only moments whose sound is complete and that come before the end. Any others are heard as a crackle.
+        auto playable = [&](int rows) { const int complete = rows - (books - 1); return eos >= 0 ? std::min(eos, complete) : complete; };
         // The codebooks of a moment arrive one row after another, so the last rows can't be heard yet. The first sound comes after a third of a second
         // of speech, and then half a second at a time, which leaves the graphics chip time to get ahead.
         auto on_row = [&](const std::vector<int32_t> & row) {
             codes.insert(codes.end(), row.begin(), row.begin() + books);
-            const int rows = (int) codes.size() / books, whole = rows - (books - 1);
+            const int rows = (int) codes.size() / books, whole = playable(rows);
             if (whole - stream.n_done >= (stream.n_done <= lead ? lead + 5 : 8)) {
                 std::vector<float> audio;
                 is_fine = zac_stream_decode(decoder, stream, codes.data(), rows, whole, audio);
@@ -345,13 +379,11 @@ int main(int argc, char ** argv) {
         // For trying others.
         if (const char * other = getenv("ZONOS_SEED")) seed = (uint32_t) atoi(other);
         if (const char * other = getenv("ZONOS_WARMTH")) warmth = (float) atof(other);
-        int eos = -1;
         // Nobody needs more than 12 bytes of text for a moment of speech, so a voice that runs away is stopped.
         const int longest = std::min(1800, 90 + (int) (text.size() * 15 / 8));
         if (!generate(model, state, prompt, readers[language], company, seed, longest, eos, on_row)) return false;
         if (!is_wanted()) return true;
-        // Only moments whose sound is complete. The last rows belong to moments that were never finished, and are heard as a crackle.
-        const int rows = (int) codes.size() / books, complete = rows - (books - 1), whole = eos >= 0 ? std::min(eos, complete) : complete;
+        const int rows = (int) codes.size() / books, whole = playable(rows);
         std::vector<float> audio;
         if (whole > stream.n_done) is_fine = is_fine && zac_stream_decode(decoder, stream, codes.data(), rows, whole, audio);
         is_fine = is_fine && zac_stream_flush(decoder, stream, audio);

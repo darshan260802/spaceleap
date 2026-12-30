@@ -1,4 +1,4 @@
-# Spoken replies in other languages, and being heard in them (2026-12-30, released in 1.14.0, smoothed in 1.14.1)
+# Spoken replies in other languages, and being heard in them (2026-12-30, released in 1.14.0, smoothed in 1.14.1, clean endings in 1.14.2)
 
 ## Asked for
 Natural voices for as many languages as feasible, at least Hindi and Gujarati; the user's language detected, answered in its own script; never flat or robotic; as close to the
@@ -15,6 +15,10 @@ English voice (Phonon, unchanged) as possible. The user checks on the released a
 ## Mistakes to avoid
 - 1.14.0 crackled between phrases and "a ghost spoke": (1) the last rows belong to moments whose ten codebooks never arrived, and playing them is a crackle: stop at rows - 9; (2) a reply
   cut by mood with steering changed its tone at every cut. Check a change with the makers' whole decode (`zac_decode`), sample by sample, and that sound never arrives late.
+- 1.14.1 still made a glitch at the very end of a reply, in 78 of 96 test clips. Three causes, all in speak.cpp: (1) `codes` must begin with `zonos3_prefill_codes`, because `lead` and the
+  end count from there; without it 0.2 s after the end was played and 0.2 s of the beginning dropped; (2) the end must be known before the last rows are handed over; (3) the voice sometimes
+  adds a word of its own after the text has been read, so four silent moments after that are the end. Look at the level of the last 0.3 s of many clips (silence, then sound again = wrong);
+  check words with Apple's hi_IN SpeechTranscriber. Phonon, Supertonic and the small Indian voices were measured too and end cleanly.
 - One to three words make ZONOS babble for seconds. Never bypass `with_company` and the reading tracker (LACI) in speak.cpp. Test short replies with several seeds (ZONOS_SEED).
   It needs `backbone-ptq-edit.gguf`: the plain one lacks the pause marker. Digits must be written out first (`IndicText.numbers`).
 - All vowel signs were once lost for hi, gu and or, because "c:ા" was cut by `Character`. Take Indic text apart by `unicodeScalars`. Tests use the real alphabets (Fixtures).
