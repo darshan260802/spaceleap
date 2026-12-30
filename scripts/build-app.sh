@@ -38,12 +38,31 @@ rm -rf "$ENGINE/Headers" "$ENGINE/Modules" "$ENGINE/Versions/A/Headers" "$ENGINE
 if lipo -archs "$ENGINE/Versions/A/CTranscribe" | grep -q ' '; then
     lipo "$ENGINE/Versions/A/CTranscribe" -thin "$(uname -m)" -output "$ENGINE/Versions/A/CTranscribe"
 fi
+# ONNX Runtime, for the voices of Indian languages. Its version is fixed on purpose: newer builds for the Mac send usage data to Microsoft.
+ONNX="onnxruntime-osx-arm64-1.23.2"
+STORE=".build/onnxruntime"
+if [ ! -f "$STORE/$ONNX.dylib" ]; then
+    mkdir -p "$STORE"
+    curl -fsSL -o "$STORE/$ONNX.tgz" "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/$ONNX.tgz"
+    echo "b4d513ab2b26f088c66891dbbc1408166708773d7cc4163de7bdca0e9bbb7856  $STORE/$ONNX.tgz" | shasum -a 256 -c - >/dev/null
+    tar -xzf "$STORE/$ONNX.tgz" -C "$STORE" "$ONNX/lib/libonnxruntime.1.23.2.dylib"
+    # Names of its inner parts, which only help when it is debugged.
+    strip -x -o "$STORE/$ONNX.dylib" "$STORE/$ONNX/lib/libonnxruntime.1.23.2.dylib"
+    rm -r "$STORE/$ONNX.tgz" "$STORE/$ONNX"
+fi
+cp "$STORE/$ONNX.dylib" "$APP/Contents/Frameworks/libonnxruntime.dylib"
+# The program that speaks Indian languages.
+./scripts/build-voices.sh
+mkdir -p "$APP/Contents/Helpers"
+cp .build/voices/spaceleap-zonos "$APP/Contents/Helpers/spaceleap-zonos"
 SIGN="${SIGN_ID:-}"
 if [ -z "$SIGN" ]; then
     SIGN="-"
     if security find-identity -p codesigning | grep -q '"Spaceleap"'; then SIGN="Spaceleap"; fi
 fi
 codesign --force --sign "$SIGN" "$ENGINE"
+codesign --force --sign "$SIGN" "$APP/Contents/Frameworks/libonnxruntime.dylib"
+codesign --force --sign "$SIGN" "$APP/Contents/Helpers/spaceleap-zonos"
 codesign --force --sign "$SIGN" "$APP"
 codesign --verify --strict "$APP"
 if [ -n "$VARIANT" ]; then

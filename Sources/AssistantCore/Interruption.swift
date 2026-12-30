@@ -45,7 +45,7 @@ public struct Interruption: Sendable {
     /// `whole` is what the finished phrase sounded like, nil while it is still being said. `reply` is what is being read aloud.
     /// `isKnown` means the words are a command Spaceleap knows by heart.
     public func judge(_ words: String, over reply: String, whole: SpeakerCheck.Verdict? = nil, knowsVoice: Bool, in situation: VoiceIntent.Situation = .idle, step: String = "",
-                      care: Addressed.Care = .balanced, isKnown: Bool = false) -> Answer {
+                      care: Addressed.Care = .balanced, isKnown: Bool = false, isEnglish: Bool = true) -> Answer {
         // A short "stop" is over before a voice can be told. It ends the reply unless it is clearly somebody else or the reply's own word.
         if knowsVoice, !isOther, whole != .stranger, !Echo.saysStop(reply), VoiceIntent.isStop(words) { return .yes }
         if knowsVoice { guard isUser || whole == .sure || whole == .user else { return .no } }
@@ -57,7 +57,7 @@ public struct Interruption: Sendable {
         case .ignore: return .no
         case .say: break
         }
-        let verdict = Addressed.judge(own, isWorking: situation == .working, care: care, isKnown: isKnown)
+        let verdict = Addressed.judge(own, isWorking: situation == .working, care: care, isKnown: isKnown, isEnglish: isEnglish)
         // A question was asked, so nearly anything the user says next is the answer.
         if situation == .asking { return verdict == .no && own.split(separator: " ").count > 3 ? .no : .yes }
         return switch verdict { case .yes: .yes; case .no: .no; case .unsure: .ask }
@@ -98,9 +98,9 @@ private extension String {
 public enum Echo {
     /// Nearly all the words stand next to each other in the reply too. A few may have been misheard.
     public static func isEcho(_ text: String, of reply: String) -> Bool {
-        let heard = words(text)
+        let isForeign = isForeign(reply), heard = words(text, bySound: isForeign)
         guard !heard.isEmpty else { return false }
-        let share = Double(marks(heard, words(reply), least: 2).count { $0 }) / Double(heard.count)
+        let share = Double(marks(heard, words(reply, bySound: isForeign), least: 2).count { $0 }) / Double(heard.count)
         return share >= 0.8
     }
 
@@ -110,14 +110,28 @@ public enum Echo {
     /// The text without longer passages of the reply. All of it when nothing else would be left.
     public static func without(_ reply: String, in text: String) -> String {
         let parts = text.split(whereSeparator: \.isWhitespace).map(String.init).filter { !words($0).isEmpty }
-        let heard = parts.map { words($0).joined() }, said = words(reply)
+        let isForeign = isForeign(reply), heard = parts.map { words($0, bySound: isForeign).joined() }, said = words(reply, bySound: isForeign)
         let marks = marks(heard, said, least: 4)
         guard marks.contains(true), marks.contains(false) else { return text }
         return zip(parts, marks).filter { !$1 }.map(\.0).joined(separator: " ")
     }
 
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().filter { $0 != "'" && $0 != "’" }.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    /// Written in other letters. What was heard of it may come in Latin ones, since recognisers choose their own.
+    private static func isForeign(_ reply: String) -> Bool { SpokenLanguage.script(of: reply).map { $0 != .latin } ?? false }
+
+    /// With `bySound` only the consonants count, and those that are easily written differently are one: "खोल" and "khol", or "क्रोम" and "Chrome", are then the same.
+    private static func words(_ text: String, bySound: Bool = false) -> [String] {
+        guard !bySound else {
+            let latin = SpokenLanguage.written(text, for: "en").lowercased()
+            return words(latin).map { word in
+                var bones = word
+                for (written, said) in [("ph", "f"), ("[cq]", "k"), ("z", "j"), ("w", "v"), ("x", "ks"), ("n", "m"), ("[aeiouhy]", ""), ("(.)\\1+", "$1")] {
+                    bones = bones.replacingOccurrences(of: written, with: said, options: .regularExpression)
+                }
+                return bones.isEmpty ? word : bones
+            }
+        }
+        return text.lowercased().filter { $0 != "'" && $0 != "’" }.split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     /// Which words are part of a run of at least `least` that the reply has in the same order.

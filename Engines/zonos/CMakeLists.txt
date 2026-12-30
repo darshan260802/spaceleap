@@ -1,0 +1,33 @@
+# The speech helper for Indian languages: ZONOS3-Mini's own engine (MIT) and ggml (MIT) with speak.cpp. Used by scripts/build-voices.sh.
+cmake_minimum_required(VERSION 3.18)
+project(spaceleap-zonos C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(ROOT ${ZONOS_SOURCE}/servers/ggml)
+
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(${ROOT}/ggml ggml)
+
+function(embed source symbol header)
+    file(READ ${source} hex HEX)
+    string(LENGTH "${hex}" size)
+    math(EXPR ZONOS3_EMBED_LEN "${size} / 2")
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," ZONOS3_EMBED_BYTES "${hex}")
+    set(ZONOS3_EMBED_SOURCE ${header})
+    set(ZONOS3_EMBED_SYMBOL ${symbol})
+    configure_file(${ROOT}/src/embed-json.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/${header} @ONLY)
+endfunction()
+set(LISTS ${ZONOS_SOURCE}/model/src/zonos3/registries)
+embed(${LISTS}/languages.json zonos3_languages_json zonos3-languages-json.h)
+embed(${LISTS}/generation.json zonos3_generation_json zonos3-generation-json.h)
+embed(${LISTS}/short_text.json zonos3_short_text_json zonos3-short-text-json.h)
+
+set(PARTS zonos3-text zonos3 zonos3-graph zonos3-sampler zonos3-prompt zonos3-tokenizer zonos3-steer zonos3-languages zonos3-generation
+    zonos3-phonemes zonos3-laci zonos3-span-follow zonos3-short-text zonos3-accent zonos3-edit zac)
+list(TRANSFORM PARTS PREPEND ${ROOT}/src/)
+list(TRANSFORM PARTS APPEND .cpp)
+add_executable(spaceleap-zonos speak.cpp ${PARTS} ${ROOT}/vendor/lmdb/mdb.c ${ROOT}/vendor/lmdb/midl.c)
+target_include_directories(spaceleap-zonos PRIVATE ${ROOT}/src ${ROOT}/vendor ${ROOT}/vendor/lmdb ${ROOT}/ggml/include ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_compile_options(spaceleap-zonos PRIVATE -w)
+target_link_libraries(spaceleap-zonos PRIVATE ggml "-framework Accelerate")

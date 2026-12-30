@@ -103,8 +103,9 @@ public enum MixedSpeech {
     public static func mix(_ english: String, _ other: String, isKnown: (String) -> Bool) -> String {
         let mine = english.split(separator: " ").map(String.init), theirs = other.split(separator: " ").map(String.init)
         let strange = theirs.filter { !isKnown(core($0)) }.count
-        // Mostly another language: then it was spoken in that language, and the English reading only happened to fit some words.
-        if strange * 2 > theirs.count, theirs.count > 1, mine.contains(where: { !isKnown(core($0)) }) { return theirs.joined(separator: " ") }
+        // Mostly another language: then it was spoken in that language. The English reading may still be all English words, since a recogniser that knows
+        // nothing else writes "Arch cone sardine hey" for "aaj kaun sa din hai". The other one knows English too, and wouldn't write English like that.
+        if strange * 2 > theirs.count, theirs.count > 2 || (theirs.count > 1 && mine.contains { !isKnown(core($0)) }) { return theirs.joined(separator: " ") }
         var result: [String] = [], next = 0
         for part in differences(mine.map(core), theirs.map(core)) {
             let heard = mine[part.english].map(core).filter { !$0.isEmpty }, instead = theirs[part.other].map(core).filter { !$0.isEmpty }
@@ -121,6 +122,12 @@ public enum MixedSpeech {
             next = part.english.upperBound
         }
         return (result + mine[next...]).joined(separator: " ")
+    }
+
+    /// False when much of it is in no English dictionary: another language, written down in Latin letters or its own.
+    public static func isEnglish(_ text: String, isKnown: (String) -> Bool) -> Bool {
+        let words = text.split(whereSeparator: \.isWhitespace).map { core(String($0)) }.filter { !$0.isEmpty }
+        return words.count { !isKnown($0) } * 5 < max(words.count, 1) * 2
     }
 
     private static func core(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }

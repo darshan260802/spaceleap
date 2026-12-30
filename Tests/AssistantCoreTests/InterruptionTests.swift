@@ -84,6 +84,8 @@ import Testing
     @Test func takesTheReplyOutOfWhatWasHeard() {
         #expect(Echo.without(reply, in: "The cheapest flight leaves on Friday no, search for trains") == "no, search for trains")
         #expect(Echo.without(reply, in: "search for the cheapest train") == "search for the cheapest train")
+        // The recogniser may write another language down in Latin letters.
+        #expect(Echo.isEcho("maine chrome khol diya", of: "मैंने क्रोम खोल दिया है।") && !Echo.isEcho("gaana band karo", of: "मैंने क्रोम खोल दिया है।"))
         #expect(Echo.without("", in: "open Notes") == "open Notes" && !Echo.isEcho("open Notes", of: "") && !Echo.isEcho("", of: reply))
     }
 }

@@ -3,63 +3,86 @@ import AssistantCore
 import Foundation
 import Observation
 
-/// Reads replies aloud: with the downloaded voice when it can, otherwise with the best of Apple's voices.
+/// Reads replies aloud, each language with its own voice: a downloaded one when it can, otherwise the best of Apple's.
 @MainActor @Observable final class Speaker {
     enum Source: Equatable { case natural(String), apple(String) }
 
-    let pack = VoicePack()
+    private typealias Engine = SpokenLanguage.Engine
+    private struct Helper {
+        let process: SpeechHelper
+        var isReady = false
+    }
+
+    let library = VoiceLibrary()
     private(set) var isSpeaking = false
     private(set) var isPreviewing = false
     /// What is being read, or was last. The microphone may pick it up.
     @ObservationIgnored private(set) var saying = ""
     /// What was used last, so Settings can say so.
     private(set) var source: Source?
-    /// Why the chosen voice wasn't used last time, if it should have been.
+    /// Why the natural voice wasn't used last time, and what was instead.
     private(set) var problem: String?
 
     @ObservationIgnored private var line = SpeechLine()
     @ObservationIgnored private var queue = SpokenQueue()
-    @ObservationIgnored private var helper: SpeechHelper?
-    @ObservationIgnored private var isReady = false
+    @ObservationIgnored private var helpers: [Engine: Helper] = [:]
+    /// The one whose turn it is.
+    @ObservationIgnored private var current: Engine?
     @ObservationIgnored private let player = ReplyPlayer()
     @ObservationIgnored private let apple = AppleVoice()
     @ObservationIgnored private var speech = ReplySpeech()
     @ObservationIgnored private var locale = Locale.current
-    /// Phrases waiting for the helper to be ready.
+    /// Phrases no helper has been given yet.
     @ObservationIgnored private var unsent: [(id: UInt32, phrase: SpokenPhrase)] = []
     @ObservationIgnored private var watch: Task<Void, Never>?
-    @ObservationIgnored private var idle: Task<Void, Never>?
+    @ObservationIgnored private var idle: [Engine: Task<Void, Never>] = [:]
     @ObservationIgnored private var turn = 0
-    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var failures: [Engine: Int] = [:]
 
     static let sample = "Yes! I found it! The cheapest flight to Lisbon leaves on Friday at 9:40. Oh no... that one just sold out, I’m so sorry. But don’t worry, there’s another one at noon, and it’s only $128!"
 
     init() {
         apple.onEnd = { [weak self] in self?.ended() }
-        pack.onRemove = { [weak self] in self?.stop(); self?.closeHelper() }
+        for (engine, pack) in library.all { pack.onRemove = { [weak self] in self?.stop(); self?.close(engine) } }
+        // So that it is ready for the first reply.
+        library.wide.onReady = { [weak self] in self?.start(for: "es") }
+        library.expressive.onReady = { [weak self] in self?.start(for: "hi") }
     }
+
+    private var usual: String { locale.language.languageCode?.identifier ?? "en" }
 
     /// Loads the voice ahead of the first reply. The very first time takes up to a minute, while macOS fits the model to this Mac.
     func prepare(_ speech: ReplySpeech, locale: Locale) {
-        guard speech.engine == .natural, SpeechModel.knows(locale), let folder = pack.folder else { return }
-        rest()
-        guard helper == nil, failures < 3 else { return }
-        var mine: SpeechHelper?
-        let new = try? SpeechHelper(folder: folder) { [weak self] answer in
-            guard let self, let mine, self.helper === mine else { return }
-            self.heard(answer)
+        guard speech.engine == .natural else { return }
+        // macOS fits these two to this Mac once for every version of the app, which takes ten seconds or more. Better now than during a reply.
+        for (engine, language) in [(Engine.supertonic, "es"), (.zonos, "hi")] where UserDefaults.standard.string(forKey: Self.fitted(engine)) != Self.version {
+            if library.best(for: language)?.engine == engine { start(for: language) }
         }
-        mine = new
-        helper = new
-        isReady = false
-        if new == nil { failures += 1 }
+        if SpeechModel.knows(locale) { start(for: "en") }
     }
 
-    func preview(_ speech: ReplySpeech, locale: Locale) {
-        failures = 0
+    private static func fitted(_ engine: Engine) -> String { "voicesFittedFor." + engine.rawValue }
+    private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+
+    private func start(for language: String) {
+        guard let (engine, folder) = library.best(for: language) else { return }
+        rest(engine)
+        guard helpers[engine] == nil, failures[engine, default: 0] < 3 else { return }
+        var mine: SpeechHelper?
+        let new = try? SpeechHelper(engine, folder: folder) { [weak self] answer in
+            guard let self, let mine, self.helpers[engine]?.process === mine else { return }
+            self.heard(answer, from: engine)
+        }
+        mine = new
+        helpers[engine] = new.map { Helper(process: $0) }
+        if new == nil { failures[engine, default: 0] += 1 }
+    }
+
+    func preview(_ speech: ReplySpeech, locale: Locale, language: String = "en") {
+        failures = [:]
         // Loading for the first time is slow, and a preview should let the chosen voice be heard rather than another one.
         stop()
-        say(Self.sample, speech, locale: locale, patience: 90)
+        say(language == "en" ? Self.sample : SpokenLanguage.sample(language), speech, locale: locale, patience: 90)
         isPreviewing = isSpeaking
     }
 
@@ -72,21 +95,44 @@ import Observation
 
     private func begin(_ text: String, patience: Double = 1.5) {
         silence()
-        let phrases = ReplyPhrases.flowing(text)
+        let felt = Set(SpokenLanguage.expressive.filter { speech.engine == .natural && library.best(for: $0)?.engine == .zonos })
+        let phrases = ReplyPhrases.felt(ReplyPhrases.flowing(text, usual: usual), in: felt)
         guard !phrases.isEmpty else { return ended() }
         saying = text
         isSpeaking = true
         problem = nil
         let numbered = line.begin(phrases)
-        guard speech.engine == .natural, SpeechModel.knows(locale), phrases.allSatisfy({ SpokenText.isLatin($0.text) }), pack.folder != nil else { return fallBack(nil) }
-        prepare(speech, locale: locale)
-        guard helper != nil else { return fallBack("The natural voice couldn’t be started.") }
-        source = .natural(speech.voice.name)
-        let turn = turn
-        player.begin(speed: speech.speed) { [weak self] in Task { @MainActor in if self?.turn == turn { self?.ended() } } }
         unsent = numbered
-        if isReady { send() } else { expect(within: patience, "The natural voice is still getting ready.", closes: false) }
+        goOn(patience: patience, isFirst: true)
     }
+
+    /// The natural voice for a language, if it is here. Hindi stands in for its closest relatives.
+    private func natural(_ language: String) -> (engine: Engine, language: String)? {
+        for own in SpokenLanguage.hasHindiSounds(language) ? [language, "hi"] : [language] {
+            if let best = library.best(for: own) { return (best.engine, own) }
+        }
+        return nil
+    }
+
+    /// Gives the next phrases to the voice for their language.
+    private func goOn(patience: Double = 1.5, isFirst: Bool = false) {
+        guard let language = unsent.first?.phrase.language else { return }
+        guard speech.engine == .natural else { return fallBack(nil) }
+        guard let (engine, own) = natural(language) else {
+            return fallBack(SpokenLanguage.engine(for: language) == nil || language == "en" ? nil : "The natural voice for \(Self.name(of: language)) isn’t downloaded yet.")
+        }
+        start(for: own)
+        guard let helper = helpers[engine] else { return fallBack("The natural voice couldn’t be started.") }
+        current = engine
+        source = .natural(engine == .phonon ? speech.voice.name : "the natural voice for \(Self.name(of: own))")
+        if isFirst {
+            let turn = turn
+            player.begin(speed: speech.speed) { [weak self] in Task { @MainActor in if self?.turn == turn { self?.ended() } } }
+        }
+        if helper.isReady { send() } else { expect(within: patience, "The natural voice is still getting ready.", closes: false) }
+    }
+
+    static func name(of language: String) -> String { Locale(identifier: "en").localizedString(forLanguageCode: language) ?? language }
 
     func stop() {
         queue.clear()
@@ -101,7 +147,7 @@ import Observation
         watch?.cancel()
         unsent = []
         let last = line.cancel()
-        if isSpeaking { helper?.drop(upTo: last) }
+        if isSpeaking { drop(upTo: last) }
         player.stop()
         apple.stop()
         isSpeaking = false
@@ -109,9 +155,21 @@ import Observation
     }
 
     private func send() {
-        for (id, phrase) in unsent { helper?.say(id, phrase.text, voice: speech.voice.id) }
-        unsent = []
-        expect(within: 3, "The natural voice stopped answering.", closes: true)
+        guard let current, let helper = helpers[current] else { return }
+        while let (id, phrase) = unsent.first, let next = natural(phrase.language), next.engine == current {
+            helper.process.say(id, phrase.text, voice: voice(for: phrase, next.language, from: current))
+            unsent.removeFirst()
+        }
+        // The Indian languages are loaded with their first sentence, which a slower Mac needs a moment for.
+        expect(within: current == .indic ? 8 : current == .zonos ? 5 : 3, "The natural voice stopped answering.", closes: true)
+    }
+
+    private func voice(for phrase: SpokenPhrase, _ language: String, from engine: Engine) -> String {
+        switch engine {
+        case .phonon: speech.voice.id
+        case .zonos: SpokenVoice(language, speech.gender).expressive(phrase.mood)
+        case .indic, .supertonic: SpokenVoice(language, speech.gender).id
+        }
     }
 
     /// Goes on with Apple's voice if nothing is heard from the helper in time.
@@ -120,29 +178,34 @@ import Observation
         watch = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
-            if closes { failures += 1; closeHelper() }
+            if closes, let current { failures[current, default: 0] += 1; close(current) }
             fallBack(reason)
         }
     }
 
-    private func heard(_ answer: SpeechWire.Answer?) {
+    private func heard(_ answer: SpeechWire.Answer?, from engine: Engine) {
         guard let answer, answer.kind != .failed else {
             // One that is gone, or can't read a phrase, is started again for the next reply.
-            failures += 1
-            closeHelper()
-            if isSpeaking, !line.isDone { fallBack("The natural voice stopped working.") }
+            failures[engine, default: 0] += 1
+            close(engine)
+            if isSpeaking, !line.isDone, engine == current { fallBack("The natural voice stopped working.") }
             return
         }
         switch answer.kind {
         case .ready:
-            isReady = true
-            if !unsent.isEmpty { send() }
+            helpers[engine]?.isReady = true
+            if engine == .supertonic || engine == .zonos { UserDefaults.standard.set(Self.version, forKey: Self.fitted(engine)) }
+            // It was only started to get ready.
+            if !isSpeaking { rest(engine) }
+            if !unsent.isEmpty, engine == current { send() }
         case .sound: player.add(line.sound(answer.samples, for: answer.id)); awaitMore()
         case .ended:
             guard !line.isDone else { return }
             player.add(line.ended(answer.id))
-            awaitMore()
-            if line.isDone { failures = 0; player.end() }
+            if line.isDone { failures[engine] = 0; watch?.cancel(); player.end() }
+            // What is left is in a language another voice speaks.
+            else if line.unspoken.count == unsent.count { goOn() }
+            else { awaitMore() }
         case .failed: break
         }
     }
@@ -154,18 +217,20 @@ import Observation
     /// Apple's voice says what the other one hadn't finished. A phrase that was cut off is begun again.
     private func fallBack(_ reason: String?) {
         watch?.cancel()
-        problem = reason
-        let rest = line.unspoken, turn = turn
-        helper?.drop(upTo: line.cancel())
+        let turn = turn, all = line.unspoken
+        let rest = all.compactMap { AppleVoice.reading($0, locale: locale, gender: speech.gender) }
+        let isSilent = rest.isEmpty && !all.isEmpty
+        problem = isSilent ? "This Mac has no voice for \(Self.name(of: all[0].language)), so the reply wasn’t read aloud." : reason.map { $0 + " Apple’s voice was used instead." }
+        drop(upTo: line.cancel())
         unsent = []
-        guard !rest.isEmpty else { return player.end() }
-        let voice = AppleVoice.best(for: rest.map(\.text).joined(separator: " "), locale: locale, gender: speech.gender)
+        current = nil
         // What was already made is heard first.
         player.begin(speed: speech.speed, after: true) { [weak self] in
             Task { @MainActor in
                 guard let self, self.turn == turn else { return }
-                self.source = .apple(voice?.name ?? "the system voice")
-                self.apple.say(rest, voice: voice, speed: self.speech.speed)
+                guard let first = rest.first else { return self.ended() }
+                self.source = .apple(first.voice.name)
+                self.apple.say(rest, speed: self.speech.speed)
             }
         }
         player.end()
@@ -175,21 +240,23 @@ import Observation
         isSpeaking = false
         isPreviewing = false
         if let next = queue.ended() { return begin(next) }
-        rest()
+        for engine in helpers.keys { if engine == current || idle[engine] == nil { rest(engine) } }
     }
 
-    private func closeHelper() {
-        helper?.close()
-        helper = nil
-        isReady = false
-    }
+    private func drop(upTo last: UInt32) { for helper in helpers.values { helper.process.drop(upTo: last) } }
 
-    /// Gives the memory back after five quiet minutes.
-    private func rest() {
-        idle?.cancel()
-        idle = Task {
-            try? await Task.sleep(for: .seconds(300))
-            if !Task.isCancelled, !isSpeaking { closeHelper() }
+    private func close(_ engine: Engine) { helpers.removeValue(forKey: engine)?.process.close() }
+
+    /// Gives the memory of a voice back after five minutes without it, and that of the largest, which is ready again in a moment, after one and a half.
+    private func rest(_ engine: Engine) {
+        idle[engine]?.cancel()
+        idle[engine] = Task {
+            repeat {
+                try? await Task.sleep(for: .seconds(engine == .zonos ? 90 : 300))
+                if Task.isCancelled { return }
+            } while isSpeaking && engine == current
+            idle[engine] = nil
+            close(engine)
         }
     }
 }
@@ -205,8 +272,8 @@ import Observation
         synthesizer.delegate = self
     }
 
-    func say(_ phrases: [SpokenPhrase], voice: AVSpeechSynthesisVoice?, speed: Double) {
-        for phrase in phrases {
+    func say(_ phrases: [(phrase: SpokenPhrase, voice: AVSpeechSynthesisVoice)], speed: Double) {
+        for (phrase, voice) in phrases {
             let speech = AVSpeechUtterance(string: phrase.text)
             speech.voice = voice
             speech.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * Float(speed), AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
@@ -230,17 +297,22 @@ import Observation
         }
     }
 
+    /// The phrase and who can read it. Without a voice for the language it is written for a Hindi one, if that reads it right. Nil when nobody can.
+    static func reading(_ phrase: SpokenPhrase, locale: Locale, gender: ReplyVoice.Gender) -> (phrase: SpokenPhrase, voice: AVSpeechSynthesisVoice)? {
+        if let voice = best(for: phrase.language, locale: locale, gender: gender) { return (phrase, voice) }
+        guard SpokenLanguage.hasHindiSounds(phrase.language), let voice = best(for: "hi", locale: locale, gender: gender) else { return nil }
+        return (SpokenPhrase(SpokenLanguage.written(phrase.text, for: "hi"), pause: phrase.pause, language: "hi"), voice)
+    }
+
     /// The best installed one: quality first, then the gender asked for, then the user's own accent.
-    static func best(for text: String, locale: Locale, gender: ReplyVoice.Gender) -> AVSpeechSynthesisVoice? {
-        var language = locale.language.languageCode?.identifier ?? "en"
-        if !SpokenText.isLatin(text), let found = NSLinguisticTagger.dominantLanguage(for: text) { language = found }
+    private static func best(for language: String, locale: Locale, gender: ReplyVoice.Gender) -> AVSpeechSynthesisVoice? {
         let wanted: AVSpeechSynthesisVoiceGender = gender == .female ? .female : .male, own = locale.identifier(.bcp47)
         func rank(_ voice: AVSpeechSynthesisVoice) -> (Int, Int, Int) {
             (voice.quality.rawValue, voice.gender == wanted ? 1 : 0, voice.language == own ? 1 : 0)
         }
         return AVSpeechSynthesisVoice.speechVoices()
             // The joke voices and the ones made for screen readers sound the most mechanical of all.
-            .filter { $0.language.hasPrefix(language) && $0.voiceTraits.isEmpty && !$0.identifier.contains("eloquence") && !$0.identifier.contains("speech.synthesis.voice") }
-            .max { rank($0) < rank($1) } ?? AVSpeechSynthesisVoice(language: own)
+            .filter { $0.language.split(separator: "-").first.map(String.init) == language && $0.voiceTraits.isEmpty && !$0.identifier.contains("eloquence") && !$0.identifier.contains("speech.synthesis.voice") }
+            .max { rank($0) < rank($1) } ?? (language == locale.language.languageCode?.identifier ? AVSpeechSynthesisVoice(language: own) : nil)
     }
 }

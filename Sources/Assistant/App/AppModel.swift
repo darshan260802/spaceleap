@@ -936,7 +936,7 @@ enum TestState: Equatable {
     private func isCuttingIn(_ words: String, whole: SpeakerCheck.Verdict? = nil) -> Interruption.Answer {
         var step = ""
         if case .confirming(let reason) = phase { step = reason }
-        return interruption.judge(isStop(words) ? "stop" : words, over: speaker.saying, whole: whole, knowsVoice: knowsVoice, in: situation, step: step, care: settings.voice.care, isKnown: !plans(for: words).isEmpty)
+        return interruption.judge(isStop(words) ? "stop" : words, over: speaker.saying, whole: whole, knowsVoice: knowsVoice, in: situation, step: step, care: settings.voice.care, isKnown: !plans(for: words).isEmpty, isEnglish: isEnglish(words))
     }
 
     /// Looks at the words while they are being said, so the reply ends as soon as it is clear that the user is talking to it.
@@ -1003,7 +1003,7 @@ enum TestState: Equatable {
             heard(whole(words, at: now), isDirect: true)
         case .no:
             // Too short to tell the voice by, such as "wait". It is the beginning if the user goes on.
-            if words.verdict == .unclear, !words.isDoubtful, Addressed.judge(words.text, isWorking: phase.isRunning) != .no { _ = interruption.keep(words.text, at: now) }
+            if words.verdict == .unclear, !words.isDoubtful, Addressed.judge(words.text, isWorking: phase.isRunning, isEnglish: isEnglish(words.text)) != .no { _ = interruption.keep(words.text, at: now) }
         case .ask:
             let id = interruption.keep(words.text, at: now)
             if knowsVoice { speaker.soften(true) }
@@ -1132,7 +1132,7 @@ enum TestState: Equatable {
         case .say(let request):
             if case .confirming = phase {
                 // Something said in the room isn't an answer. Only a clear correction takes the place of the step.
-                guard isDirect || Addressed.judge(request, isWorking: true) == .yes else {
+                guard isDirect || Addressed.judge(request, isWorking: true, isEnglish: isEnglish(request)) == .yes else {
                     hint = settings.voice.approvesByVoice ? "Say “Go ahead” or “Don’t”" : "Click Allow to continue"
                     return
                 }
@@ -1151,7 +1151,7 @@ enum TestState: Equatable {
         var isAnswer = false
         if case .asking = phase { isAnswer = true }
         let isOpen = phase.isRunning && spoken.isOpen
-        var verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty)
+        var verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty, isEnglish: isEnglish(request))
         // "He wants it before lunch" sounds like talk, but in the middle of the user's own request it may well belong to it.
         if isOpen, verdict == .no, knowsVoice, words.verdict == .sure || words.verdict == .user { verdict = .unsure }
         func pass(certain: Bool) { deliver(request, isSpoken: true, isCertain: certain, whole: isMixed ? nil : words.whole) }
@@ -1192,6 +1192,8 @@ enum TestState: Equatable {
         }
     }
 
+    private func isEnglish(_ words: String) -> Bool { MixedSpeech.isEnglish(words) { EnglishWords.contains($0) } }
+
     /// Whether other voices are told apart from the user's.
     private var knowsVoice: Bool { settings.voice.onlyMe && voiceProfile != nil }
 
@@ -1227,7 +1229,10 @@ enum TestState: Equatable {
                 return nil
             }
             defer { group.cancelAll() }
-            return (await group.next() ?? nil).map { $0 >= least }
+            let score = await group.next() ?? nil
+            // The number only, never the words.
+            Self.log.notice("Meant for it: \(score ?? -1) of 100, needs \(least)")
+            return score.map { $0 >= least }
         }
     }
 

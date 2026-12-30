@@ -67,9 +67,9 @@ import Testing
         ("| A | B |", "A, B"), ("5 < 6 and 7 > 6", "5 < 6 and 7 > 6"), ("and/or", "and/or"),
     ]) func plain(_ written: String, _ said: String) { #expect(SpokenText.plain(written) == said) }
 
-    @Test func otherScriptsAreNotForTheEnglishVoice() {
-        #expect(SpokenText.isLatin("Café at 9, $5!"))
-        #expect(!SpokenText.isLatin("नमस्ते"))
+    @Test func theEnglishVoiceGetsLatinLettersOnly() {
+        #expect(SpokenText.plain("Café at 9, $5!") == "Café at 9, $5!")
+        #expect(SpokenText.plain("Playing तुम ही हो now") == "Playing tum hi ho now")
     }
 }
 

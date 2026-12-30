@@ -30,7 +30,8 @@ Xcode is not required. Its macros aren't available without it, so views use `@Lo
 | `Sources/AssistantCore` | Decisions without any interface: the commands, what the model is told, the task loop, risk checks, drawing and speech logic. All of it can be tested. |
 | `Sources/Assistant/Desktop` | Reading the screen, and moving the pointer and keyboard |
 | `Sources/Assistant/Providers` | Talking to models, signing in, keeping keys |
-| `Sources/Assistant/Voice` | The microphone, speech recognition and telling voices apart |
+| `Sources/Assistant/Voice` | The microphone, speech recognition, telling voices apart and speaking replies |
+| `Engines/zonos` | The separate program that speaks Indian languages, built by `scripts/build-voices.sh` |
 | `Sources/Assistant/UI` | The pill, drawings and Settings |
 | `Tests/AssistantCoreTests` | Tests for the core |
 

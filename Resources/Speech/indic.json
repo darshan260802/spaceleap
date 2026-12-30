@@ -1,0 +1,220 @@
+{
+ "hi": {
+  "source": "sulabhkatiyar/indic-tiny-tts-hindi",
+  "revision": "0ec944736087f6815201c3efc6403e58b24ae091",
+  "folder": "",
+  "files": [
+   {
+    "path": "LICENSE.md",
+    "bytes": 4612,
+    "sha256": "0d0562f53216feb91c2afb5772ca5110e74bedc188879a0d1bae9afe7ad3d5aa"
+   },
+   {
+    "path": "config.json",
+    "bytes": 3443,
+    "sha256": "7c0710fd9fa97e61c89459616dc3d7168fc051e3ba766497b201ac1a109e077f"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/NOTICE",
+    "bytes": 4800,
+    "sha256": "7fa26858d2284b409541050460cb4bb0a6900264ede5f720a459cf1bbaa1c50c"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/hi.tsv.gz",
+    "bytes": 81014,
+    "sha256": "2956d724f6fbd184e02ccf40de46ab9749b4764082c4e3d8570da09714fca4f5",
+    "to": "words.tsv.gz"
+   },
+   {
+    "path": "onnx/flow_decoder.onnx",
+    "bytes": 19169253,
+    "sha256": "923a0472ec4d4c05c43bfc8ea512f8f762cf447b9f6ce1f01043144e1f6d1252"
+   },
+   {
+    "path": "onnx/text_encoder.onnx",
+    "bytes": 17695838,
+    "sha256": "38df505ea822800d91a13bdc4a670f81ee964e9e0fe24a705590859fe7cfd08f"
+   },
+   {
+    "path": "onnx/vocoder.onnx",
+    "bytes": 54150036,
+    "sha256": "44d36238a761750447038895ab194e2378f6f4ba2c2d089a4766fa52810ef353",
+    "to": "../vocoder.onnx"
+   }
+  ]
+ },
+ "gu": {
+  "source": "sulabhkatiyar/indic-tiny-tts-gujarati",
+  "revision": "95992eb98bdf0c1c173752f26783410747a9e724",
+  "folder": "",
+  "files": [
+   {
+    "path": "LICENSE.md",
+    "bytes": 5010,
+    "sha256": "342dbf8d9f9c7ee98c381d43f0391a08c380ae254e13e65d931fb1897a6252ec"
+   },
+   {
+    "path": "config.json",
+    "bytes": 3299,
+    "sha256": "5458b348635d4788db3cd17f18c717dbadba45e7598e27ebd6e150f1dc8276d7"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/NOTICE",
+    "bytes": 4800,
+    "sha256": "7fa26858d2284b409541050460cb4bb0a6900264ede5f720a459cf1bbaa1c50c"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/gu.tsv.gz",
+    "bytes": 98687,
+    "sha256": "7c1730beb1c1f31d4bd94f987383ea48adeff9bf0f56d075d024b706d86f95a7",
+    "to": "words.tsv.gz"
+   },
+   {
+    "path": "onnx/flow_decoder.onnx",
+    "bytes": 19169253,
+    "sha256": "4bd15fafdc493974198a6cfa9e9797da3b6c7b00ff12536ae8a1283e2aa58f19"
+   },
+   {
+    "path": "onnx/text_encoder.onnx",
+    "bytes": 17694814,
+    "sha256": "275820514eace183d8028a8a726cd69c8c3fe2eeec9ba8bbc71cc03162b5bc63"
+   },
+   {
+    "path": "onnx/vocoder.onnx",
+    "bytes": 54150036,
+    "sha256": "44d36238a761750447038895ab194e2378f6f4ba2c2d089a4766fa52810ef353",
+    "to": "../vocoder.onnx"
+   }
+  ]
+ },
+ "or": {
+  "source": "sulabhkatiyar/indic-tiny-tts-odia",
+  "revision": "e1791a9da17c5f9c53128823b1b3d2b4046525bf",
+  "folder": "",
+  "files": [
+   {
+    "path": "LICENSE.md",
+    "bytes": 5002,
+    "sha256": "282ffad0c8e3656be8975130d3219d87dddcf29cc18751051981408ac17c897b"
+   },
+   {
+    "path": "config.json",
+    "bytes": 3269,
+    "sha256": "e6f51bf979577f86d374b9e3f21598d2945629773262730d84eb2ade53e6d868"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/NOTICE",
+    "bytes": 4800,
+    "sha256": "7fa26858d2284b409541050460cb4bb0a6900264ede5f720a459cf1bbaa1c50c"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/or.tsv.gz",
+    "bytes": 63831,
+    "sha256": "4abe03ed360ca7186a4f34fd851b01a32b7490679ac598bf7154afca6ee2d9fc",
+    "to": "words.tsv.gz"
+   },
+   {
+    "path": "onnx/flow_decoder.onnx",
+    "bytes": 19169253,
+    "sha256": "dca3028f30a6f017d175577661fc69b8368fc70f17d46b1e91b277c81473c126"
+   },
+   {
+    "path": "onnx/text_encoder.onnx",
+    "bytes": 17693790,
+    "sha256": "11d811b56c5f7a086d46a7b25c97249f2bc9e7275a43a6c8ecf3edd61908fc80"
+   },
+   {
+    "path": "onnx/vocoder.onnx",
+    "bytes": 54150036,
+    "sha256": "44d36238a761750447038895ab194e2378f6f4ba2c2d089a4766fa52810ef353",
+    "to": "../vocoder.onnx"
+   }
+  ]
+ },
+ "moody": {
+  "source": "MatiasLin/sherpa-onnx-vits-rasa-13",
+  "revision": "b5afd4e991e3bdd6195528de650e2ed219d47506",
+  "folder": "",
+  "files": [
+   {
+    "path": "README.md",
+    "bytes": 3389,
+    "sha256": "251c314bf85ae98518261c5614c341d4d27fbce52ba2cd4e2f812da41ed4443d"
+   },
+   {
+    "path": "model.onnx",
+    "bytes": 123338635,
+    "sha256": "4473f8d0b6f738196c1626bbf337cda99b34749b638bb7234c4cb8e1992bf804"
+   },
+   {
+    "path": "tokens.txt",
+    "bytes": 9556,
+    "sha256": "32ad56b2533484ccd61f8c783cc32b1f90ae06e65469476548c2f832eb6d3a9c"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/mr.tsv.gz",
+    "bytes": 99538,
+    "sha256": "274ce93b15b944f3449e7d1a2db7b70476fd2b1943b9c43c664ff5e4e754ca81",
+    "to": "words/mr.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-marathi",
+    "revision": "350f922dbd6b0b6d4f54cbc26e804ce7f24bca6d"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/bn.tsv.gz",
+    "bytes": 137172,
+    "sha256": "02a62002750c4da87cc81fda9e57efb49eb9b7b33c76f6d751ec32f47e00f811",
+    "to": "words/bn.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-bengali",
+    "revision": "7e1ca2947179f676e964de3dc9ff484c6948f71a"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/ta.tsv.gz",
+    "bytes": 104091,
+    "sha256": "c2ca3d4f461ec9c460f76ccf744513227a53302bbd52a95ac65e61efa5259e6f",
+    "to": "words/ta.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-tamil",
+    "revision": "17681b67fe591d4594a9d2da2efe116ce49575fd"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/te.tsv.gz",
+    "bytes": 44176,
+    "sha256": "d43ce588b3f124e538c23f40ec8e59102c4f895e3ff8e89d484d8e1312f1b003",
+    "to": "words/te.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-telugu",
+    "revision": "135ea08dcf0ecae4c6df164598e9cc1d3091fbc4"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/kn.tsv.gz",
+    "bytes": 60831,
+    "sha256": "41f7ce1b102bcd168b192170efac262f2ac38e9d94bc845c5bfd441f77059f8b",
+    "to": "words/kn.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-kannada",
+    "revision": "94eeabb26d06168ea4c9a0e5fe0b0cefa7a65bfa"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/ml.tsv.gz",
+    "bytes": 103176,
+    "sha256": "86f1e2c670a3e9da2aa12189bf782cda7f9e7c5061e5585b3dd32c7937b182e9",
+    "to": "words/ml.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-malayalam",
+    "revision": "4a95a196354826c52729065d46da2fa3d4d1dd31"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/pa.tsv.gz",
+    "bytes": 76859,
+    "sha256": "d0f44c43fc76d3d3499ae4393085ca99148ca8c818d3ae27865149fdc2294bfe",
+    "to": "words/pa.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-punjabi",
+    "revision": "0a5769ef4ff9ec823cd64ba6b216bd6c8f3c4ca3"
+   },
+   {
+    "path": "indic_tiny_tts/textnorm/_translit/lexicon/as.tsv.gz",
+    "bytes": 65949,
+    "sha256": "364f37eead6b6d51a8c778abcf7dc64ff216af7dab05dcbe75c965c86378075e",
+    "to": "words/as.tsv.gz",
+    "source": "sulabhkatiyar/indic-tiny-tts-assamese",
+    "revision": "4cdae62e0adf90d01f64751dd5cb98265613ac94"
+   }
+  ]
+ }
+}

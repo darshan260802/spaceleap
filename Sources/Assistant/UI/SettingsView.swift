@@ -396,6 +396,7 @@ private struct VoicePage: View {
     var body: some View {
         TalkSection(model: model, languages: languages).task { languages = await SpeechEngine.languages() }
         ReplySection(model: model)
+        ReplyLanguagesSection(model: model)
         WakeSection(model: model)
         RecognitionSection(model: model, languages: languages)
         PeopleSection(model: model)

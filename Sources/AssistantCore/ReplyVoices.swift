@@ -40,6 +40,22 @@ public struct ReplyVoice: Sendable, Equatable, Identifiable {
     public static func group(_ gender: Gender, _ age: Age) -> [ReplyVoice] { all.filter { $0.gender == gender && $0.age == age } }
 }
 
+/// A voice for a language other than English, by language and gender. This is how the helper is told which one to use.
+public struct SpokenVoice: Sendable, Equatable {
+    public let language: String, gender: ReplyVoice.Gender
+    public var id: String { "\(language):\(gender.rawValue)" }
+
+    public init(_ language: String, _ gender: ReplyVoice.Gender) { (self.language, self.gender) = (language, gender) }
+
+    /// The same for the best voices: language, name and how glad to sound, from -1 to 1.
+    public func expressive(_ mood: Mood) -> String { "\(language):\(gender == .male ? "Arjun" : "Ananya"):\(mood == .happy ? 1 : mood == .sad ? -1 : 0)" }
+
+    public init(id: String) {
+        let parts = id.split(separator: ":").map(String.init)
+        self.init(parts.first ?? "", parts.last.flatMap(ReplyVoice.Gender.init) ?? .female)
+    }
+}
+
 /// How replies are read aloud.
 public struct ReplySpeech: Codable, Sendable, Equatable {
     public enum Engine: String, Codable, Sendable { case natural, apple }

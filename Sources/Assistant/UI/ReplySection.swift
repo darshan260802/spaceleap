@@ -6,8 +6,7 @@ struct ReplySection: View {
     @Bindable var model: AppModel
 
     private var reply: ReplySpeech { model.settings.voice.reply }
-    private var pack: VoicePack { model.speaker.pack }
-    private var isEnglish: Bool { SpeechModel.knows(model.settings.voice.locale) }
+    private var pack: VoicePack { model.speaker.library.english }
 
     var body: some View {
         Section {
@@ -22,7 +21,7 @@ struct ReplySection: View {
                 Text("Natural").tag(ReplySpeech.Engine.natural)
                 Text("Apple").tag(ReplySpeech.Engine.apple)
             }
-            if reply.engine == .natural { download }
+            if reply.engine == .natural { PackRow(pack: pack, title: "Natural voices", missing: "\(pack.size) download, free. Until then, Apple’s basic voice speaks.") {} }
             Picker("Gender", selection: $model.settings.voice.reply.gender) {
                 Text("Female").tag(ReplyVoice.Gender.female)
                 Text("Male").tag(ReplyVoice.Gender.male)
@@ -55,8 +54,7 @@ struct ReplySection: View {
         } header: { Text("Spoken replies").font(.ui(13, .semibold)) } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 if reply.engine == .natural {
-                    Note("Made on this Mac by Phonon, in English only. Your replies are never uploaded. “Sounds” is how the maker describes each voice, not anyone’s real age.")
-                    if !isEnglish { Text("Your language is spoken with Apple’s voice.").font(.ui(12)).foregroundStyle(Theme.warning) }
+                    Note("Made on this Mac by Phonon, for replies in English. Your replies are never uploaded. “Sounds” is how the maker describes each voice, not anyone’s real age. Other languages are below.")
                 } else {
                     Note("The voices that come with macOS sound basic. If you add an enhanced or premium one in System Settings, under Accessibility, it is used by itself.")
                 }
@@ -68,15 +66,63 @@ struct ReplySection: View {
     }
 
     private var previewNote: String {
-        if let problem = model.speaker.problem { return problem + " Apple’s voice was used instead." }
+        if let problem = model.speaker.problem { return problem }
         switch model.speaker.source {
         case .apple(let name) where model.speaker.isSpeaking: return "Speaking with \(name), an Apple voice"
         case .natural(let name) where model.speaker.isSpeaking: return "Speaking with \(name)"
         default: return reply.engine == .natural && pack.state != .ready ? "Uses Apple’s basic voice until the download is ready" : "The first time can take up to a minute"
         }
     }
+}
 
-    private var download: some View {
+/// Settings > Voice: natural voices for other languages, each a download of its own.
+struct ReplyLanguagesSection: View {
+    let model: AppModel
+
+    private var library: VoiceLibrary { model.speaker.library }
+    private var hasBest: Bool { library.expressive.state == .ready }
+
+    var body: some View { if model.settings.voice.reply.engine == .natural { section } }
+
+    private var section: some View {
+        Section {
+            row(sample(of: SpokenLanguage.expressive), library.expressive, title: "Hindi, Gujarati and \(SpokenLanguage.expressive.count - 2) more Indian languages, best voices")
+            // The small ones aren't needed next to it, but stay in sight while they take up room.
+            ForEach(library.single.filter { !hasBest || $0.pack.state != .missing }, id: \.language) { row($0.language, $0.pack, title: "\(Speaker.name(of: $0.language)), small voice") }
+            if !hasBest || library.moody.state != .missing {
+                row(sample(of: SpokenLanguage.moody), library.moody, title: SpokenLanguage.moody.map(Speaker.name).formatted(.list(type: .and).locale(Locale(identifier: "en"))) + ", small voices")
+            }
+            row(sample(of: SpokenLanguage.wide), library.wide, title: "Spanish, French, German, Japanese and \(SpokenLanguage.wide.count - 4) more")
+        } header: { Text("Spoken replies in other languages").font(.ui(13, .semibold)) } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Note("I answer in the language you use, and pick the voice for it by myself. All of these are made on this Mac. Without a download, Apple’s voice speaks where macOS has one. ")
+                Note("The best Indian voices need about 1.3 GB of memory while they speak, so a Mac with 8 GB is better off with the small ones.")
+                Note("The last one is Supertonic 3. Its licence forbids harmful uses, such as passing its voice off as a real person’s.")
+                Link("Read the licence", destination: URL(string: "https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE")!).font(.ui(12))
+            }
+        }
+    }
+
+    /// The user's own language if it is among them.
+    private func sample(of languages: [String]) -> String { Locale.preferredLanguages.map { String($0.prefix(2)) }.first(where: languages.contains) ?? languages[0] }
+
+    private func row(_ language: String, _ pack: VoicePack, title: String? = nil) -> some View {
+        PackRow(pack: pack, title: title ?? Speaker.name(of: language), missing: "\(pack.missing) download, free") {
+            Button(model.speaker.isPreviewing ? "Stop" : "Play", systemImage: model.speaker.isPreviewing ? "stop.fill" : "play.fill") {
+                model.speaker.isPreviewing ? model.speaker.stop() : model.speaker.preview(model.settings.voice.reply, locale: model.settings.voice.locale, language: language)
+            }
+        }
+    }
+}
+
+/// One download of voices: how far it is, and what can be done with it. `extra` is shown once it is ready.
+private struct PackRow<Extra: View>: View {
+    let pack: VoicePack
+    let title: String
+    let missing: String
+    @ViewBuilder let extra: Extra
+
+    var body: some View {
         LabeledContent {
             HStack {
                 switch pack.state {
@@ -85,14 +131,16 @@ struct ReplySection: View {
                 case .paused:
                     Button("Remove") { pack.remove() }
                     Button("Resume") { pack.download() }
-                case .ready: Button("Remove") { pack.remove() }
+                case .ready:
+                    extra
+                    Button("Remove") { pack.remove() }
                 case .failed: Button("Try Again") { pack.download() }
                 }
             }
         } label: {
-            Text("Natural voices")
+            Text(title)
             switch pack.state {
-            case .missing: Note("\(pack.size) download, free. Until then, Apple’s basic voice speaks.")
+            case .missing: Note(missing)
             case .downloading(let share):
                 ProgressView(value: share).tint(Theme.accent).frame(maxWidth: 260)
                 Note("\(Int64(Double(pack.bytes) * share).formatted(.byteCount(style: .file))) of \(pack.size)").monospacedDigit()

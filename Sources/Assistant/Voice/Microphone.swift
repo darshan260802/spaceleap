@@ -14,15 +14,21 @@ final class Microphone: @unchecked Sendable {
     private let turn = OSAllocatedUnfairLock(initialState: 0)
     private let plainListener = OSAllocatedUnfairLock<Int?>(initialState: nil)
     private var source: CleanSource?
+    private static let sharing = OSAllocatedUnfairLock(initialState: false)
+    /// Another app was recording when the microphone was opened, so echo cancellation was left out.
+    static var isShared: Bool { sharing.withLock { $0 } }
 
     /// `onSamples` receives mono audio at `rate` and a 0-1 loudness for display.
     ///
     /// `isPlain` leaves out echo cancellation. That changes how everything else on this Mac sounds, which is worth it for long
-    /// listening next to a video, but not for the few seconds a key is held or for waiting in the background.
+    /// listening next to a video, but not for the few seconds a key is held or for waiting in the background. It also switches the microphone to
+    /// another sample rate, at which other apps such as Voice Memos end their recording, so it is left out while one is under way.
     func start(rate: Double, isPlain: Bool = false, onSamples: @escaping OnSamples) async throws {
         stop()
         let mine = turn.withLock { $0 += 1; return $0 }
-        if isPlain, rate == PlainMicrophone.rate {
+        let isShared = !isPlain && OtherApps.areRecording
+        Self.sharing.withLock { $0 = isShared }
+        if isPlain || isShared, rate == PlainMicrophone.rate {
             let listener = try await PlainMicrophone.shared.add(onSamples)
             if turn.withLock({ $0 }) == mine { plainListener.withLock { $0 = listener } } else { PlainMicrophone.shared.remove(listener) }
             return
@@ -42,7 +48,7 @@ final class Microphone: @unchecked Sendable {
         turn.withLock { $0 += 1 }
         if let listener = plainListener.withLock({ old in defer { old = nil }; return old }) { PlainMicrophone.shared.remove(listener) }
         queue.async { [self] in
-            source?.stop()
+            source?.stopWhenOthersAreDone()
             source = nil
         }
     }
@@ -55,6 +61,23 @@ final class Microphone: @unchecked Sendable {
     static func loudness(_ level: Float) -> Float { min(1, max(0, (20 * log10(max(level, 1e-6)) + 52) / 40)) }
 }
 
+/// Whether another app is recording at the moment.
+private enum OtherApps {
+    static var areRecording: Bool {
+        let system = AudioObjectID(kAudioObjectSystemObject), own = ProcessInfo.processInfo.processIdentifier
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return false }
+        var apps = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &apps) == noErr else { return false }
+        return apps.contains { app in number(kAudioProcessPropertyIsRunningInput, of: app) == 1 && number(kAudioProcessPropertyPID, of: app).map { Int32(bitPattern: $0) } != own }
+    }
+
+    private static func number(_ property: AudioObjectPropertySelector, of app: AudioObjectID) -> UInt32? {
+        var address = AudioObjectPropertyAddress(mSelector: property, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(app, &address, 0, nil, &size, &value) == noErr ? value : nil
+    }
+}
+
 /// With Apple's echo cancellation, so a video playing on this Mac isn't taken for the user. Used only on the microphone's queue.
 private final class CleanSource: @unchecked Sendable {
     private let rate: Double
@@ -64,6 +87,7 @@ private final class CleanSource: @unchecked Sendable {
     private var observer: (any NSObjectProtocol)?
     private var usesVoiceProcessing = true
     private var isStopped = false
+    private let isMuted = OSAllocatedUnfairLock(initialState: false)
     /// How often it was opened again lately, so a device that never settles can't keep it busy.
     private var reopenings: [ContinuousClock.Instant] = []
 
@@ -79,9 +103,13 @@ private final class CleanSource: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    /// Closing it switches the microphone back to its usual rate, which would end a recording another app has begun since. Until that is over
+    /// it stays open, and what it hears is thrown away.
+    func stopWhenOthersAreDone() {
         isStopped = true
-        close()
+        isMuted.withLock { $0 = true }
+        guard usesVoiceProcessing, engine?.isRunning == true, OtherApps.areRecording else { return close() }
+        queue.asyncAfter(deadline: .now() + 2) { self.stopWhenOthersAreDone() }
     }
 
     private func close() {
@@ -106,10 +134,10 @@ private final class CleanSource: @unchecked Sendable {
         guard format.sampleRate > 0, format.channelCount > 0, let converter = SampleConverter(from: format.sampleRate, to: rate) else {
             throw CommandError("No microphone is available.")
         }
-        let heardSomething = OSAllocatedUnfairLock(initialState: false), onSamples = onSamples
+        let heardSomething = OSAllocatedUnfairLock(initialState: false), onSamples = onSamples, isMuted = isMuted
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate * 0.02), format: nil) { @Sendable buffer, _ in
             // Echo cancellation can report several channels. The first holds the cleaned voice.
-            guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0, !isMuted.withLock({ $0 }) else { return }
             var level: Float = 0
             vDSP_rmsqv(channel, vDSP_Stride(buffer.stride), &level, vDSP_Length(buffer.frameLength))
             if level > 0 { heardSomething.withLock { $0 = true } }

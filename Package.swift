@@ -16,11 +16,13 @@ let package = Package(
             url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
             checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
         ),
+        // ONNX Runtime, which runs the voices of Indian languages. scripts/build-app.sh adds the library itself.
+        .target(name: "COnnx", exclude: ["onnxruntime/LICENSE"]),
         .executableTarget(
             name: "Assistant",
-            dependencies: ["AssistantCore", "CTranscribe", .product(name: "FluidAudio", package: "FluidAudio")],
+            dependencies: ["AssistantCore", "COnnx", "CTranscribe", .product(name: "FluidAudio", package: "FluidAudio")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
-        .testTarget(name: "AssistantCoreTests", dependencies: ["AssistantCore"]),
+        .testTarget(name: "AssistantCoreTests", dependencies: ["AssistantCore"], exclude: ["Fixtures"]),
     ]
 )

@@ -29,7 +29,7 @@ change course, or say "Stop". It asks before it sends, buys or deletes anything.
 - **Draws on your screen**: pictures, diagrams, charts, and notes on what is there.
 - **Paints in your drawing app.** With one open, on the Mac or in the browser, it uses that app's own brush on your canvas, stroke by stroke.
 - **Listens as you speak**, with speech turned into text on your Mac. It leaves out the "umms", and can learn your voice and ignore other people.
-- **Answers out loud**, if you like. Choose from 27 natural voices, young to middle-aged, American and British, all made on your Mac.
+- **Answers out loud**, if you like. Choose from 27 natural English voices, or talk in Hindi, Gujarati and 38 other languages and get the answer in the same one. All made on your Mac.
 - **Opens hands-free.** Choose a phrase such as "Hey buddy", or hold right ⌘ to talk from any app.
 - **Gives you time to think.** It hears from your words and your tone whether you have finished a sentence.
 - **Knows when it isn't being spoken to**, so people talking nearby don't disturb a task.
@@ -188,7 +188,14 @@ Talk over a reply to end it. With **Only listen to me** on, only your voice does
   its sound. **Speed** goes from 0.8 to 1.3.
 - The first time, the voice can take up to a minute to get ready.
 - With replies spoken, your AI model is asked to write them the way people talk, with a little feeling. The voice follows the words; there is no switch for a mood.
-- Natural voices speak **English** only. Other languages use the best Apple voice on your Mac.
+- **Other languages** have natural voices too, under **Spoken replies in other languages**. Spaceleap answers in the language you use and picks the voice by itself, also
+  when English words are mixed in. Each is a free download:
+  - **Best voices for Hindi, Gujarati, Marathi, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi and Odia**, 1.1 GB for all. They need about 1.3 GB of memory while they
+    speak and give it back 90 seconds later.
+  - Small voices for the same languages and Assamese, for Macs with 8 GB: 91 MB for Hindi, Gujarati or Odia (37 MB for each further one), 124 MB for the others together.
+  - Spanish, French, German, Japanese and 25 more, 217 MB together.
+- Without a download, Apple's voice speaks if macOS has one for the language. Chinese, Thai and Hebrew always use Apple's. Slovenian and Estonian are only recognised
+  when your Mac is set to them.
 
 ## Privacy
 
@@ -264,7 +271,7 @@ defaults delete app.spaceleap.Spaceleap
 ## Build from source
 
 Needs Apple's Command Line Tools (`xcode-select --install`). Xcode is not required. The first build downloads
-the speech engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and checks it.
+the speech engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and [ONNX Runtime](https://github.com/microsoft/onnxruntime) and the engine of [ZONOS3-Mini](https://github.com/Zyphra/ZONOS3-Mini), and checks them.
 
 ```sh
 git clone https://github.com/darshan260802/spaceleap.git
@@ -287,4 +294,10 @@ Spaceleap is available under the [MIT licence](LICENSE).
 
 It includes the fonts Figtree and Geist Mono (SIL Open Font License, in `Resources/Fonts`), the CAM++ voice model from 3D-Speaker
 (Apache License 2.0), Silero VAD and transcribe.cpp (MIT), Smart Turn (BSD 2-Clause, all in `Resources/Voice`), and potion-base-8M (MIT, in `Resources/Memory`). The optional speech model is Cohere Transcribe 2
-(Apache License 2.0), downloaded from Hugging Face. The natural voices are Phonon by Gradium, run with FluidAudio (both Apache License 2.0). Spaceleap is not affiliated with Apple, OpenAI, Anthropic, Cohere, Gradium or Fluid Inference.
+(Apache License 2.0), downloaded from Hugging Face. The natural English voices are Phonon by Gradium, run with FluidAudio (both Apache License 2.0).
+The best voices for Indian languages are [ZONOS3-Mini](https://huggingface.co/Zyphra/ZONOS3-Mini) by Zyphra (Apache License 2.0), run with Zyphra's own engine and ggml (both MIT).
+The small voices for Hindi, Gujarati and Odia are [Indic Tiny TTS](https://huggingface.co/sulabhkatiyar) by Sulabh Katiyar, trained on Rasa by AI4Bharat, and those for the other Indian
+languages are [VITS Rasa 13](https://huggingface.co/ai4bharat/vits_rasa_13) by AI4Bharat, [converted](https://huggingface.co/MatiasLin/sherpa-onnx-vits-rasa-13) by Matias Lin (all CC BY 4.0; Spaceleap
+adjusts their loudness, pace and melody). They run with ONNX Runtime (MIT). The voices for the remaining languages are Supertonic 3 by Supertone, under the
+[OpenRAIL-M licence](Resources/Speech/LICENSE-Supertonic.txt), whose use restrictions also apply to you. The licences are in `Resources/Speech`.
+Spaceleap is not affiliated with Apple, OpenAI, Anthropic, Cohere, Gradium, Fluid Inference, AI4Bharat, Supertone, Zyphra or Microsoft.

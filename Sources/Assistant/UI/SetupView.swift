@@ -118,7 +118,9 @@ struct SetupView: View {
         case .handsFree:
             if !model.permissions.microphone { microphone }
             WakeSection(model: model)
-        case .replies: ReplySection(model: model)
+        case .replies:
+            ReplySection(model: model)
+            ReplyLanguagesSection(model: model)
         case .memory: MemoryPage(model: model)
         case .permissions:
             Section { PermissionRows(permissions: model.permissions) } footer: {

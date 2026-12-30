@@ -2,6 +2,12 @@ import Testing
 @testable import AssistantCore
 
 @Suite struct AddressedTests {
+    /// "he", "us" and "man" are Hindi words too when it is written in Latin letters. Requests were dropped because of them.
+    @Test(arguments: ["aaj kaun sa din he", "us gaane ko chalao", "mera man he gaana sunne ka", "aaje kayo vaar chhe"]) func otherLanguagesAreNeverDroppedUnasked(_ text: String) {
+        for care in Addressed.Care.allCases { for isWorking in [true, false] { #expect(Addressed.judge(text, isWorking: isWorking, care: care, isEnglish: false) == .unsure) } }
+        #expect(Addressed.instructions.contains("Another language is never a sign"))
+    }
+
     @Test(arguments: ["Open the second one.", "no, the other one", "Spaceleap, what are you doing?", "search for cheaper ones instead", "also send it to Priya", "Actually make it blue", "scroll down"])
     func meantForIt(_ words: String) { #expect(Addressed.judge(words, isWorking: true) == .yes) }
 

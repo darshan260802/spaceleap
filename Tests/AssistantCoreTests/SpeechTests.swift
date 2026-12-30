@@ -68,6 +68,8 @@ import Testing
         // Spoken in Hindi.
         ("Mary Sari Notification Dikhao", "meri saari notification dikhao", "meri saari notification dikhao"),
         ("YouTuber Ars Kya Hai Chalau", "YouTube par Arj kiya hai Chalao.", "YouTube par Arj kiya hai Chalao."),
+        // Every word of the English reading is English, and none of it was said.
+        ("Open the car and son then hey.", "aaj kaun sa din hai", "aaj kaun sa din hai"),
         // The English reading was right.
         ("Open Figma then go to Zerodha.", "open fig madhye and go to zero da.", "Open Figma then go to Zerodha."),
         ("Open GitHub and check my notifications.", "Open geet hub and check my notifications.", "Open GitHub and check my notifications."),
@@ -79,6 +81,12 @@ import Testing
     func otherLanguagesOnlyFillInWhatIsNotEnglish(_ english: String, _ other: String, _ expected: String) {
         let known: Set<String> = ["play", "search", "youtube", "for", "send", "a", "message", "to", "and", "open", "github", "check", "my", "notifications", "vessel", "mail", "the", "third", "one", "on", "players", "hi", "stop", "3rd", "mary", "sari", "notification", "par", "figma", "then", "go", "zerodha", "fig", "zero"]
         #expect(MixedSpeech.mix(english, other, isKnown: known.contains) == expected)
+    }
+
+    @Test func anotherLanguageIsNoticed() {
+        let known: Set<String> = ["he", "din", "open", "and", "tell", "priya", "about", "it", "us"]
+        #expect(!MixedSpeech.isEnglish("aaj kaun sa din he", isKnown: known.contains) && !MixedSpeech.isEnglish("us gaane ko chalao", isKnown: known.contains) && !MixedSpeech.isEnglish("આજે કયો વાર છે", isKnown: known.contains))
+        #expect(MixedSpeech.isEnglish("Tell Priya about it.", isKnown: known.contains) && MixedSpeech.isEnglish("", isKnown: known.contains))
     }
 
     @Test func indiaGetsASecondLanguage() {

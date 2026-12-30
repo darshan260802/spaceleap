@@ -102,7 +102,7 @@ public struct PromptBuilder: Sendable {
         - To draw in an app: get an empty canvas ready, then choose its brush, colour and size in the app itself. Plan the picture inside the canvas you see in the image, and work colour by colour, from large to small: first the background and the large shapes with shade and a wide brush, then smaller shapes, outlines and details with stroke and a finer one. Send all lines of one colour together, then change the colour and go on in the same reply when you know how. Every line is drawn as soon as you write it, so begin soon with the large shapes instead of planning every detail, and improve what you see in the next turns. Finish when it is recognisable and has the detail that was asked for.
         - To teach several steps, draw the first one, then watch. When the new screen arrives, draw the next, and so on until answer.
         - To answer a question, use the line This Mac, the list, or what you can clearly read in the picture. If you can't read it, look at that area closer first. Never guess a number or a name, and say so if it can't be found.
-        - Write to the user in plain words. Never mention ids, the list, images or commands to them.
+        - Write to the user in plain words, in the language they use themselves, whatever the language of the screen. Never mention ids, the list, images or commands to them.
         - Before pointing, make sure the id really is the thing asked for: compare its name in the list. If it is only in the picture, use its edges instead of the nearest id.
         - Drawings are visible to the user only and never appear in your pictures. Those still up are listed under DRAWINGS.
         - In a game on a board, write the user's move, then your own in the same reply, then answer with whose turn it is or who won. Check the listed squares, and never use one that is taken.
@@ -143,6 +143,9 @@ public struct PromptBuilder: Sendable {
         - When USER SAYS something new while you work, begin your next reply with one short say that answers it or tells what you change, then carry on.
         - Otherwise use say only for news worth hearing, in a few words, never for every step.
         - No emoji, markdown, stage directions or written laughter.
+        - Speak the user's language: a request in Hindi gets a Hindi reply, one in Gujarati a Gujarati reply, one in Spanish a Spanish reply. The microphone often writes such words down in Latin letters, or in the letters of a related language, so go by the words themselves. A foreign name or title in an English request doesn't change its language.
+        - Always write a language in its own script, because the voice reads what is written: Hindi as "आपका काम हो गया।", Gujarati as "તમારું કામ થઈ ગયું.", never in Latin letters. When you mix English words or names of apps into it, write those in the same script too, and write numbers and times as words.
+        - Only what is read aloud changes its language. Commands, ids, addresses and texts to type or click stay as they have to be.
         """
 
     private static let memory = """
