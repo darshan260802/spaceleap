@@ -6,8 +6,6 @@ public struct SpokenPhrase: Sendable, Equatable {
     /// Seconds of quiet before it.
     public var pause: Double
     public var language: String
-    /// Only the best voices are told.
-    public var mood = Mood.plain
 
     public init(_ text: String, pause: Double = 0, language: String = "en") {
         self.text = text
@@ -50,20 +48,21 @@ public struct ReplyPhrases: Sendable {
         }
     }
 
-    /// The same phrases cut where the mood changes, for voices that can be told how to feel. Numbers are written out, since they read digits in English.
-    public static func felt(_ phrases: [SpokenPhrase], in languages: Set<String>) -> [SpokenPhrase] {
-        phrases.flatMap { phrase -> [SpokenPhrase] in
-            guard languages.contains(phrase.language) else { return [phrase] }
-            var pause = phrase.pause
-            let pieces = SpokenSentence.pieces(in: phrase.text).map { piece in
-                defer { pause = piece.pause }
-                var next = SpokenPhrase(IndicText.numbers(in: piece.text, phrase.language), pause: pause, language: phrase.language)
-                next.mood = piece.mood
-                return next
-            }
-            return pieces.isEmpty ? [phrase] : pieces
+    /// For the best voices: neighbouring phrases in one piece, as long as they are in one of `languages`. These voices work out rhythm, pauses and feeling from the
+    /// whole of it, and start afresh with every piece, which is heard as a change of tone. Numbers are written out, since they read digits in English.
+    public static func whole(_ phrases: [SpokenPhrase], in languages: Set<String>) -> [SpokenPhrase] {
+        phrases.reduce(into: []) { found, phrase in
+            guard languages.contains(phrase.language) else { return found.append(phrase) }
+            var next = phrase
+            next.text = IndicText.numbers(in: phrase.text, phrase.language)
+            guard let last = found.last, last.language == next.language, last.text.count + next.text.count < atOnce else { return found.append(next) }
+            let isEnded = last.text.last.map { ".!?…,;:—।॥\"”’')".contains($0) } ?? true
+            found[found.count - 1].text += (isEnded ? " " : ". ") + next.text
         }
     }
+
+    /// About 50 seconds. Longer replies are cut between two sentences.
+    static let atOnce = 700
 
     /// The model reads at most 50 of its tokens in one go, which is a little more than this many characters.
     static let together = 180

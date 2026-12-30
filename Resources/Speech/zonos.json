@@ -16,12 +16,6 @@
    "sha256": "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"
   },
   {
-   "path": "gguf/steer.gguf",
-   "to": "steer.gguf",
-   "bytes": 204960,
-   "sha256": "6e8e3f86e89a09801ce083b9286f43263ec696acfaff72e25aca537aa9efa90c"
-  },
-  {
    "path": "gguf/voices/Hindi/Ananya_hi_F_1.embedding.npy",
    "to": "voices/Ananya.npy",
    "bytes": 896,

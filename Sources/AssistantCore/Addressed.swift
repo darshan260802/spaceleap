@@ -9,7 +9,7 @@ public enum Addressed {
     /// Instructions start with one of these.
     private static let commands: Set<String> = [
         "open", "close", "search", "find", "click", "press", "tap", "type", "write", "scroll", "play", "pause", "send", "reply", "go", "switch", "show", "select", "choose", "copy", "paste", "delete", "remove",
-        "add", "create", "make", "use", "try", "download", "save", "undo", "redo", "zoom", "turn", "set", "change", "rename", "move", "skip", "highlight", "circle", "point", "draw", "clear", "refresh", "reload", "book", "email",
+        "add", "create", "make", "use", "try", "download", "save", "undo", "redo", "start", "record", "check", "read", "run", "zoom", "turn", "set", "change", "rename", "move", "skip", "highlight", "circle", "point", "draw", "clear", "refresh", "reload", "book", "email",
     ]
     /// These begin a correction of what is being done.
     private static let corrections = ["no the ", "no not ", "not that", "not this", "the other one", "wrong one", "instead", "actually ", "wait not ", "no use ", "no open ", "no click ", "no go ", "also ", "and ", "but ", "and then ", "then ", "after that ", "and also "]
@@ -33,7 +33,11 @@ public enum Addressed {
     /// `isWorking` means a task is under way, when words not meant for it do the most harm.
     /// `isKnown` means the words are a command Spaceleap knows by heart, such as "scroll down".
     /// `isEnglish` is false for words of another language. The lists here are English, and "he" is also how the Hindi "है" is written down.
-    public static func judge(_ text: String, isWorking: Bool, care: Care = .relaxed, isKnown: Bool = false, isEnglish: Bool = true) -> Verdict {
+    public static func judge(_ text: String, isWorking: Bool, care: Care = .relaxed, isKnown: Bool = false, isEnglish: Bool = true, names: [String] = []) -> Verdict {
+        // Called by the name the user gave it: "Friday, start a recording". It may be an ordinary word, as in "Friday was fun", so the rest has a say.
+        if let rest = WakePhrase.rest(of: text, after: names), !rest.isEmpty {
+            return judge(rest, isWorking: isWorking, care: .relaxed, isKnown: isKnown, isEnglish: isEnglish) == .yes ? .yes : .unsure
+        }
         // Its name settles it, wherever it is said.
         let spoken = Brand.joined(text.lowercased().replacingOccurrences(of: "’", with: "'").split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " "))
         if spoken.split(separator: " ").contains(Substring(Brand.spoken)) { return .yes }
@@ -71,8 +75,9 @@ public enum Addressed {
     """
 
     /// Asks the model about words that could be either. `task` is what is being worked on or still being said.
-    public static func question(_ words: String, task: String, recent: [String] = [], app: String = "", aloud: String = "") -> ModelRequest {
-        var lines = ["RECENT REQUESTS"] + (recent.isEmpty ? ["(none)"] : recent)
+    public static func question(_ words: String, task: String, recent: [String] = [], app: String = "", aloud: String = "", name: String = "") -> ModelRequest {
+        var lines = name.isEmpty ? [] : ["THE USER CALLS THE ASSISTANT", name, ""]
+        lines += ["RECENT REQUESTS"] + (recent.isEmpty ? ["(none)"] : recent)
         if !task.isEmpty { lines += ["", "UNDER WAY", task] }
         if !app.isEmpty { lines += ["", "APP IN FRONT", app] }
         // The user may be cutting in, or go on talking to somebody while it speaks.

@@ -138,6 +138,18 @@ enum TestState: Equatable {
     /// Further parts of the request the model is being asked about.
     @ObservationIgnored private var pieces = SpokenPieces<(text: String, whole: String?)>()
     let speaker = Speaker()
+    /// What was heard last and what became of it, so nobody has to guess why nothing happened. Only here in memory, and gone when the app closes.
+    struct Heard: Identifiable { let id = UUID(), time = Date(), text: String; var result: String }
+    private(set) var lastHeard: [Heard] = []
+
+    private func note(_ text: String, _ result: String) {
+        if let index = lastHeard.firstIndex(where: { $0.text == text }), lastHeard[index].time.timeIntervalSinceNow > -30 { lastHeard[index].result = result }
+        else { lastHeard = Array(([Heard(text: text, result: result)] + lastHeard).prefix(12)) }
+    }
+    func forgetHeard() { lastHeard = [] }
+
+    /// Goes up with every question whether a step may be taken.
+    @ObservationIgnored private var askedCount = 0
     @ObservationIgnored private var aloud = Aloud()
     /// What is said over a reply being read, until it is known whether the user is cutting in.
     @ObservationIgnored private var interruption = Interruption()
@@ -1056,6 +1068,7 @@ enum TestState: Equatable {
                 lastRefusal = .now
                 letPass(voiceProfile?.sample(for: Microphone.device.id) == nil ? "I don’t know your voice on this microphone yet" : "I heard someone else")
             }
+            if !text.isEmpty { note(text, "Another voice") }
         } else { waitForSpeech() }
         if !text.isEmpty { metrics.record(.voice, since: words.quietSince) }
         let runner = runner
@@ -1121,26 +1134,56 @@ enum TestState: Equatable {
         switch intent {
         case .ignore:
             if !phase.isRunning, !text.isEmpty { letPass(text) }
-            if situation == .confirming, !text.isEmpty, settings.voice.approvesByVoice { hint = "Say “Go ahead” or “Don’t”" }
+            if situation == .confirming, !text.isEmpty, settings.voice.approvesByVoice { hint = "Yes or no?" }
         case .stop: if phase.isRunning { stop(.voice) } else { closeLauncher() }
         case .allow:
             if !settings.voice.approvesByVoice { hint = "Click Allow to continue" }
-            // With "Only listen to me", other voices never get this far. A word too short to judge might still be one.
-            else if verdict == .unclear { hint = "Say “Yes, go ahead” so I’m sure it’s you" }
+            // With "Only listen to me", other voices never get this far. "Yes" is too short to know a voice by, and the user wants it to count.
+            else if verdict == .stranger { hint = "Was that you? Say it again" }
             else { decide(true) }
         case .deny: decide(false)
         case .say(let request):
             if case .confirming = phase {
-                // Something said in the room isn't an answer. Only a clear correction takes the place of the step.
-                guard isDirect || Addressed.judge(request, isWorking: true, isEnglish: isEnglish(request)) == .yes else {
-                    hint = settings.voice.approvesByVoice ? "Say “Go ahead” or “Don’t”" : "Click Allow to continue"
-                    return
-                }
-                Task {
-                    await runner?.steer(request)
-                    decide(false)
-                }
+                settle(request, step: step, isDirect: isDirect, isStranger: verdict == .stranger)
             } else { consider(request, words, isDirect: isDirect) }
+        }
+    }
+
+    /// An answer to "may I?" that is neither a plain yes nor a plain no. The model tells what it means, and only for the step that is still waiting.
+    private func settle(_ words: String, step: String, isDirect: Bool, isStranger: Bool) {
+        let id = runID, asked = askedCount, runner = runner, mayAllow = settings.voice.approvesByVoice, isCorrection = isDirect || Addressed.judge(words, isWorking: true, isEnglish: isEnglish(words)) == .yes
+        hint = "One moment"
+        Task {
+            var reply = "", answer = Consent.other
+            let question = Consent.question(words, step: step, task: currentTask), client = client()
+            let text = await withTaskGroup(of: String?.self) { group in
+                group.addTask {
+                    var said = ""
+                    do { for try await part in client.stream(question) { said += part } } catch { return nil }
+                    return said
+                }
+                group.addTask { try? await Task.sleep(for: .seconds(6)); return nil }
+                defer { group.cancelAll() }
+                return await group.next() ?? nil
+            }
+            reply = text ?? ""
+            answer = Consent.read(reply)
+            Self.log.notice("Answer to a question: \(answer.rawValue, privacy: .public)")
+            // It may have been clicked in the meantime, and the next question needs an answer of its own.
+            guard id == runID, asked == askedCount, confirmation != nil else { return }
+            switch answer {
+            case .allow where mayAllow && !isStranger: decide(true)
+            case .allow: hint = mayAllow ? "Was that you? Say it again" : "Click Allow to continue"
+            case .deny: decide(false)
+            case .change:
+                await runner?.steer(words)
+                decide(false)
+            case .other:
+                // Without an answer from the model, a clear instruction still takes the place of the step.
+                guard text == nil, isCorrection else { hint = mayAllow ? "Yes or no?" : "Click Allow to continue"; return }
+                await runner?.steer(words)
+                decide(false)
+            }
         }
     }
 
@@ -1151,14 +1194,16 @@ enum TestState: Equatable {
         var isAnswer = false
         if case .asking = phase { isAnswer = true }
         let isOpen = phase.isRunning && spoken.isOpen
-        var verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty, isEnglish: isEnglish(request))
+        var verdict = isDirect ? .yes : Addressed.judge(request, isWorking: isWorking, care: settings.voice.care, isKnown: !plans(for: request).isEmpty, isEnglish: isEnglish(request), names: settings.voice.wakePhrases)
         // "He wants it before lunch" sounds like talk, but in the middle of the user's own request it may well belong to it.
         if isOpen, verdict == .no, knowsVoice, words.verdict == .sure || words.verdict == .user { verdict = .unsure }
+        if verdict == .yes { note(request, "Taken as a request") }
         func pass(certain: Bool) { deliver(request, isSpoken: true, isCertain: certain, whole: isMixed ? nil : words.whole) }
         switch verdict {
         case .no where !isAnswer || request.split(separator: " ").count > 3:
             // The recording of an unfinished request now has these words in it.
             isMixed = true
+            note(request, "Sounded like talk between people")
             if !phase.isRunning { letPass(request) }
         case .unsure where isAnswer: pass(certain: false)
         case .unsure where isOpen:
@@ -1217,7 +1262,7 @@ enum TestState: Equatable {
     private func isMeant(_ words: String, task: String, aloud: String = "") async -> Bool? {
         let client = client(), least = settings.voice.care.least
         let question = Addressed.question(words, task: task, recent: earlier.suffix(4).map { "\($0.entry.action) -> \($0.entry.outcome.prefix(80))" },
-                                          app: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", aloud: aloud)
+                                          app: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", aloud: aloud, name: settings.voice.wakes ? settings.voice.wakePhrase : "")
         return await withTaskGroup(of: Int?.self) { group in
             group.addTask {
                 var reply = ""
@@ -1232,6 +1277,7 @@ enum TestState: Equatable {
             let score = await group.next() ?? nil
             // The number only, never the words.
             Self.log.notice("Meant for it: \(score ?? -1) of 100, needs \(least)")
+            await note(words, score.map { $0 >= least ? "Taken as a request (\($0) of 100)" : "Didn’t seem meant for me (\($0) of 100, needs \(least))" } ?? "The model gave no answer")
             return score.map { $0 >= least }
         }
     }
@@ -1382,6 +1428,7 @@ enum TestState: Equatable {
         guard id == runID else { return false }
         return await withCheckedContinuation {
             confirmation = $0
+            askedCount += 1
             asksAboutItself = reason.hasPrefix("Set “")
             hint = settings.voice.approvesByVoice ? isAnswerable() : nil
             phase = .confirming(reason)
@@ -1392,13 +1439,13 @@ enum TestState: Equatable {
     /// Makes sure an answer can be heard. A task started by holding a key or by typing leaves the microphone off.
     private func isAnswerable() -> String {
         switch settings.voice.opening {
-        case .waitsForKey where !isListening: return "Hold \(settings.voice.talkKey.title) and say “Go ahead”"
+        case .waitsForKey where !isListening: return "Hold \(settings.voice.talkKey.title) and say yes or no"
         // Switched off by the user's own hand, so it stays off.
         case .listens where !isListening && aloud.isMicOff: return "Click Allow to continue"
         case .listens where !isListening && talk == .none: startListening()
         default: break
         }
-        return "Or say “Go ahead”"
+        return "Or say yes or no"
     }
 
     func decide(_ allowed: Bool) {

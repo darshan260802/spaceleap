@@ -47,8 +47,8 @@ public struct SpokenVoice: Sendable, Equatable {
 
     public init(_ language: String, _ gender: ReplyVoice.Gender) { (self.language, self.gender) = (language, gender) }
 
-    /// The same for the best voices: language, name and how glad to sound, from -1 to 1.
-    public func expressive(_ mood: Mood) -> String { "\(language):\(gender == .male ? "Arjun" : "Ananya"):\(mood == .happy ? 1 : mood == .sad ? -1 : 0)" }
+    /// The same for the best voices, which have names.
+    public var expressive: String { "\(language):\(gender == .male ? "Arjun" : "Ananya")" }
 
     public init(id: String) {
         let parts = id.split(separator: ":").map(String.init)

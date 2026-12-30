@@ -2,6 +2,16 @@ import Testing
 @testable import AssistantCore
 
 @Suite struct AddressedTests {
+    /// With the bar open, "Friday, start a recording" was judged like any other talk, and could be dropped.
+    @Test func calledByItsNameItListens() {
+        for care in Addressed.Care.allCases {
+            for words in ["Friday start a audio recording", "Friday, open Notes", "Hey Friday, search for trains"] { #expect(Addressed.judge(words, isWorking: false, care: care, names: ["Friday"]) == .yes, "\(words)") }
+            #expect(Addressed.judge("Friday he told me about lunch", isWorking: false, care: care, names: ["Friday"]) == .unsure)
+        }
+        #expect(Addressed.question("x", task: "", name: "Friday").text.hasPrefix("THE USER CALLS THE ASSISTANT\nFriday"))
+        #expect(!Addressed.question("x", task: "").text.contains("CALLS"))
+    }
+
     /// "he", "us" and "man" are Hindi words too when it is written in Latin letters. Requests were dropped because of them.
     @Test(arguments: ["aaj kaun sa din he", "us gaane ko chalao", "mera man he gaana sunne ka", "aaje kayo vaar chhe"]) func otherLanguagesAreNeverDroppedUnasked(_ text: String) {
         for care in Addressed.Care.allCases { for isWorking in [true, false] { #expect(Addressed.judge(text, isWorking: isWorking, care: care, isEnglish: false) == .unsure) } }

@@ -145,13 +145,9 @@ private final class SupertonicVoices: SpeechVoices {
     func read(_ order: SpeechWire.Order, _ send: ([Float]) -> Bool) async throws {
         let choice = SpokenVoice(id: order.voice)
         guard let voices, let style = styles[choice.gender] else { throw CommandError("The voice isn’t ready.") }
-        var pause = 0.0
-        for piece in SpokenSentence.pieces(in: order.text) {
-            let made = try await voices.synthesize(text: piece.text, language: choice.language, style: style, speed: Supertonic3Constants.defaultSpeed / piece.mood.length)
-            let sound = Delivery.shaped(IndicSound.levelled(try Self.converted(made.samples)), from: SpeechLine.rate, lift: piece.mood.lift)
-            guard send([Float](repeating: 0, count: Int(SpeechLine.rate * pause)) + Delivery.trimmed(sound)) else { return }
-            pause = piece.pause
-        }
+        // In one piece and as it is made: cut by mood and with the pitch moved, the tone jumped from one sentence to the next.
+        let made = try await voices.synthesize(text: order.text, language: choice.language, style: style)
+        _ = send(IndicSound.levelled(try Self.converted(made.samples)))
     }
 
     /// It makes 44,100 samples a second.

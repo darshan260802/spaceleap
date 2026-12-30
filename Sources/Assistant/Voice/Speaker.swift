@@ -95,8 +95,8 @@ import Observation
 
     private func begin(_ text: String, patience: Double = 1.5) {
         silence()
-        let felt = Set(SpokenLanguage.expressive.filter { speech.engine == .natural && library.best(for: $0)?.engine == .zonos })
-        let phrases = ReplyPhrases.felt(ReplyPhrases.flowing(text, usual: usual), in: felt)
+        let expressive = Set(SpokenLanguage.expressive.filter { speech.engine == .natural && library.best(for: $0)?.engine == .zonos })
+        let phrases = ReplyPhrases.whole(ReplyPhrases.flowing(text, usual: usual), in: expressive)
         guard !phrases.isEmpty else { return ended() }
         saying = text
         isSpeaking = true
@@ -157,17 +157,17 @@ import Observation
     private func send() {
         guard let current, let helper = helpers[current] else { return }
         while let (id, phrase) = unsent.first, let next = natural(phrase.language), next.engine == current {
-            helper.process.say(id, phrase.text, voice: voice(for: phrase, next.language, from: current))
+            helper.process.say(id, phrase.text, voice: voice(for: next.language, from: current))
             unsent.removeFirst()
         }
         // The Indian languages are loaded with their first sentence, which a slower Mac needs a moment for.
         expect(within: current == .indic ? 8 : current == .zonos ? 5 : 3, "The natural voice stopped answering.", closes: true)
     }
 
-    private func voice(for phrase: SpokenPhrase, _ language: String, from engine: Engine) -> String {
+    private func voice(for language: String, from engine: Engine) -> String {
         switch engine {
         case .phonon: speech.voice.id
-        case .zonos: SpokenVoice(language, speech.gender).expressive(phrase.mood)
+        case .zonos: SpokenVoice(language, speech.gender).expressive
         case .indic, .supertonic: SpokenVoice(language, speech.gender).id
         }
     }

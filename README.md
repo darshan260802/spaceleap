@@ -129,7 +129,8 @@ Choose these under **Settings > Voice**:
   When your words don't make it clear, your AI model is asked. Saying "Spaceleap" or holding the talk key always counts.
 - **Allow everything** for a short while: point at the bar and hold the shield for a second. Spaceleap then no longer asks before it sends, buys or
   deletes, until the bar closes or you press Esc twice. The moon is gold meanwhile. To always allow it, see **Settings > Control**.
-- **Approve steps by voice** lets you say "Go ahead" or "Send it" when Spaceleap asks. A plain "yes" isn't enough.
+- **Approve steps by voice** lets you answer in your own words when Spaceleap asks: "Yes", "go ahead", "that's good", "haan kar do" or "no, leave it". Your AI model is asked what
+  you meant when it isn't a plain yes or no. A short "yes" can't be told apart by its voice, so somebody next to you could say it too.
 
 ## Choose a model
 
@@ -213,6 +214,7 @@ There is no Spaceleap server, no account and no analytics.
 **Goes to the model you chose, while you use it**
 - Your request, and recent ones for context.
 - Words that may or may not have been meant for Spaceleap, to find out which, and the reply it is reading if you talk over it.
+- What you say when it asks before a step, together with that step, unless it is a plain yes or no.
 - What it remembers that fits the request. Saved personal details go along only when a task needs them.
 - The text and buttons on your screen, the names of open windows and apps, and the date and battery level.
 - A picture of your screen, when the task needs one. Spaceleap doesn't save these pictures. Your provider's own rules apply to what it receives.

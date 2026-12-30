@@ -397,6 +397,7 @@ private struct VoicePage: View {
         TalkSection(model: model, languages: languages).task { languages = await SpeechEngine.languages() }
         ReplySection(model: model)
         ReplyLanguagesSection(model: model)
+        HeardSection(model: model)
         WakeSection(model: model)
         RecognitionSection(model: model, languages: languages)
         PeopleSection(model: model)
@@ -565,13 +566,32 @@ struct CareSection: View {
     }
 }
 
+/// Settings > Voice: the last things that were heard, and why something was left out.
+struct HeardSection: View {
+    let model: AppModel
+
+    var body: some View {
+        if !model.lastHeard.isEmpty {
+            Section {
+                ForEach(model.lastHeard) { heard in
+                    LabeledContent { Text(heard.time, style: .time).foregroundStyle(.secondary).monospacedDigit() } label: {
+                        Text(heard.text).lineLimit(2)
+                        Note(heard.result)
+                    }
+                }
+                Button("Clear") { model.forgetHeard() }
+            } header: { Text("Last heard").font(.ui(13, .semibold)) } footer: { Note("Kept on this Mac until \(Brand.name) closes, and never saved. If the words are wrong, try another recogniser above.") }
+        }
+    }
+}
+
 struct VoiceApprovalSection: View {
     @Bindable var model: AppModel
 
     var body: some View {
         Section {
             Toggle("Approve steps by voice", isOn: $model.settings.voice.approvesByVoice).tint(Theme.track)
-        } footer: { Note("Lets you say “Allow” or “Go ahead” when \(Brand.name) asks before sending, buying or deleting. Anyone your Mac can hear could say it too. Saying “No” always works.") }
+        } footer: { Note("Lets you answer when \(Brand.name) asks before sending, buying or deleting: “Yes”, “go ahead”, “that’s good”, in any language. Anyone your Mac can hear could say it too, and a short “yes” can’t be told apart by its voice. Saying no always works.") }
     }
 }
 

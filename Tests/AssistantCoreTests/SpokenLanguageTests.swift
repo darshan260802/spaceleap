@@ -68,17 +68,21 @@ import Testing
         #expect(Set(SpokenLanguage.wide).isDisjoint(with: SpokenLanguage.indic) && SpokenLanguage.engine(for: "en") == .phonon && SpokenLanguage.engine(for: "zh") == nil)
     }
 
-    /// The best voices are told how each part should feel, and don't get digits, which they would read in English.
-    @Test func theBestVoicesGetMoodsAndWords() throws {
-        let phrases = ReplyPhrases.flowing("અરેરે... એ શો 9:40 વાગ્યે વેચાઈ ગયો. શું હું બીજો શોધું? મળી ગયો!"), felt = ReplyPhrases.felt(phrases, in: ["gu"])
-        #expect(felt.map(\.mood) == [.sad, .plain, .happy] && felt.allSatisfy { $0.language == "gu" && !$0.text.contains(where: \.isNumber) })
-        #expect(felt[0].pause == 0 && felt[1].pause > 0.3 && felt[0].text.contains("નવ ચાલીસ"))
-        #expect(ReplyPhrases.felt(phrases, in: []) == phrases)
-        #expect(ReplyPhrases.felt(ReplyPhrases.flowing("મેં Chrome ખોલી દીધું છે."), in: ["gu"]).map(\.text) == ["મેં Chrome ખોલી દીધું છે."])
-        #expect(SpokenVoice("gu", .male).expressive(.sad) == "gu:Arjun:-1" && SpokenVoice("hi", .female).expressive(.plain) == "hi:Ananya:0")
+    /// Cut in pieces, the tone changed from one to the next.
+    @Test func theBestVoicesGetAReplyInOnePiece() throws {
+        let reply = "અરેરે... એ શો 9:40 વાગ્યે વેચાઈ ગયો. શું હું બીજો શોધું?\n\nમળી ગયો!\n- એક\n- બે"
+        let whole = ReplyPhrases.whole(ReplyPhrases.flowing(reply), in: ["gu"])
+        #expect(whole.map(\.text) == ["અરેરે... એ શો નવ ચાલીસ વાગ્યે વેચાઈ ગયો. શું હું બીજો શોધું? મળી ગયો! એક. બે"])
+        let phrases = ReplyPhrases.flowing(reply)
+        #expect(ReplyPhrases.whole(phrases, in: []) == phrases)
+        #expect(ReplyPhrases.whole(ReplyPhrases.flowing("Your message is ready to send. મેં Chrome ખોલી દીધું છે."), in: ["gu"]).map(\.language) == ["en", "gu"])
+        let long = ReplyPhrases.whole(ReplyPhrases.flowing(String(repeating: "તમારું કામ થઈ ગયું છે. ", count: 60)), in: ["gu"])
+        #expect(long.count == 2 || long.count == 3)
+        #expect(long.allSatisfy { $0.text.count <= ReplyPhrases.atOnce + 1 && $0.text.hasSuffix(".") })
+        #expect(SpokenVoice("gu", .male).expressive == "gu:Arjun" && SpokenVoice("hi", .female).expressive == "hi:Ananya")
         let list = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/Speech/zonos.json"), encoding: .utf8)
         for language in SpokenLanguage.expressive { #expect(SpokenLanguage.indic.contains(language) && list.contains("reading/zonos3_mini_heads_\(language).json")) }
-        #expect(["voices/Ananya.npy", "voices/Arjun.npy", "backbone-ptq-edit.gguf", "zac-keep2.gguf", "steer.gguf"].allSatisfy(list.contains))
+        #expect(["voices/Ananya.npy", "voices/Arjun.npy", "backbone-ptq-edit.gguf", "zac-keep2.gguf"].allSatisfy(list.contains))
     }
 
     @Test func voicesAreNamedForTheHelper() {
@@ -236,13 +240,11 @@ import Testing
         #expect(abs(middle(other) - middle(even)) < 3 && abs(other.count - 72_000) < 10)
     }
 
-    @Test func neighboursOfOneMoodStayTogether() {
-        let pieces = SpokenSentence.pieces(in: "¡Sí! ¡Lo encontré, a las 3.5! Tu reunión es el viernes. Oh, no... se agotó. ¿Busco otro?")
-        #expect(pieces.map(\.text) == ["¡Sí! ¡Lo encontré, a las 3.5!", "Tu reunión es el viernes.", "Oh, no... se agotó.", "¿Busco otro?"])
-        #expect(pieces.map(\.mood) == [.happy, .plain, .sad, .plain])
-        #expect(SpokenSentence.pieces(in: "やった！見つかりました！会議は金曜日です。").map(\.mood) == [.happy, .plain])
+    @Test func sentencesAreFoundInEveryScript() {
+        #expect(SpokenSentence.all(in: "¡Sí! ¡Lo encontré, a las 3.5! ¿Busco otro?").map(\.mood) == [.happy, .happy, .plain])
+        #expect(SpokenSentence.all(in: "やった！会議は金曜日です。").count == 2)
         #expect(SpokenSentence.all(in: "... !").isEmpty && SpokenSentence.all(in: "5").map(\.text) == ["5"])
-        #expect(Mood.plain.length == 1 && Mood.sad.length > 0.98 && Mood.happy.lift > 0 && Mood.sad.lift < 0)
+        #expect(Mood.plain.length == 1 && Mood.happy.lift > 0 && Mood.sad.lift < 0)
     }
 
     @Test func silenceAndScrapsAreSafe() {

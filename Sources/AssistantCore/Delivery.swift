@@ -34,14 +34,6 @@ public struct SpokenSentence: Sendable, Equatable {
         add(rest, "")
         return found
     }
-
-    /// Neighbours of one mood in one piece, for a voice that finds its own rhythm across them.
-    public static func pieces(in text: String) -> [SpokenSentence] {
-        all(in: text).reduce(into: []) { found, next in
-            guard let last = found.last, last.mood == next.mood else { return found.append(next) }
-            found[found.count - 1] = SpokenSentence(text: last.text + " " + next.text, mood: last.mood, pause: next.pause)
-        }
-    }
 }
 
 /// Gives a voice that speaks evenly the melody of a lively one. Where the pitch goes up the sound is played a little faster, and where it goes down a

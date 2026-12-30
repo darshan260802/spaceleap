@@ -55,7 +55,9 @@ import Testing
         #expect(VoiceIntent.read("Stop the music.", in: .working) == .say("Stop the music."))
         #expect(VoiceIntent.read("Yeah.", in: .idle) == .ignore)
         #expect(VoiceIntent.read("Yes.", in: .asking) == .say("Yes."))
-        #expect(VoiceIntent.read("Yes.", in: .confirming) == .ignore)
+        #expect(VoiceIntent.read("Yes.", in: .confirming) == .allow && VoiceIntent.read("No.", in: .confirming) == .deny && VoiceIntent.read("Um.", in: .confirming) == .ignore)
+        // Anything else is left to the model.
+        #expect(VoiceIntent.read("That’s good.", in: .confirming) == .say("That’s good."))
         #expect(VoiceIntent.read("Go ahead.", in: .confirming) == .allow)
         #expect(VoiceIntent.read("Don’t allow!", in: .confirming) == .deny)
         #expect(VoiceIntent.read("Go ahead.", in: .idle) == .say("Go ahead."))
@@ -92,9 +94,18 @@ import Testing
         #expect(VoiceIntent.read("Yeah.", in: .idle) == .ignore)
     }
 
-    @Test(arguments: ["Allow.", "Go ahead", "Yes, go ahead.", "Okay, allow it", "Send it", "Yes, send the message", "Please send", "do it", "Sure, go ahead please"])
+    @Test(arguments: ["Allow.", "Go ahead", "Yes, go ahead.", "Okay, allow it", "Send it", "Yes, send the message", "Please send", "do it", "Sure, go ahead please", "Yes.", "yeah", "Okay.", "Yes, please.", "yes yes", "Sure.", "haan", "હા.", "हाँ।"])
     func givesPermission(_ words: String) { #expect(VoiceIntent.read(words, in: .confirming, step: "Press “Send”") == .allow) }
 
-    @Test(arguments: ["Yes.", "Delete it", "Don't send it", "send it to Priya instead", "did you send it yesterday", "no, go ahead without me", "okay"])
+    @Test(arguments: ["yes but send it to Priya", "yesterday", "okay what is this", "Delete it", "Don't send it", "send it to Priya instead", "did you send it yesterday", "no, go ahead without me"])
     func isNotPermission(_ words: String) { #expect(VoiceIntent.read(words, in: .confirming, step: "Press “Send”") != .allow) }
+
+    @Test(arguments: ["No.", "Nope", "don't do that", "નહીં", "नहीं।", "nah"])
+    func refuses(_ words: String) { #expect(VoiceIntent.read(words, in: .confirming, step: "Press “Send”") == .deny) }
+
+    @Test func onlyOneClearWordIsAnAnswer() {
+        #expect(Consent.read("allow") == .allow && Consent.read("Deny.\n") == .deny && Consent.read(" change") == .change)
+        for unclear in ["", "I would allow this", "allow deny", "yes", "42"] { #expect(Consent.read(unclear) == .other) }
+        #expect(Consent.question("that's good", step: "Press “Send”", task: "mail Sam").text.contains("that's good") && Consent.instructions.contains("isn't allow"))
+    }
 }

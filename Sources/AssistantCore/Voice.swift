@@ -232,18 +232,22 @@ public enum VoiceIntent: Sendable, Equatable {
         Brand.joined(text.lowercased().replacingOccurrences(of: "’", with: "'").split { !$0.isLetter && !$0.isNumber && $0 != "'" }.joined(separator: " ")).split(separator: " ").map(String.init)
     }
 
+    /// Said in answer to a question these are enough. For everything else people say, `Consent` asks the model.
+    private static let agrees: Set<String> = ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "alright", "all right", "haan", "haa", "हाँ", "हां", "हा", "હા", "sí", "si", "oui", "ja"]
     private static let allows: Set<String> = ["allow", "allowed", "approve", "approved", "go ahead", "go for it", "do it", "do that", "confirm", "confirmed", "proceed", "continue", "carry on", "permit"]
     private static let opening: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please", "just", "now", "i", Brand.spoken]
     private static let closing: Set<String> = ["please", "it", "that", "this", "now", "them", "thanks", "the", "message", "mail", "email", "file", "yes"]
-    private static let denies: Set<String> = ["no", "nope", "don't", "don't allow", "do not allow", "don't do it", "don't do that", "no don't", "deny", "no stop"]
+    private static let denies: Set<String> = ["no", "nope", "don't", "don't allow", "do not allow", "don't do it", "don't do that", "no don't", "deny", "no stop", "nah", "no no", "nahi", "nahin", "नहीं", "ना", "ના", "નહીં", "non", "nein"]
     private static let fillers: Set<String> = [
         "yeah", "yes", "no", "ok", "okay", "um", "uh", "hmm", "mm", "mhm", "ah", "oh", "thanks", "thank you", "great", "nice", "cool", "good", "perfect",
         "you", "bye", "hello", "hi", "hey", "so", "and", "the", Brand.spoken, "hey \(Brand.spoken)", "right", "wow",
     ]
 
-    /// Whether this clearly gives permission for `step`, such as "Press “Send”". A bare "yes" isn't enough: people say it to each other.
+    /// Whether this clearly gives permission for `step`, such as "Press “Send”".
     static func allows(_ plain: String, _ step: String) -> Bool {
         var words = plain.split(separator: " ").map(String.init)
+        // "Yes", "yes, please" and "okay, sure". It was asked a moment ago, so that is the answer.
+        if words.contains(where: agrees.contains), words.allSatisfy({ agrees.contains($0) || opening.contains($0) || $0 == "thanks" }) { return true }
         guard words.count <= 7, Set(words).isDisjoint(with: ["don't", "dont", "not", "no", "never", "stop", "wait", "instead"]) else { return false }
         while let first = words.first, opening.contains(first) { words.removeFirst() }
         if allows.contains(words.joined(separator: " ")) { return true }
@@ -267,7 +271,8 @@ public enum VoiceIntent: Sendable, Equatable {
         case .confirming:
             if allows(plain, step) { return .allow }
             if denies.contains(plain) { return .deny }
-            return fillers.contains(plain) ? .ignore : .say(text)
+            // "That's good" and "perfect" may be an answer, and "um" isn't.
+            return ["um", "uh", "hmm", "mm", "ah", "oh", "so", "and", "the"].contains(plain) ? .ignore : .say(text)
         case .idle where Greeting.reply(to: text) != nil: return .say(text)
         case .idle, .working: return fillers.contains(plain) ? .ignore : .say(text)
         }

@@ -2,13 +2,12 @@
 //
 //   spaceleap-zonos <folder>
 //
-// Orders come in and sound goes out as described in Sources/AssistantCore/SpeechLine.swift (SpeechWire). A voice is "language:name:mood", where the
-// name is a file in the folder's "voices" and the last part is how strongly the mood is steered, from -1 (sorry) to 1 (happy).
+// Orders come in and sound goes out as described in Sources/AssistantCore/SpeechLine.swift (SpeechWire). A voice is "language:name", where the
+// name is a file in the folder's "voices". A reply should come in one piece: every order is a performance of its own, and the tone changes between two.
 #include "zac.h"
 #include "zonos3-laci.h"
 #include "zonos3-sampler.h"
 #include "zonos3-short-text.h"
-#include "zonos3-steer.h"
 #include "zonos3-text.h"
 #include "zonos3.h"
 #include "npy.h"
@@ -29,6 +28,9 @@
 #include <unistd.h>
 
 namespace {
+
+// How freely it speaks. Its makers use 0.75, at which the tone sometimes jumps within a reply.
+float warmth = 0.55f;
 
 struct Order { uint32_t id; std::string voice, text; };
 enum Kind : uint32_t { ready, sound, ended, failed };
@@ -139,7 +141,7 @@ std::optional<int> with_company(const zonos3_tokenizer & tok, const std::string 
 
 // Writes speech for a prompt row by row, and watches which word is being read. Where words are skipped, repeated or made up it goes back and tries again.
 // `on_rows` gets every row that is final.
-bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3_prompt & prompt, const zonos3_steering & mood, const zonos3_laci::LaciHeads & heads,
+bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3_prompt & prompt, const zonos3_laci::LaciHeads & heads,
               std::optional<int> company, uint32_t seed, int longest, int & end, const std::function<bool(const std::vector<int32_t> &)> & on_row) {
     const int books = (int) model.hp.n_codebooks, wide = books + 1, base = prompt.n_rows - prompt.prefill_frames;
     std::vector<float> ids(prompt.ids.begin(), prompt.ids.end()), logits((size_t) model.hp.audio_vocab * books);
@@ -174,9 +176,9 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
         for (int row = rows.begin; row < rows.end; ++row) if (!on_row(session.stream()[row])) return false;
         return true;
     };
-    auto sampler = [&](uint32_t now) { zonos3_sampling sampling; sampling.seed = now; return std::make_unique<zonos3_sampler>(sampling, model.hp); };
+    auto sampler = [&](uint32_t now) { zonos3_sampling sampling; sampling.seed = now; sampling.temperature = warmth; return std::make_unique<zonos3_sampler>(sampling, model.hp); };
     auto dice = sampler(seed);
-    int history = 0, limit = longest;
+    int limit = longest;
     if (!zonos3_batch_slot_prefill(state, 0, ids.data(), prompt.n_rows, prompt.cond, logits.data())) return false;
     bool has_reading = false;
     for (;;) {
@@ -214,7 +216,6 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
             look(session.probe_mask());
             probe.mask.reset();
             probe.stop = has_reading = false;
-            history = again->history_rows;
             limit = again->max_tokens;
             dice = sampler((uint32_t) again->seed.value_or(seed));
             for (int row = prompt.prefill_frames; row < again->n_rows; ++row) dice->accept(std::vector<int>(stream[row].begin(), stream[row].begin() + books));
@@ -222,12 +223,31 @@ bool generate(const zonos3_model & model, zonos3_batch_ctx & state, const zonos3
             if (!zonos3_batch_slot_prefill(state, 0, ids.data(), slot.n_past, cond, logits.data()) || !hand_over(session.drain())) return false;
             continue;
         }
-        if (mood.hidden_active()) mood.delta_at(history + slot.step, slot.steer);
         if (!zonos3_batch_step(state, {&slot})) return false;
         std::memcpy(logits.data(), zonos3_batch_slot_logits(state, 0), logits.size() * sizeof(float));
         has_reading = true;
     }
 }
+
+// Lets the last moment fade instead of breaking off, and the first one rise. Both are too short to be heard as such.
+class Edges {
+    static constexpr size_t rise = 120, fall = 360;
+    std::vector<float> held;
+    size_t begun = 0;
+
+public:
+    std::vector<float> feed(const std::vector<float> & samples, bool is_last) {
+        for (float sample : samples) {
+            held.push_back(begun < rise ? sample * (float) begun / rise : sample);
+            ++begun;
+        }
+        if (is_last) for (size_t i = 0, count = std::min(fall, held.size()); i < count; ++i) held[held.size() - 1 - i] *= (float) i / count;
+        const size_t ready = is_last ? held.size() : held.size() - std::min(fall, held.size());
+        std::vector<float> out(held.begin(), held.begin() + ready);
+        held.erase(held.begin(), held.begin() + ready);
+        return out;
+    }
+};
 
 } // namespace
 
@@ -259,27 +279,23 @@ int main(int argc, char ** argv) {
     const std::string folder = argv[1];
     zonos3_model model;
     zac_model decoder;
-    zonos3_steer_bundle moods;
-    std::string problem;
-    if (!zonos3_model_load(model, (folder + "/backbone-ptq-edit.gguf").c_str(), true) || !zac_load(decoder, (folder + "/zac-keep2.gguf").c_str(), true) ||
-        !zonos3_steer_load(moods, (folder + "/steer.gguf").c_str(), model, problem)) {
+    if (!zonos3_model_load(model, (folder + "/backbone-ptq-edit.gguf").c_str(), true) || !zac_load(decoder, (folder + "/zac-keep2.gguf").c_str(), true)) {
         answer(0, failed);
         _exit(1);
     }
-    if (argc > 2 && std::string(argv[2]) == "--moods") for (const auto & one : moods.dirs) fprintf(stderr, "%s%s\n", one.id.c_str(), one.hidden ? " hidden" : "");
     std::map<std::string, std::vector<float>> voices;
 
     zonos3_batch_ctx state;
     zonos3_batch_features features;
     features.probe_max_text = 1024;
-    if (!zonos3_batch_init(state, model, 1, 3072, moods.sources, features)) { answer(0, failed); _exit(1); }
+    if (!zonos3_batch_init(state, model, 1, 3072, {}, features)) { answer(0, failed); _exit(1); }
     std::map<std::string, zonos3_laci::LaciHeads> readers;
 
     // Returns false when it can't be read. Sound that is no longer wanted ends it early.
     auto speak = [&](const Order & order, bool is_silent) {
-        const size_t one = order.voice.find(':'), two = order.voice.find(':', one + 1);
-        if (one == std::string::npos || two == std::string::npos) return false;
-        const std::string language = order.voice.substr(0, one), name = order.voice.substr(one + 1, two - one - 1);
+        const size_t middle = order.voice.find(':');
+        if (middle == std::string::npos) return false;
+        const std::string language = order.voice.substr(0, middle), name = order.voice.substr(middle + 1);
         if ((name + language).find('/') != std::string::npos) return false;
         if (!readers.count(language)) readers[language] = zonos3_laci::LaciHeads::load(folder + "/reading/zonos3_mini_heads_" + language + ".json");
         auto & saved = voices[name];
@@ -287,22 +303,8 @@ int main(int argc, char ** argv) {
             std::vector<int64_t> shape;
             if (!npy::load_f32((folder + "/voices/" + name + ".npy").c_str(), saved, shape) || saved.size() != model.hp.speaker_dim) { saved.clear(); return false; }
         }
-        std::vector<float> voice = saved;
-        const double mood = std::strtod(order.voice.c_str() + two + 1, nullptr);
-        std::map<std::string, double> controls;
-        if (const char * custom = getenv("ZONOS_CONTROLS")) {
-            for (const char * at = custom; *at;) { const char * is = strchr(at, '='); if (!is) break; char * end; const double dose = strtod(is + 1, &end); controls[std::string(at, is)] = dose; at = *end ? end + 1 : end; }
-        } else if (std::abs(mood) > 0.05) controls = {{"mood.valence", mood}, {"mood.arousal", mood}};
-        zonos3_steering steering;
-        std::string why;
-        std::optional<zonos3_steer_release_frames> release;
-        if (!controls.empty() && (!zonos3_steer_request_release(&moods, NAN, NAN, NAN, ZONOS3_FRAME_RATE, release, why) ||
-            !zonos3_steer_resolve(moods, controls, {}, (int) utf8_length(order.text), ZONOS3_STEER_FRAMES_PER_CHAR, &voice, steering, why, release ? &*release : nullptr))) {
-            fprintf(stderr, "mood: %s\n", why.c_str());
-            steering = {};
-        }
         zonos3_prompt_options options;
-        options.speaker_embedding = voice.data();
+        options.speaker_embedding = saved.data();
         std::string text = order.text;
         const auto company = with_company(model.tok, language, text);
         zonos3_prompt prompt;
@@ -312,6 +314,7 @@ int main(int argc, char ** argv) {
         std::vector<int32_t> codes;
         zac_stream stream;
         Resampler resampler;
+        Edges edges;
         const float gain = zac_output_gain(decoder, -1);
         size_t skip = (size_t) lead * size;
         bool is_fine = true;
@@ -321,7 +324,7 @@ int main(int argc, char ** argv) {
             skip -= left;
             for (float & sample : audio) sample *= gain;
             zonos3_soft_limit(audio.data(), audio.size());
-            const auto ready = resampler.feed(audio.data() + left, audio.size() - left, is_last);
+            const auto ready = edges.feed(resampler.feed(audio.data() + left, audio.size() - left, is_last), is_last);
             if (!is_silent && !ready.empty() && is_wanted()) answer(order.id, sound, ready.data(), ready.size());
             audio.clear();
         };
@@ -339,13 +342,16 @@ int main(int argc, char ** argv) {
         };
         // The same words always sound the same.
         uint32_t seed = 7;
+        // For trying others.
         if (const char * other = getenv("ZONOS_SEED")) seed = (uint32_t) atoi(other);
+        if (const char * other = getenv("ZONOS_WARMTH")) warmth = (float) atof(other);
         int eos = -1;
         // Nobody needs more than 12 bytes of text for a moment of speech, so a voice that runs away is stopped.
         const int longest = std::min(1800, 90 + (int) (text.size() * 15 / 8));
-        if (!generate(model, state, prompt, steering, readers[language], company, seed, longest, eos, on_row)) return false;
+        if (!generate(model, state, prompt, readers[language], company, seed, longest, eos, on_row)) return false;
         if (!is_wanted()) return true;
-        const int rows = (int) codes.size() / books, whole = eos >= 0 ? std::min(eos, rows) : rows - (books - 1);
+        // Only moments whose sound is complete. The last rows belong to moments that were never finished, and are heard as a crackle.
+        const int rows = (int) codes.size() / books, complete = rows - (books - 1), whole = eos >= 0 ? std::min(eos, complete) : complete;
         std::vector<float> audio;
         if (whole > stream.n_done) is_fine = is_fine && zac_stream_decode(decoder, stream, codes.data(), rows, whole, audio);
         is_fine = is_fine && zac_stream_flush(decoder, stream, audio);
@@ -354,7 +360,7 @@ int main(int argc, char ** argv) {
     };
 
     // The first words prepare the graphics chip, which would otherwise delay the first reply.
-    try { if (!speak({0, "hi:Ananya:0", "नमस्ते, आप कैसे हैं? आज मौसम बहुत अच्छा है।"}, true)) throw std::runtime_error("it stays silent"); }
+    try { if (!speak({0, "hi:Ananya", "नमस्ते, आप कैसे हैं? आज मौसम बहुत अच्छा है।"}, true)) throw std::runtime_error("it stays silent"); }
     catch (const std::exception & error) { fprintf(stderr, "voice: %s\n", error.what()); answer(0, failed); _exit(1); }
     answer(0, ready);
     for (;;) {
