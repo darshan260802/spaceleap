@@ -26,6 +26,8 @@ enum ListeningState: Equatable {
     @ObservationIgnored var onTurn: (SpokenWords) -> Void = { _ in }
     /// Whose voice it sounds like, while the words are being said. Only with a learned voice.
     @ObservationIgnored var onVoice: (SpeakerCheck.Verdict) -> Void = { _ in }
+    /// Somebody speaks close to the microphone who is the user as far as that can be told. False when it wasn't them after all.
+    @ObservationIgnored var onClose: (Bool) -> Void = { _ in }
     /// Somebody else is speaking now.
     @ObservationIgnored var onOther: () -> Void = {}
     /// Puts the names from a second language into the English words.
@@ -236,6 +238,7 @@ enum ListeningState: Equatable {
             if hasWords { expectsPhrase = false }
             onTurn(spoken)
         case .voice(let verdict): onVoice(verdict)
+        case .close(let isUser): onClose(isUser)
         case .other:
             hearsOther = true
             onOther()

@@ -146,6 +146,12 @@ public actor TaskRunner {
     private var hasUnmetCheck = false
     /// What the user said along the way, in order.
     public private(set) var guidance: [String] = []
+    private var circles = LoopGuard()
+    /// The steps carried out in this turn, without the numbers elements happen to have in it.
+    private var acted: [String] = []
+    private static let aloud = "YOU SAID ALOUD"
+    /// What the user was told since they last said something.
+    private var toldAloud: [String] = []
     /// The way this task was done has been kept already.
     public private(set) var hasLearned = false
     /// The remembered entries that fitted the task.
@@ -178,6 +184,7 @@ public actor TaskRunner {
     public func steer(_ message: String) {
         steering.append(message)
         guidance.append(message)
+        toldAloud = []
         trailIssue = "you changed it along the way"
         relay?.finish()
     }
@@ -388,6 +395,8 @@ public actor TaskRunner {
             // While the user may still be speaking the model can already think. Only acting waits.
             try await waitWhilePaused(minds: false)
             for message in steering { journal.append(JournalEntry("USER SAYS", message)) }
+            // With something new to go by, the same steps may be right after all.
+            if !steering.isEmpty { circles = LoopGuard() }
             steering = []
 
             let settleStart = ContinuousClock.now
@@ -406,12 +415,14 @@ public actor TaskRunner {
             // A fresh look at the screen is what lets the model judge the result itself.
             isProven = true
             turnPauseCount = pauseCount
+            acted = []
+            let screen = fingerprint
 
             do {
                 if case .finish(let outcome) = try await turn(task) { return outcome }
                 dropped = 0
                 // What was asked for is on the screen. Another turn would only draw it again, since models can't see drawings.
-                if isShowing, endedWithMark, progressed, journal.last?.outcome == "ok", steering.isEmpty { return .done("Here it is") }
+                if isShowing, endedWithMark, progressed, journal.last(where: { $0.action != Self.aloud })?.outcome == "ok", steering.isEmpty { return .done("Here it is") }
             } catch let error as ProviderError where error.isRetryable {
                 dropped += 1
                 guard dropped < 3 else { throw error }
@@ -421,6 +432,15 @@ public actor TaskRunner {
             }
             stuckTurns = progressed ? 0 : stuckTurns + 1
             lastTurnFailed = !progressed || journal.last?.outcome.hasPrefix("FAILED") == true
+            // Words said aloud are written down as well, and say nothing about how the steps went.
+            let last = journal.last { $0.action != Self.aloud }?.outcome ?? ""
+            switch steering.isEmpty ? circles.turn(acted, screen: screen, hasFailed: last.hasPrefix("FAILED") || last.hasPrefix("not accepted")) : .goOn {
+            case .goOn: break
+            case .warn:
+                wantsPicture = true
+                journal.append(JournalEntry("GOING IN CIRCLES", "you have sent these steps before, and nothing came of them. Don't send them again. If the result is already on the screen, finish. Otherwise go about it in another way, or ask the user"))
+            case .stop: return .failed("I kept trying the same thing and it didn’t work, so I stopped. Tell me how you’d do it, and I’ll try that.")
+            }
             if stuckTurns == 4 { return .failed("I couldn't find a way to continue. Try giving me a little more detail.") }
         }
         return .failed("This took too many steps, so I stopped.")
@@ -486,6 +506,10 @@ public actor TaskRunner {
         switch command {
         case .say(let text):
             if isOffer(text) { return acceptOffer(text) }
+            guard !toldAloud.contains(where: { Said.isSame($0, text) }) else { return .next }
+            toldAloud.append(text)
+            // Every turn asks the model anew. Without this line it doesn't know that the user has been answered, and answers them again each time.
+            journal.append(JournalEntry(Self.aloud, text))
             await hooks.event(.note(text))
             return .next
         case .answer(let text):
@@ -693,6 +717,7 @@ public actor TaskRunner {
         if isMark { await hooks.event(.step(command.summary(in: snapshot))) }
         endedWithMark = isMark
         actionCount += 1
+        acted.append(plain(line.source, command))
         record(command)
         // Opening an app checks for itself that the app came forward.
         // Drawings have no result to check.
@@ -707,6 +732,21 @@ public actor TaskRunner {
     }
 
     // MARK: Helpers
+
+    /// What the screen shows, for telling whether anything has changed.
+    private var fingerprint: Int {
+        var all = Hasher()
+        all.combine(snapshot.bundleID)
+        all.combine(snapshot.windowTitle)
+        all.combine(snapshot.page)
+        for element in snapshot.elements { all.combine(element.role); all.combine(element.label); all.combine(element.value) }
+        return all.finalize()
+    }
+
+    /// A step by what it acts on. "e12" may be another number in the next turn.
+    private func plain(_ source: String, _ command: Command) -> String {
+        source.replacing(/\be\d+\b/, with: "") + command.elementIDs.compactMap { snapshot.element($0) }.map { " \($0.role) \($0.label)" }.joined()
+    }
 
     /// Passes a reply through, but lets `steer` end it before the model says another word.
     private func interruptible(_ source: AsyncThrowingStream<String, any Error>) -> AsyncThrowingStream<String, any Error> {

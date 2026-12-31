@@ -14,4 +14,5 @@
 - reply-voices.md: natural spoken replies (Phonon): why, how it works, measured, limits, how to build the separate test app
 - after-1.11.0.md: update hang, words lost while talking, pointer that borrows the user's only to hover, drag and draw: causes, what was changed, what is unproven
 - after-1.12.0.md (released as 1.13.0): stuck in Thinking with Claude Code (deadlock), silent Claude, replies not spoken, the mic-off toggle, talking over a reply, direct talk that was ignored
+- talking-over-replies.md (1.15.0): a reply goes silent when the user speaks and resumes exactly; why tasks looped and repeated themselves; measurements and limits
 - spoken-languages.md: voices for Hindi, Gujarati and 38 more (ZONOS3-Mini and the small ones), traps, why Hindi requests were ignored, sharing the microphone

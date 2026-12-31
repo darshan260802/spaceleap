@@ -5,7 +5,7 @@ import AssistantCore
 /// can take a moment.
 final class ReplyPlayer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.spaceleap.speech.player", qos: .userInteractive)
-    private let engine = AVAudioEngine()
+    private let engine: AVAudioEngine
     private let player = AVAudioPlayerNode()
     private let pace = AVAudioUnitTimePitch()
     private let format = AVAudioFormat(standardFormatWithSampleRate: SpeechLine.rate, channels: 1)!
@@ -15,12 +15,17 @@ final class ReplyPlayer: @unchecked Sendable {
     /// Goes up whenever the player is emptied; the device then reports the old sound as finished too.
     private var round = 0
     private var isEnding = false
+    /// Silent while the user talks. Nothing is lost, and it goes on with the very next moment of sound.
+    private var isPaused = false
+    /// The device changed in the meantime, so what it had been given has to be handed over again.
+    private var isStale = false
     private var onEnd: (@Sendable () -> Void)?
     private var observer: (any NSObjectProtocol)?
     /// Two frames: enough that a busy moment doesn't leave a gap.
     private static let headStart = Int(SpeechLine.rate * 0.16)
 
-    init() {
+    init(engine: AVAudioEngine = AVAudioEngine()) {
+        self.engine = engine
         engine.attach(player)
         engine.attach(pace)
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
@@ -53,7 +58,7 @@ final class ReplyPlayer: @unchecked Sendable {
             for (index, sample) in samples.enumerated() { buffer.floatChannelData![0][index] = min(max(sample * 0.9, -1), 1) }
             lastID += 1
             pending.append((lastID, buffer))
-            if player.isPlaying { schedule(lastID, buffer) } else if pending.reduce(0, { $0 + Int($1.sound.frameLength) }) >= Self.headStart { play() }
+            if player.isPlaying { schedule(lastID, buffer) } else if !isPaused, pending.reduce(0, { $0 + Int($1.sound.frameLength) }) >= Self.headStart { play() }
         }
     }
 
@@ -62,23 +67,49 @@ final class ReplyPlayer: @unchecked Sendable {
         queue.async { [self] in
             guard onEnd != nil else { return }
             isEnding = true
-            if pending.isEmpty { finish() } else if !player.isPlaying { play() }
+            if pending.isEmpty { finish() } else if !player.isPlaying, !isPaused { play() }
         }
     }
 
-    func stop() { queue.async { [self] in clear() } }
+    func stop() { queue.async { [self] in clear(); isPaused = false } }
 
-    func soften(_ value: Bool) { queue.async { [self] in player.volume = value ? 0.25 : 1 } }
+    /// Also before the first sound, which then waits.
+    func pause() {
+        queue.async { [self] in
+            guard !isPaused else { return }
+            isPaused = true
+            guard player.isPlaying, engine.isRunning else { return }
+            fade()
+            // The whole chain stops where it is. Stopping only the player would lose what the change of speed still holds.
+            engine.pause()
+        }
+    }
+
+    func resume() {
+        queue.async { [self] in
+            guard isPaused else { return }
+            isPaused = false
+            player.volume = 1
+            guard onEnd != nil else { return }
+            if isStale || (player.isPlaying && (try? engine.start()) == nil) { return replay() }
+            if !player.isPlaying, !pending.isEmpty { play() }
+        }
+    }
+
+    /// Cutting a wave off in the middle clicks. The mixer glides to silence within this moment.
+    private func fade() {
+        player.volume = 0
+        usleep(15_000)
+    }
 
     private func clear() {
         round += 1
         pending = []
         isEnding = false
         onEnd = nil
+        isStale = false
         guard player.isPlaying else { return engine.stop() }
-        // Cutting a wave off in the middle clicks. The mixer glides to silence within this moment.
-        player.volume = 0
-        usleep(15_000)
+        if engine.isRunning { fade() }
         player.stop()
         engine.stop()
         player.volume = 1
@@ -117,6 +148,12 @@ final class ReplyPlayer: @unchecked Sendable {
     /// Goes on with what hadn't been heard, on the new device.
     private func deviceChanged() {
         guard onEnd != nil, !engine.isRunning, !pending.isEmpty else { return }
+        if isPaused { isStale = true } else { replay() }
+    }
+
+    private func replay() {
+        isStale = false
+        guard !pending.isEmpty else { return }
         round += 1
         player.stop()
         play()

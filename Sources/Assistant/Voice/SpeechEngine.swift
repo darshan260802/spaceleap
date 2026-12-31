@@ -18,6 +18,8 @@ struct SpokenWords: Sendable {
     var isHesitation = false
     /// Might be the user, but sounded too little like them to act on by itself.
     var isDoubtful = false
+    /// Some of it was said close to the microphone, louder than everything around.
+    var isClose = false
 }
 
 enum SpeechSignal: Sendable {
@@ -27,6 +29,9 @@ enum SpeechSignal: Sendable {
     case turn(SpokenWords)
     /// Whose voice the phrase being said sounds like, about a second at a time.
     case voice(SpeakerCheck.Verdict)
+    /// Somebody speaks close to the microphone, and it is the user as far as that can be told: true from the first word, and again while it goes on.
+    /// False when more of the voice shows that it was somebody else.
+    case close(Bool)
     /// Whoever is speaking now isn't the user, so nobody has to wait for them.
     case other
     case failed(String)
@@ -73,6 +78,13 @@ actor SpeechEngine {
     private var checkedAt = 0
     /// The same for telling early on that it is the user, who may be talking over a reply.
     private var matchedAt = 0
+    /// Tells close speech from the room, and the close speech itself with what its voice was taken for.
+    private var foreground = Foreground()
+    private var near: [Float] = []
+    private var early = EarlyVoice()
+    private var lookedAt = 0.0
+    /// The phrase being said has close speech in it.
+    private var hasClose = false
     /// Somebody else was speaking when the last phrase was cut off, and most likely still is.
     private var isOthersTurn = false
     /// A finished request that waits, because somebody went on speaking.
@@ -253,12 +265,14 @@ actor SpeechEngine {
         let heard = ModelPhrase.sound(samples), seconds = Double(samples.count) / rate
         let (event, isSpeech, quietFor) = judge(heard, seconds)
         fed += samples.count
+        listenClosely(heard, isSpeech, seconds)
         if event == .began {
             if began == nil {
                 turnStart = fed - samples.count - lead.count
                 began = turnStart
             }
             isOpen = true
+            hasClose = false
             isFlushed = false
             phrase += 1
             // After a cut the other person usually goes on. Nobody is told until it turns out to be the user.
@@ -319,6 +333,35 @@ actor SpeechEngine {
             isOpen = false
             if event == .ended { isOthersTurn = false }
             finishPhrase(await secondReader?.end(phrase), isCut: isCut)
+        }
+    }
+
+    /// Looks for the user in the first moments of close speech, for a reply that has to go silent when they talk. Unlike everything else here it
+    /// doesn't wait for a phrase or for words.
+    private func listenClosely(_ heard: [Float], _ isSpeech: Bool, _ seconds: Double) {
+        guard dropsStrangers else { return }
+        let level = Double((heard.reduce(0) { $0 + $1 * $1 } / Float(max(heard.count, 1))).squareRoot())
+        let isClose = foreground.hear(level: level, isSpeech: isSpeech, seconds: seconds)
+        if foreground.voiced == 0, lookedAt > 0 || !near.isEmpty { (near, early, lookedAt) = ([], EarlyVoice(), 0) }
+        guard isClose else {
+            // Said, and nothing after it for a tenth of a second.
+            guard lookedAt > 0, foreground.quiet >= 0.1, foreground.quiet - seconds < 0.1, let voice, let (likeness, limit) = voice.compareShort(near) else { return }
+            if early.ended(likeness: likeness, limit: limit, seconds: foreground.voiced) == .user { onSignal(.close(true)) }
+            return
+        }
+        near += heard
+        let window = Int(VoicePieces.window * VoicePrint.rate)
+        if near.count > window { near.removeFirst(near.count - window) }
+        guard foreground.voiced >= EarlyVoice.first, lookedAt == 0 || foreground.voiced - lookedAt >= EarlyVoice.step else { return }
+        lookedAt = foreground.voiced
+        hasClose = true
+        // Without a learned voice, whoever is close may be the user. The words then decide.
+        guard let voice else { return onSignal(.close(true)) }
+        guard let (likeness, limit) = voice.compareShort(near) else { return }
+        switch early.look(likeness: likeness, limit: limit, seconds: foreground.voiced) {
+        case .undecided: break
+        case .user: onSignal(.close(true))
+        case .other: onSignal(.close(false))
         }
     }
 
@@ -395,7 +438,7 @@ actor SpeechEngine {
     private func finishPhrase(_ other: Task<String, Never>?, isCut: Bool = false) {
         guard let finished = current else { return }
         current = nil
-        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), recording = recording, spoken = spoken, frame = detector == nil ? 320 : SpeechDetector.frame
+        let id = phrase, quietSince = ContinuousClock.now - .seconds(Self.pause), hasClose = hasClose, recording = recording, spoken = spoken, frame = detector == nil ? 320 : SpeechDetector.frame
         // A click or a cough. Small models make up words for those.
         let isTooShort = detector != nil && spokenFor < 0.12
         sound = []
@@ -419,7 +462,7 @@ actor SpeechEngine {
             // "Stop" waits for nothing: no second reading, no pause in which more might come, and no other phrase, since people shout it several times.
             // Whose voice it is goes along with it, and whether that counts is decided by `Stopping`.
             if isStop, turn.text(before: id).isEmpty, setup != nil {
-                let words = SpokenWords(text: Self.presentable(turn.words(of: id)), quietSince: quietSince, verdict: verdict, isDoubtful: sorted.isDoubtful)
+                let words = SpokenWords(text: Self.presentable(turn.words(of: id)), quietSince: quietSince, verdict: verdict, isDoubtful: sorted.isDoubtful, isClose: hasClose)
                 turn.remove(id)
                 if id == phrase { (held, began) = (nil, nil) }
                 return onSignal(.turn(words))
@@ -453,7 +496,7 @@ actor SpeechEngine {
             func words(_ text: String) -> SpokenWords {
                 SpokenWords(text: !joins && whole != nil ? whole! : text, whole: joins ? whole : nil, quietSince: quietSince,
                             verdict: text.isEmpty && verdict == .stranger ? .stranger : certainty,
-                            finished: ended, isHesitation: text.isEmpty && isHesitation && verdict != .stranger)
+                            finished: ended, isHesitation: text.isEmpty && isHesitation && verdict != .stranger, isClose: hasClose)
             }
             func hold() {
                 let text = Self.presentable(turn.text(except: phrase))

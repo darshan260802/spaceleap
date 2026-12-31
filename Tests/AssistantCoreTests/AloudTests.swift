@@ -70,6 +70,6 @@ import Testing
         _ = queue.add("One", .update)
         _ = queue.add("Done", .reply)
         queue.clear()
-        #expect(queue.ended() == nil && queue.add("One", .update) == .now)
+        #expect(queue.ended() == nil && queue.add("Two", .update) == .now)
     }
 }

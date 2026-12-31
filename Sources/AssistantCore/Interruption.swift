@@ -15,6 +15,8 @@ public struct Interruption: Sendable {
     static let reach = 6.0
 
     private var isSure = false
+    /// The first moments of the phrase were clearly the user's voice, close to the microphone.
+    private var isConfirmed = false
     private var alike = 0
     /// The last thing heard was clearly somebody else.
     private var isOther = false
@@ -35,10 +37,13 @@ public struct Interruption: Sendable {
         }
     }
 
-    public var isUser: Bool { isSure || alike >= 2 }
+    /// Known from the first word, which may be too short for the check of the whole phrase.
+    public mutating func confirm() { (isConfirmed, isOther) = (true, false) }
+
+    public var isUser: Bool { isSure || isConfirmed || alike >= 2 }
 
     /// The phrase is over, or somebody else speaks now.
-    public mutating func forgetVoice() { (isSure, alike, isOther) = (false, 0, false) }
+    public mutating func forgetVoice() { (isSure, isConfirmed, alike, isOther) = (false, false, 0, false) }
 
     // MARK: Whether it counts
 
@@ -48,7 +53,7 @@ public struct Interruption: Sendable {
                       care: Addressed.Care = .balanced, isKnown: Bool = false, isEnglish: Bool = true) -> Answer {
         // A short "stop" is over before a voice can be told. It ends the reply unless it is clearly somebody else or the reply's own word.
         if knowsVoice, !isOther, whole != .stranger, !Echo.saysStop(reply), VoiceIntent.isStop(words) { return .yes }
-        if knowsVoice { guard isUser || whole == .sure || whole == .user else { return .no } }
+        if knowsVoice { guard isSure || alike >= 2 || (isConfirmed && whole != .stranger) || whole == .sure || whole == .user else { return .no } }
         // The learned voice already tells the reply from the user, who may well use the same words.
         else if Echo.isEcho(words, of: reply) { return .no }
         let own = Echo.without(reply, in: words)
@@ -102,6 +107,13 @@ public enum Echo {
         guard !heard.isEmpty else { return false }
         let share = Double(marks(heard, words(reply, bySound: isForeign), least: 2).count { $0 }) / Double(heard.count)
         return share >= 0.8
+    }
+
+    /// Whether something was said that the reply doesn't say. A misheard word or two of its own don't count.
+    public static func addsWords(_ text: String, to reply: String) -> Bool {
+        let isForeign = isForeign(reply), heard = words(text, bySound: isForeign), said = Set(words(reply, bySound: isForeign))
+        let new = heard.count { $0.count > 1 && !said.contains($0) }
+        return new > 0 && new * 2 >= heard.count
     }
 
     /// A "stop" that is heard now may then be the reply's own.

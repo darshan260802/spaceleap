@@ -155,6 +155,47 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(await heard.notes == ["Looking for flights", "Sure, Friday instead"])
     }
 
+    /// Every turn is a new question to the model. It didn't see that it had already answered the user, so it answered again, turn after turn.
+    @Test func whatWasToldIsNotToldAgainInLaterTurns() async {
+        actor Heard { var notes: [String] = []; func add(_ event: RunnerEvent) { if case .note(let text) = event { notes.append(text) } } }
+        let heard = Heard(), desktop = FakeDesktop()
+        let model = FakeModel([["click e1\n", "WAIT"], ["say \"Sure, I'll look for Friday instead!\"\nclick e2\n"], ["say \"Sure, I'll look for Friday instead.\"\nclick e1\n"],
+                               ["say \"Sure! I'll look for Friday instead\"\nclick e2\n"], ["say \"Found one at nine.\"\nexpect text \"yes\"\ndone \"end\"\n"]])
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(isSpoken: true), rules: RiskRules(),
+                                hooks: RunnerHooks(event: { await heard.add($0) }, confirm: { _ in true }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, expectTimeout: .milliseconds(50))
+        await desktop.set(onPerform: { if await runner.guidance.isEmpty { await runner.steer("make it Friday") } })
+        #expect(await runner.run("book a flight") == .done("end"))
+        #expect(await heard.notes == ["Sure, I'll look for Friday instead!", "Found one at nine."])
+        // The cause: the model has to see it.
+        #expect(!model.requests[1].text.contains("YOU SAID ALOUD") && model.requests[2].text.contains("YOU SAID ALOUD -> Sure, I'll look for Friday instead!"))
+    }
+
+    /// The click works every time and what it should lead to never comes. That counted as progress, so it went on for sixty turns.
+    @Test func theSameFailingStepsDoNotGoOnForEver() async {
+        let desktop = FakeDesktop(), model = FakeModel([["say \"Opening it now.\"\nclick e1\nexpect text \"no\"\ndone \"end\"\n"]])
+        guard case .failed(let words) = await runner(desktop, model).run("t") else { Issue.record("It should have given up"); return }
+        #expect(model.requests.count == 3 && words.contains("same"))
+        // It is told once, and may still find another way.
+        #expect(!model.requests[1].text.contains("GOING IN CIRCLES") && model.requests[2].text.contains("GOING IN CIRCLES"))
+    }
+
+    @Test func anotherWayAfterTheWarningIsFine() async {
+        let same = ["click e1\nexpect text \"no\"\n"]
+        let desktop = FakeDesktop(), model = FakeModel([same, same, ["click e2\nexpect text \"yes\"\ndone \"end\"\n"]])
+        #expect(await runner(desktop, model).run("t") == .done("end"))
+    }
+
+    /// Asked to say it again, it may.
+    @Test func afterTheUserSpeaksTheSameMayBeSaidAgain() async {
+        actor Heard { var notes = 0; func add(_ event: RunnerEvent) { if case .note = event { notes += 1 } } }
+        let heard = Heard(), desktop = FakeDesktop(), model = FakeModel([["say \"It is nine.\"\nclick e1\n", "WAIT"], ["say \"It is nine.\"\nexpect text \"yes\"\ndone \"end\"\n"]])
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(isSpoken: true), rules: RiskRules(),
+                                hooks: RunnerHooks(event: { await heard.add($0) }, confirm: { _ in true }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, expectTimeout: .milliseconds(50))
+        await desktop.set(onPerform: { if await runner.guidance.isEmpty { await runner.steer("say that again") } })
+        #expect(await runner.run("what time is it") == .done("end"))
+        #expect(await heard.notes == 2)
+    }
+
     @Test func pausingStopsActionsAndReadsTheScreenAgain() async throws {
         let desktop = FakeDesktop(), model = FakeModel([["click e1\nclick e2\n"], ["done \"end\"\n"]])
         let runner = runner(desktop, model)

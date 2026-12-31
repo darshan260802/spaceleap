@@ -77,6 +77,13 @@ final class VoiceGuard: Sendable {
         return (likeness, SpeakerCheck.least(for: seconds, own: known?.own, strictness: strictness))
     }
 
+    /// The same for a word that is over before the model has enough to listen to. It hears the word again, as it does with everything short.
+    func compareShort(_ samples: [Float]) -> (likeness: Double, limit: Double)? {
+        let least = Int(0.425 * VoicePrint.rate)
+        guard !samples.isEmpty, samples.count < least else { return compare(samples) }
+        return compare(Array((0..<(least / samples.count + 1)).map { _ in samples }.joined().prefix(least)))
+    }
+
     struct Sorted: Sendable {
         var verdict: SpeakerCheck.Verdict
         /// Close to the user's voice, but not close enough to act on.

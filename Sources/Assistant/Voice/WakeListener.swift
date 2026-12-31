@@ -60,7 +60,7 @@ import Observation
     private func receive(_ signal: SpeechSignal, _ phrases: [String], _ id: Int) {
         guard id == session else { return }
         switch signal {
-        case .began, .voice, .other: break
+        case .began, .voice, .close, .other: break
         // Mostly in the middle of the sentence. A short one may only be understood once it is over.
         case .words(let text): if WakePhrase.rest(of: text, after: phrases) != nil { handOver(id) }
         case .turn(let spoken): if WakePhrase.rest(of: spoken.text, after: phrases) != nil || WakePhrase.isAlone(spoken.text, phrases) { handOver(id) }

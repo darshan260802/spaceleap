@@ -16,6 +16,8 @@ import Observation
     let library = VoiceLibrary()
     private(set) var isSpeaking = false
     private(set) var isPreviewing = false
+    /// Silent while the user talks, and ready to go on.
+    private(set) var isPaused = false
     /// What is being read, or was last. The microphone may pick it up.
     @ObservationIgnored private(set) var saying = ""
     /// What was used last, so Settings can say so.
@@ -94,12 +96,14 @@ import Observation
     }
 
     private func begin(_ text: String, patience: Double = 1.5) {
+        let waits = isPaused
         silence()
         let expressive = Set(SpokenLanguage.expressive.filter { speech.engine == .natural && library.best(for: $0)?.engine == .zonos })
         let phrases = ReplyPhrases.whole(ReplyPhrases.flowing(text, usual: usual), in: expressive)
         guard !phrases.isEmpty else { return ended() }
         saying = text
         isSpeaking = true
+        if waits { pause() }
         problem = nil
         let numbered = line.begin(phrases)
         unsent = numbered
@@ -139,8 +143,24 @@ import Observation
         silence()
     }
 
-    /// Quieter while it is being found out whether the user is talking to it. Only the natural voice can do that.
-    func soften(_ value: Bool) { if isSpeaking { player.soften(value) } }
+    /// What was said for the last request may be said again.
+    func newRequest() { queue.newRequest() }
+
+    /// Silent at once. A reply that comes meanwhile waits too.
+    func pause() {
+        guard isSpeaking, !isPaused else { return }
+        isPaused = true
+        player.pause()
+        apple.pause()
+    }
+
+    /// Goes on where it went silent.
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        player.resume()
+        apple.resume()
+    }
 
     private func silence() {
         turn += 1
@@ -152,6 +172,7 @@ import Observation
         apple.stop()
         isSpeaking = false
         isPreviewing = false
+        isPaused = false
     }
 
     private func send() {
@@ -240,6 +261,7 @@ import Observation
         isSpeaking = false
         isPreviewing = false
         if let next = queue.ended() { return begin(next) }
+        resume()
         for engine in helpers.keys { if engine == current || idle[engine] == nil { rest(engine) } }
     }
 
@@ -266,6 +288,9 @@ import Observation
     private let synthesizer = AVSpeechSynthesizer()
     private var last: AVSpeechUtterance?
     var onEnd: () -> Void = {}
+    /// What came while it was paused, for later.
+    private var isPaused = false
+    private var waiting: [AVSpeechUtterance] = []
 
     override init() {
         super.init()
@@ -279,12 +304,26 @@ import Observation
             speech.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * Float(speed), AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
             speech.preUtteranceDelay = phrase.pause
             last = speech
-            synthesizer.speak(speech)
+            if isPaused { waiting.append(speech) } else { synthesizer.speak(speech) }
         }
+    }
+
+    func pause() {
+        isPaused = true
+        if synthesizer.isSpeaking { synthesizer.pauseSpeaking(at: .immediate) }
+    }
+
+    func resume() {
+        isPaused = false
+        if synthesizer.isPaused { synthesizer.continueSpeaking() }
+        waiting.forEach(synthesizer.speak)
+        waiting = []
     }
 
     func stop() {
         last = nil
+        isPaused = false
+        waiting = []
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
