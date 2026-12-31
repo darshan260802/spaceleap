@@ -389,7 +389,7 @@ public actor TaskRunner {
     // MARK: Loop
 
     private func loop(_ task: String) async throws -> Outcome {
-        var stuckTurns = 0, dropped = 0
+        var stuckTurns = 0, disturbed = 0, dropped = 0
         if prompt.notes != nil { prompt.notes = await hooks.notes(task) }
         for _ in 0..<maxTurns {
             // While the user may still be speaking the model can already think. Only acting waits.
@@ -430,7 +430,9 @@ public actor TaskRunner {
                 try await Task.sleep(for: .milliseconds(400 * dropped))
                 continue
             }
-            stuckTurns = progressed ? 0 : stuckTurns + 1
+            // A plan thrown away because the user clicked says nothing about whether it would have worked. Each costs a request, though, so not for ever.
+            if progressed { (stuckTurns, disturbed) = (0, 0) } else if pauseCount == turnPauseCount { stuckTurns += 1 } else { disturbed += 1 }
+            if disturbed == 12 { return .failed("You were busy on the screen, so I stopped. Ask me again when I can take over.") }
             lastTurnFailed = !progressed || journal.last?.outcome.hasPrefix("FAILED") == true
             // Words said aloud are written down as well, and say nothing about how the steps went.
             let last = journal.last { $0.action != Self.aloud }?.outcome ?? ""

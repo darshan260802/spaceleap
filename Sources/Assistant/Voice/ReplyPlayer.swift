@@ -17,6 +17,8 @@ final class ReplyPlayer: @unchecked Sendable {
     private var isEnding = false
     /// Silent while the user talks. Nothing is lost, and it goes on with the very next moment of sound.
     private var isPaused = false
+    /// Nothing is heard yet, because the microphone is still being opened.
+    private var isWaiting = false
     /// The device changed in the meantime, so what it had been given has to be handed over again.
     private var isStale = false
     private var onEnd: (@Sendable () -> Void)?
@@ -58,7 +60,7 @@ final class ReplyPlayer: @unchecked Sendable {
             for (index, sample) in samples.enumerated() { buffer.floatChannelData![0][index] = min(max(sample * 0.9, -1), 1) }
             lastID += 1
             pending.append((lastID, buffer))
-            if player.isPlaying { schedule(lastID, buffer) } else if !isPaused, pending.reduce(0, { $0 + Int($1.sound.frameLength) }) >= Self.headStart { play() }
+            if player.isPlaying { schedule(lastID, buffer) } else if !isPaused, !isWaiting, pending.reduce(0, { $0 + Int($1.sound.frameLength) }) >= Self.headStart { play() }
         }
     }
 
@@ -67,11 +69,25 @@ final class ReplyPlayer: @unchecked Sendable {
         queue.async { [self] in
             guard onEnd != nil else { return }
             isEnding = true
+            guard !isWaiting else { return }
             if pending.isEmpty { finish() } else if !player.isPlaying, !isPaused { play() }
         }
     }
 
-    func stop() { queue.async { [self] in clear(); isPaused = false } }
+    func stop() { queue.async { [self] in clear(); (isPaused, isWaiting) = (false, false) } }
+
+    /// Before the first sound. `go` ends it.
+    func wait() { queue.async { [self] in if !player.isPlaying { isWaiting = true } } }
+
+    func go() {
+        queue.async { [self] in
+            guard isWaiting else { return }
+            isWaiting = false
+            guard onEnd != nil, !isPaused, !player.isPlaying else { return }
+            if pending.isEmpty { if isEnding { finish() } }
+            else if isEnding || pending.reduce(0, { $0 + Int($1.sound.frameLength) }) >= Self.headStart { play() }
+        }
+    }
 
     /// Also before the first sound, which then waits.
     func pause() {
@@ -92,7 +108,7 @@ final class ReplyPlayer: @unchecked Sendable {
             player.volume = 1
             guard onEnd != nil else { return }
             if isStale || (player.isPlaying && (try? engine.start()) == nil) { return replay() }
-            if !player.isPlaying, !pending.isEmpty { play() }
+            if !player.isPlaying, !isWaiting { if !pending.isEmpty { play() } else if isEnding { finish() } }
         }
     }
 

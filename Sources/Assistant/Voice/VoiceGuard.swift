@@ -55,7 +55,7 @@ final class VoiceGuard: Sendable {
     /// The microphone in use right now. Asked each time, since headphones come and go in the middle of a sentence.
     private let device: @Sendable () -> String
 
-    init(profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .strict, device: @escaping @Sendable () -> String = { Microphone.isShared ? "background" : Microphone.device.id }) throws {
+    init(profile: VoiceProfile?, strictness: SpeakerCheck.Strictness = .strict, device: @escaping @Sendable () -> String = { Microphone.device.id }) throws {
         self.strictness = strictness
         self.device = device
         guard let folder = Bundle.main.url(forResource: "Voice", withExtension: nil) else { throw CommandError("The voice model is missing.") }

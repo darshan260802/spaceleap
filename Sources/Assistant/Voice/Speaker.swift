@@ -25,6 +25,8 @@ import Observation
     /// Why the natural voice wasn't used last time, and what was instead.
     private(set) var problem: String?
 
+    /// Asked before every reply, also one that waited behind another, so that somebody listens for the user while it is read. The first sound waits for what it returns.
+    @ObservationIgnored var onBegin: () -> Task<Void, Never>? = { nil }
     @ObservationIgnored private var line = SpeechLine()
     @ObservationIgnored private var queue = SpokenQueue()
     @ObservationIgnored private var helpers: [Engine: Helper] = [:]
@@ -98,6 +100,8 @@ import Observation
     private func begin(_ text: String, patience: Double = 1.5) {
         let waits = isPaused
         silence()
+        // A preview in Settings, which waits longer for its voice, is nothing to talk over.
+        let ready = patience > 10 ? nil : onBegin()
         let expressive = Set(SpokenLanguage.expressive.filter { speech.engine == .natural && library.best(for: $0)?.engine == .zonos })
         let phrases = ReplyPhrases.whole(ReplyPhrases.flowing(text, usual: usual), in: expressive)
         guard !phrases.isEmpty else { return ended() }
@@ -107,6 +111,8 @@ import Observation
         problem = nil
         let numbered = line.begin(phrases)
         unsent = numbered
+        // Before anything is handed to the player, which may begin at once.
+        if let ready { wait(for: ready) }
         goOn(patience: patience, isFirst: true)
     }
 
@@ -152,6 +158,16 @@ import Observation
         isPaused = true
         player.pause()
         apple.pause()
+    }
+
+    /// Makes the voice already, but isn't heard before the microphone is open, which can make the output start anew. The reply matters more than
+    /// being able to talk over it, so it doesn't wait long.
+    private func wait(for ready: Task<Void, Never>) {
+        let turn = turn
+        player.wait()
+        func go() { if turn == self.turn { player.go() } }
+        Task { await ready.value; go() }
+        Task { try? await Task.sleep(for: .milliseconds(700)); go() }
     }
 
     /// Goes on where it went silent.

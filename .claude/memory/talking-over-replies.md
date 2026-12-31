@@ -32,3 +32,19 @@
 - `say` was never written to the journal, while USER SAYS stayed there, so the model answered the user anew each turn. Now "YOU SAID ALOUD" is listed, and near repetitions aren't spoken.
 - What Task 56 was waiting for on the screen isn't known: the log never holds words.
 - Rule: whatever the user is told has to be in the journal, and a new way to ask the model again needs a limit.
+
+## 1.15.0 did not work at all in the real app (user, 2026-12-31). Causes, from the log
+- macOS's Siri listeners (corespeechd, historicalaudiod) run input while ANYTHING plays and for 1.1 s after. `OtherApps.areRecording` took them for another app and left echo
+  cancellation out exactly while a reply was read. Proven with silent playback.
+- After the wake phrase the session stayed on the plain microphone, and `settleWoken` closed it just before the reply. Only the wake listener was left, which never reports a voice.
+- Without echo cancellation the detector fails once the reply is as loud as the user: 18 of 43, and 6 of 43 when it is 6 dB louder (simulated room). The bench had only tried -15 dB.
+- Rule: a test of the parts isn't a test of the feature. Before saying it works, look in the log of the real app for the lines below.
+
+## Now (1.15.1)
+- `Ears` (Core, tested) decides who listens before every reply; `Speaker.onBegin` asks it, also for queued replies. `VoiceSession.cancelEcho` changes the microphone under a running session.
+  The first sound waits for it, 0.7 s at most. After the wake phrase it is done when the request has been said.
+- A microphone that is open only for the reply ignores talk that has nothing to do with it (`listensAlong`).
+- Log, category task: "A reply begins. Listening: ...", "Listening to the user during the reply: ..., without its echo: ...", "Paused a reply". Category voice: how close a voice came.
+- The user's clicks while the model answers no longer count as being stuck (four of them ended a task).
+- Rejected for now: an echo canceller of our own (works in simulation, 0.4% CPU, but fails with 230 ms of delay or clock drift). It would help while another app records.
+- NOT checked: a real voice over a real reply. While another app records, talking over a loud reply still often fails.

@@ -49,6 +49,7 @@ public struct EarlyVoice: Sendable {
 
     private var fair = 0
     private var answer = Answer.undecided
+    public var isUser: Bool { answer == .user }
 
     public init() {}
 

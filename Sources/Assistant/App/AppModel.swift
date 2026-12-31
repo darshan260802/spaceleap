@@ -133,6 +133,9 @@ enum TestState: Equatable {
     @ObservationIgnored private var waking: Task<Void, Never>?
     /// Something was asked for since the wake phrase.
     @ObservationIgnored private var hasWokenRequest = false
+    /// The microphone is open only because something is or will be read aloud.
+    @ObservationIgnored private var listensAlong = false
+    @ObservationIgnored private var along: Task<Void, Never>?
     /// The recording of the request so far has other people in it, so it can't be read again as a whole.
     @ObservationIgnored private var isMixed = false
     /// Further parts of the request the model is being asked about.
@@ -207,6 +210,7 @@ enum TestState: Equatable {
         voice.onTurn = { [weak self] in self?.heard($0) }
         voice.onWords = { [weak self] in self?.hearing($0) }
         voice.onVoice = { [weak self] in self?.recognised($0) }
+        speaker.onBegin = { [weak self] in self?.listenAlong() }
         voice.onClose = { [weak self] in self?.heardClose($0) }
         voice.onOther = { [weak self] in self?.otherSpeaks() }
         talkKey.onEvent = { [weak self] in self?.talked($0) }
@@ -290,7 +294,11 @@ enum TestState: Equatable {
         guard !phase.isRunning else { return }
         // With the pill gone there is nothing left to say "Clear" to.
         clearDrawings(true)
-        stopListening()
+        // The reply may still be read, and can still be talked over.
+        if speaker.isSpeaking, isListening {
+            listensAlong = true
+            closeAfterReply()
+        } else { stopListening() }
         if case .finished = phase { phase = .idle }
         restSoon()
         waitForWakePhrase()
@@ -625,11 +633,19 @@ enum TestState: Equatable {
     /// With `open`, the microphone that heard the wake phrase stays on. Somebody who starts it wants to talk, so a reply being read ends,
     /// unless it only changes how it listens.
     private func startListening(with open: Handover?, endsReply: Bool = true) {
-        guard !isListening else { return }
+        guard !isListening else {
+            // It was only open for a reply. From now on the user wants it.
+            guard endsReply, listensAlong else { return }
+            (listensAlong, hint) = (false, nil)
+            along?.cancel()
+            aloud.micOn()
+            speaker.stop()
+            return waitForSpeech()
+        }
         aloud.micOn()
         if endsReply { speaker.stop() }
         wake.stop()
-        hint = nil
+        if endsReply { hint = nil }
         let names = [Brand.name] + (open == nil ? [] : [settings.voice.wakePhrase]) + AppIndex.names()
         knownNames = Set((names + SoundAlike.sites).flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) })
         speechModels.refresh()
@@ -670,6 +686,8 @@ enum TestState: Equatable {
 
     func stopListening() {
         silence?.cancel()
+        along?.cancel()
+        listensAlong = false
         forgetCutIn()
         voice.stop()
         Task { await Transcriber.shared.rest() }
@@ -842,8 +860,51 @@ enum TestState: Equatable {
     /// Once the request is under way, listening goes on the way the user chose, or ends.
     private func settleWoken(isOver: Bool = false) {
         guard voice.isWoken, hasWokenRequest, talk == .none, isOver || !(phase.isRunning && spoken.isOpen) else { return }
-        stopListening()
-        if settings.voice.opening == .listens { startListening(with: nil, endsReply: false) }
+        let goesOn = settings.voice.opening == .listens
+        guard goesOn || settings.voice.speaksReplies else { return stopListening() }
+        // The same session goes on, so nothing said in between is lost.
+        voice.settle()
+        listensAlong = !goesOn
+        if !speaker.isSpeaking { Task { await voice.cancelEcho() } }
+        if listensAlong { closeAfterReply() }
+    }
+
+    /// Whoever is being read to can always say something, however the request came in. Opens the microphone for that long, or gives the open one echo
+    /// cancellation. Nil when there is nothing to wait for before the reply begins.
+    private func listenAlong() -> Task<Void, Never>? {
+        let isLive = settings.voice.opening == .listens
+        let ears = isListening ? Ears.open(isClean: voice.isClean) : settings.voice.wakes ? .wakePhrase : .closed
+        let mayListen = Ears.mayListen(isMuted: aloud.isMicOff, wakes: settings.voice.wakes, isLive: isLive) && !isRecordingVoice && blocker == nil
+            && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        let change = ears.change(mayListen: mayListen, isKeyHeld: talk != .none)
+        Self.log.notice("A reply begins. Listening: \(String(describing: ears), privacy: .public), to do: \(String(describing: change), privacy: .public), may listen: \(mayListen), knows the voice: \(self.knowsVoice)")
+        switch change {
+        case .none: return nil
+        case .open:
+            startListening(with: nil, endsReply: false)
+            listensAlong = !isLive
+            if listensAlong { closeAfterReply() }
+        case .cancelEcho: break
+        }
+        return Task {
+            await voice.cancelEcho()
+            Self.log.notice("Listening to the user during the reply: \(self.isListening), without its echo: \(self.voice.isClean)")
+        }
+    }
+
+    /// Hands the microphone back to the wake phrase once the task and the reply are over and nobody is speaking.
+    private func closeAfterReply() {
+        along?.cancel()
+        along = Task {
+            var quiet = 0
+            while quiet < 8 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, listensAlong, isListening else { return }
+                quiet = speaker.isSpeaking || phase.isRunning || talk != .none || !voice.words.isEmpty || now - closeAt < 1.5 ? 0 : quiet + 1
+            }
+            listensAlong = false
+            stopListening()
+        }
     }
 
     func recordWakePhrase() {
@@ -874,6 +935,8 @@ enum TestState: Equatable {
             let isOnlyCalled = voice.isWoken && !hasWokenRequest
             // During a game the user is thinking about the next move, not finished.
             try? await Task.sleep(for: .seconds(isOnlyCalled ? 10 : hasLastingDrawings() ? 180 : 45))
+            // Somebody listening to a long reply may still want to say something.
+            while speaker.isSpeaking, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
             if !Task.isCancelled, isOnlyCalled, phase.isRunning, talk == .none { return stopListening() }
             guard !Task.isCancelled, !phase.isRunning, draft.isEmpty, talk == .none else { return }
             // Nobody has touched the Mac since the task ended, so the result hasn't been seen. Only the microphone goes.
@@ -1097,6 +1160,14 @@ enum TestState: Equatable {
         }
         // After the wake phrase, too, it is clear who is being spoken to.
         let isDirect = isDirect || hasCutIn || talk != .none || voice.isWoken
+        if !isDirect, !speaker.isSpeaking, !words.text.isEmpty,
+           !Ears.counts(forReplyOnly: listensAlong, beganOverReply: beganOver, isAnswer: situation == .asking || situation == .confirming,
+                        isCalled: isStop(words.text) || WakePhrase.rest(of: words.text, after: settings.voice.wakePhrases) != nil) {
+            note(words.text, "Only listening for the reply")
+            let runner = runner
+            Task { await runner?.release("speaking") }
+            return
+        }
         // Whatever these words lead to, the wait counts from here. Anyone who says "umm" is still thinking.
         if words.isHesitation { actsAt = max(actsAt, .now + .seconds(1.5)) }
         else if !words.text.isEmpty { lastPause = (words.finished, words.quietSince) }
@@ -1167,6 +1238,8 @@ enum TestState: Equatable {
         let intent = VoiceIntent.read(isObeyed && !VoiceIntent.isStop(text) ? "stop" : text, in: situation, step: step)
         if voice.isWoken, intent != .ignore {
             hasWokenRequest = true
+            // The request has been said, and nothing is being read yet: the moment to take the echo out, long before the reply.
+            if !speaker.isSpeaking { Task { await voice.cancelEcho() } }
             // Not before these words have been dealt with.
             Task { settleWoken() }
         }
@@ -1386,7 +1459,8 @@ enum TestState: Equatable {
 
     private func reply(_ text: String, as kind: SpokenQueue.Kind = .reply) {
         switch aloud.answer(isWanted: settings.voice.speaksReplies, evenWhenOff: settings.voice.speaksWhenOff, isKeyHeld: talk == .held) {
-        case .now: speaker.say(text, settings.voice.reply, locale: settings.voice.locale, as: kind)
+        case .now:
+            speaker.say(text, settings.voice.reply, locale: settings.voice.locale, as: kind)
         case .afterKey: held = (text, phase)
         case .never: break
         }

@@ -1,6 +1,7 @@
 import AVFoundation
 import AssistantCore
 import Observation
+import os
 
 enum ListeningState: Equatable {
     case off, starting, on
@@ -34,7 +35,9 @@ enum ListeningState: Equatable {
     @ObservationIgnored var mix: (String, String) -> String = { first, _ in first }
     /// Whether words said now would still belong to the request before them.
     @ObservationIgnored var continues: () -> Bool = { false }
-    @ObservationIgnored private var microphone = Microphone()
+    @ObservationIgnored private var microphone = Microphone() { didSet { ear.withLock { [microphone] in $0 = microphone } } }
+    /// The microphone in use, for the check of whose voice it is, which runs elsewhere.
+    @ObservationIgnored private let ear = OSAllocatedUnfairLock(initialState: Microphone())
     @ObservationIgnored private var engine: SpeechEngine?
     /// Sound on its way to the engine, in order.
     @ObservationIgnored private var feed: AsyncStream<[Int16]>.Continuation?
@@ -123,6 +126,39 @@ enum ListeningState: Equatable {
         return await engine.flush()
     }
 
+    /// From here on it is an ordinary session: what is said counts only when it is meant for Spaceleap.
+    func settle() {
+        using?.wakePhrases = []
+        expectsPhrase = false
+    }
+
+    var isClean: Bool { microphone.isClean }
+
+    /// Goes on listening through echo cancellation if it isn't yet, without a gap and without losing the phrase being said. Not while something is
+    /// being played: opening it can make the output start anew. Returns once that is done, or can't be.
+    func cancelEcho() async {
+        // Whoever asks meanwhile waits for the same opening.
+        if cleaning == nil { cleaning = Task { await openCleanly(); cleaning = nil } }
+        await cleaning?.value
+    }
+    @ObservationIgnored private var cleaning: Task<Void, Never>?
+
+    private func openCleanly() async {
+        await starting?.value
+        guard state == .on, let feed, using?.isPlain == false, !microphone.isClean, !Microphone.mustStayPlain else { return }
+        let id = session, old = microphone, new = Microphone(), hasTakenOver = OSAllocatedUnfairLock(initialState: false)
+        do {
+            try await new.start(rate: SpeechDetector.rate) { [weak self] samples, level in
+                // The old one is heard until this one has something to say, and never both.
+                if hasTakenOver.withLock({ let first = !$0; $0 = true; return first }) { old.stop() }
+                feed.yield(samples)
+                Task { @MainActor in self?.show(level, id) }
+            }
+        } catch { return }
+        guard id == session else { return new.stop() }
+        microphone = new
+    }
+
     func stop() {
         session += 1
         starting?.cancel()
@@ -150,9 +186,10 @@ enum ListeningState: Equatable {
     }
 
     private func make(_ setup: Setup, onDownload: @escaping @Sendable () async -> Void) async throws -> (engine: SpeechEngine, rate: Double) {
+        let ear = ear
         let voice = setup.profile == nil ? nil : try await Task.detached { 
-            // Without echo cancellation the user sounds different from when the voice was learned.
-            setup.wakePhrases.isEmpty ? try VoiceGuard(profile: setup.profile, strictness: setup.strictness) : try VoiceGuard(profile: setup.profile, strictness: setup.strictness, device: { "background" })
+            // Without echo cancellation the user sounds different from when the voice was learned. That may change while it listens.
+            try VoiceGuard(profile: setup.profile, strictness: setup.strictness, device: { ear.withLock { $0 }.isClean ? Microphone.device.id : "background" })
         }.value
         let source = SignalSource()
         let engine = SpeechEngine(locale: setup.locale, vocabulary: setup.vocabulary, names: setup.names, voice: voice, turns: setup.isPlain ? nil : TurnDetector.shared, usesModel: setup.usesModel, waitsForModel: setup.wakePhrases.isEmpty, second: setup.second,
@@ -173,6 +210,7 @@ enum ListeningState: Equatable {
         // Recording starts before the recogniser is ready, so what is said in the first moment isn't lost.
         let (buffers, feed) = AsyncStream<[Int16]>.makeStream()
         self.feed = feed
+        ear.withLock { [microphone] in $0 = microphone }
         let onSamples: Microphone.OnSamples = { [weak self] samples, level in
             feed.yield(samples)
             Task { @MainActor in self?.show(level, id) }

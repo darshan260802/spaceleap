@@ -179,6 +179,22 @@ private func until(_ isTrue: @Sendable () async -> Bool) async throws {
         #expect(!model.requests[1].text.contains("GOING IN CIRCLES") && model.requests[2].text.contains("GOING IN CIRCLES"))
     }
 
+    /// Four clicks while the model was answering ended a task, as if it had found no way.
+    @Test func theUsersClicksAreNotAFailure() async {
+        actor Count { var left = 5; func next() -> Bool { left -= 1; return left >= 0 } }
+        let count = Count(), desktop = FakeDesktop(), model = FakeModel([["say \"On it.\"\nclick e1\nexpect text \"yes\"\ndone \"end\"\n"]]), box = Box()
+        let runner = TaskRunner(desktop: desktop, model: model, prompt: PromptBuilder(), rules: RiskRules(),
+                                hooks: RunnerHooks(event: { event in
+                                    guard case .thinking = event, await count.next() else { return }
+                                    await box.runner?.pause("click"); await box.runner?.resume("click")
+                                }, confirm: { _ in true }, ask: { _ in nil }), drawer: { DrawingProgram.evaluate($0) }, expectTimeout: .milliseconds(50))
+        await box.set(runner)
+        #expect(await runner.run("t") == .done("end"))
+        #expect(model.requests.count == 6)
+    }
+
+    private actor Box { var runner: TaskRunner?; func set(_ new: TaskRunner) { runner = new } }
+
     @Test func anotherWayAfterTheWarningIsFine() async {
         let same = ["click e1\nexpect text \"no\"\n"]
         let desktop = FakeDesktop(), model = FakeModel([same, same, ["click e2\nexpect text \"yes\"\ndone \"end\"\n"]])

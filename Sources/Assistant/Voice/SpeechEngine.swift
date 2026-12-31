@@ -83,6 +83,9 @@ actor SpeechEngine {
     private var near: [Float] = []
     private var early = EarlyVoice()
     private var lookedAt = 0.0
+    /// The best it did, for the log.
+    private var closest = -1.0
+    private static let log = Logger(subsystem: "app.spaceleap", category: "voice")
     /// The phrase being said has close speech in it.
     private var hasClose = false
     /// Somebody else was speaking when the last phrase was cut off, and most likely still is.
@@ -342,7 +345,11 @@ actor SpeechEngine {
         guard dropsStrangers else { return }
         let level = Double((heard.reduce(0) { $0 + $1 * $1 } / Float(max(heard.count, 1))).squareRoot())
         let isClose = foreground.hear(level: level, isSpeech: isSpeech, seconds: seconds)
-        if foreground.voiced == 0, lookedAt > 0 || !near.isEmpty { (near, early, lookedAt) = ([], EarlyVoice(), 0) }
+        if foreground.voiced == 0, lookedAt > 0 || !near.isEmpty {
+            // Numbers only. They tell a deaf microphone from a voice that wasn't close enough to the user's.
+            if voice != nil, lookedAt >= 0.4 { Self.log.notice("Close speech for \(self.lookedAt, format: .fixed(precision: 1)) s, user: \(self.early.isUser), best match \(self.closest, format: .fixed(precision: 2)) above the limit") }
+            (near, early, lookedAt, closest) = ([], EarlyVoice(), 0, -1)
+        }
         guard isClose else {
             // Said, and nothing after it for a tenth of a second.
             guard lookedAt > 0, foreground.quiet >= 0.1, foreground.quiet - seconds < 0.1, let voice, let (likeness, limit) = voice.compareShort(near) else { return }
@@ -358,6 +365,7 @@ actor SpeechEngine {
         // Without a learned voice, whoever is close may be the user. The words then decide.
         guard let voice else { return onSignal(.close(true)) }
         guard let (likeness, limit) = voice.compareShort(near) else { return }
+        closest = max(closest, likeness - limit)
         switch early.look(likeness: likeness, limit: limit, seconds: foreground.voiced) {
         case .undecided: break
         case .user: onSignal(.close(true))

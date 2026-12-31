@@ -14,9 +14,11 @@ final class Microphone: @unchecked Sendable {
     private let turn = OSAllocatedUnfairLock(initialState: 0)
     private let plainListener = OSAllocatedUnfairLock<Int?>(initialState: nil)
     private var source: CleanSource?
-    private static let sharing = OSAllocatedUnfairLock(initialState: false)
-    /// Another app was recording when the microphone was opened, so echo cancellation was left out.
-    static var isShared: Bool { sharing.withLock { $0 } }
+    /// Whether what it hears has been through echo cancellation. False while another app records, and for the plain microphone.
+    var isClean: Bool { clean.withLock { $0 } }
+    private let clean = OSAllocatedUnfairLock(initialState: false)
+    /// Echo cancellation would end the recording of another app.
+    static var mustStayPlain: Bool { OtherApps.areRecording }
 
     /// `onSamples` receives mono audio at `rate` and a 0-1 loudness for display.
     ///
@@ -27,7 +29,6 @@ final class Microphone: @unchecked Sendable {
         stop()
         let mine = turn.withLock { $0 += 1; return $0 }
         let isShared = !isPlain && OtherApps.areRecording
-        Self.sharing.withLock { $0 = isShared }
         if isPlain || isShared, rate == PlainMicrophone.rate {
             let listener = try await PlainMicrophone.shared.add(onSamples)
             if turn.withLock({ $0 }) == mine { plainListener.withLock { $0 = listener } } else { PlainMicrophone.shared.remove(listener) }
@@ -37,7 +38,7 @@ final class Microphone: @unchecked Sendable {
             queue.async { [self] in
                 guard turn.withLock({ $0 }) == mine else { return done.resume() }
                 do {
-                    source = try CleanSource(rate: rate, queue: queue, onSamples: onSamples)
+                    source = try CleanSource(rate: rate, queue: queue, onClean: { [clean] value in clean.withLock { $0 = value } }, onSamples: onSamples)
                     done.resume()
                 } catch { done.resume(throwing: error) }
             }
@@ -46,6 +47,7 @@ final class Microphone: @unchecked Sendable {
 
     func stop() {
         turn.withLock { $0 += 1 }
+        clean.withLock { $0 = false }
         if let listener = plainListener.withLock({ old in defer { old = nil }; return old }) { PlainMicrophone.shared.remove(listener) }
         queue.async { [self] in
             source?.stopWhenOthersAreDone()
@@ -63,13 +65,26 @@ final class Microphone: @unchecked Sendable {
 
 /// Whether another app is recording at the moment.
 private enum OtherApps {
+    /// Parts of macOS that listen for "Hey Siri". While anything is played, and for a second after, they use the microphone openly, to take
+    /// the sound of the speakers out. They aren't recordings that could be cut off, and counting them means no echo cancellation just when it is needed.
+    private static let listeners: Set<String> = ["corespeechd", "corespeechd_system", "historicalaudiod"]
+
+    private static func name(_ process: pid_t) -> String {
+        var path = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(process, &path, UInt32(path.count)) > 0 else { return "" }
+        return URL(filePath: String(decoding: path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)).lastPathComponent
+    }
+
     static var areRecording: Bool {
         let system = AudioObjectID(kAudioObjectSystemObject), own = ProcessInfo.processInfo.processIdentifier
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return false }
         var apps = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &apps) == noErr else { return false }
-        return apps.contains { app in number(kAudioProcessPropertyIsRunningInput, of: app) == 1 && number(kAudioProcessPropertyPID, of: app).map { Int32(bitPattern: $0) } != own }
+        return apps.contains { app in
+            guard number(kAudioProcessPropertyIsRunningInput, of: app) == 1, let process = number(kAudioProcessPropertyPID, of: app).map({ Int32(bitPattern: $0) }) else { return false }
+            return process != own && !listeners.contains(name(process))
+        }
     }
 
     private static func number(_ property: AudioObjectPropertySelector, of app: AudioObjectID) -> UInt32? {
@@ -85,14 +100,16 @@ private final class CleanSource: @unchecked Sendable {
     private let onSamples: Microphone.OnSamples
     private var engine: AVAudioEngine?
     private var observer: (any NSObjectProtocol)?
+    private let onClean: @Sendable (Bool) -> Void
     private var usesVoiceProcessing = true
     private var isStopped = false
     private let isMuted = OSAllocatedUnfairLock(initialState: false)
     /// How often it was opened again lately, so a device that never settles can't keep it busy.
     private var reopenings: [ContinuousClock.Instant] = []
 
-    init(rate: Double, queue: DispatchQueue, onSamples: @escaping Microphone.OnSamples) throws {
+    init(rate: Double, queue: DispatchQueue, onClean: @escaping @Sendable (Bool) -> Void, onSamples: @escaping Microphone.OnSamples) throws {
         self.rate = rate
+        self.onClean = onClean
         self.queue = queue
         self.onSamples = onSamples
         do { try open() }
@@ -146,6 +163,7 @@ private final class CleanSource: @unchecked Sendable {
         engine.prepare()
         try engine.start()
         self.engine = engine
+        if !isStopped { onClean(usesVoiceProcessing) }
 
         // Plugging in headphones stops the engine, so reopen it on the new device. Opening it can itself be announced as a change,
         // with the engine still running. Answering that by opening it again would go on for ever.
